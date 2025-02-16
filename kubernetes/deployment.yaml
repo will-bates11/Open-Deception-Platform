@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: open-deception-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: open-deception-api
+  template:
+    metadata:
+      labels:
+        app: open-deception-api
+    spec:
+      containers:
+      - name: api
+        image: open-deception-api:latest
+        ports:
+        - containerPort: 5000

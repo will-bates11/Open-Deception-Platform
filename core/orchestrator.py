@@ -2,10 +2,15 @@ import uuid
 import logging
 import yaml
 import os
+import sys
 from typing import Dict, Any, Optional
 from pathlib import Path
 from core.asset_manager import AssetManager
 from core.plugin_manager import PluginManager
+
+# Add honeypots to path
+sys.path.append(str(Path(__file__).parent.parent))
+from honeypots.factory import HoneypotFactory
 
 class OrchestratorError(Exception):
     """Base exception for Orchestrator errors."""
@@ -25,6 +30,7 @@ class Orchestrator:
         self.config = self._load_config(config_path)
         self.asset_manager = AssetManager()
         self.plugin_manager = PluginManager()
+        self.honeypot_factory = HoneypotFactory()
         self._setup_logging()
     
     def _load_config(self, config_path: Optional[str]) -> Dict[str, Any]:
@@ -107,9 +113,26 @@ class Orchestrator:
             
             # Deploy asset
             try:
+                # Create honeypot instance
+                honeypot_config = {
+                    **asset_config,
+                    'port': config.get('port', self._get_default_port(asset_type)),
+                    'host': config.get('host', '0.0.0.0')
+                }
+                
+                honeypot = self.honeypot_factory.create_honeypot(honeypot_config)
+                if not honeypot:
+                    raise DeploymentError(f"Failed to create honeypot instance")
+                
+                # Start the honeypot
+                honeypot.start()
+                
+                # Add to asset manager
                 asset = self.asset_manager.add_asset(asset_config)
                 self.plugin_manager.notify_deployment(asset)
                 asset['status'] = 'running'
+                asset['honeypot_id'] = asset_id
+                
                 self.logger.info(f"Successfully deployed asset {asset_id}")
                 return asset
             except Exception as e:
@@ -136,18 +159,27 @@ class Orchestrator:
         try:
             self.logger.info(f"Removing asset {asset_id}")
             
-            asset = self.asset_manager.remove_asset(asset_id)
+            asset = self.asset_manager.get_asset(asset_id)
             if not asset:
                 self.logger.warning(f"Asset {asset_id} not found")
                 return {'status': 'not_found', 'id': asset_id}
             
             try:
+                # Stop the honeypot
+                honeypot = self.honeypot_factory.get_honeypot(asset_id)
+                if honeypot:
+                    honeypot.stop()
+                    self.honeypot_factory.remove_honeypot(asset_id)
+                
+                # Remove from asset manager
+                self.asset_manager.remove_asset(asset_id)
                 self.plugin_manager.notify_removal(asset)
+                
                 self.logger.info(f"Successfully removed asset {asset_id}")
                 return {'status': 'removed', 'id': asset_id}
             except Exception as e:
-                self.logger.error(f"Error notifying plugins of asset removal: {e}")
-                raise OrchestratorError(f"Failed to notify plugins: {e}")
+                self.logger.error(f"Error removing asset: {e}")
+                raise OrchestratorError(f"Failed to remove asset: {e}")
                 
         except Exception as e:
             self.logger.error(f"Error in remove_asset: {e}")
@@ -172,8 +204,20 @@ class Orchestrator:
     
     def _is_valid_asset_type(self, asset_type: str) -> bool:
         """Validate if the asset type is supported."""
-        # TODO: Implement actual validation against supported types
-        return asset_type in ['http', 'ftp']  # Example validation
+        return asset_type in self.honeypot_factory._honeypot_classes
+    
+    def _get_default_port(self, asset_type: str) -> int:
+        """Get default port for asset type."""
+        default_ports = {
+            'http': 8080,
+            'ftp': 2121,
+            'ssh': 2222,
+            'telnet': 2323,
+            'smtp': 2525,
+            'dns': 5353,
+            'mysql': 3307
+        }
+        return default_ports.get(asset_type, 8080)
     
     def get_asset_status(self, asset_id: str) -> Dict[str, Any]:
         """

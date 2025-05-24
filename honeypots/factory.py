@@ -1,13 +1,9 @@
 import logging
 from typing import Dict, Any, Optional, Type
 from honeypots.base import BaseHoneypot
-from honeypots.http_honeypot import HTTPHoneypot
-from honeypots.ftp_honeypot import FTPHoneypot
-from honeypots.ssh_honeypot import SSHHoneypot
-from honeypots.telnet_honeypot import TelnetHoneypot
-from honeypots.smtp_honeypot import SMTPHoneypot
-from honeypots.dns_honeypot import DNSHoneypot
-from honeypots.mysql_honeypot import MySQLHoneypot
+from honeypots.http_honeypot.app import HTTPHoneypot
+from honeypots.ftp_honeypot.app import FTPHoneypot
+from honeypots.ssh_honeypot.app import SSHHoneypot
 
 class HoneypotFactory:
     """Factory class for creating honeypot instances."""
@@ -15,11 +11,7 @@ class HoneypotFactory:
     _honeypot_classes: Dict[str, Type[BaseHoneypot]] = {
         'http': HTTPHoneypot,
         'ftp': FTPHoneypot,
-        'ssh': SSHHoneypot,
-        'telnet': TelnetHoneypot,
-        'smtp': SMTPHoneypot,
-        'dns': DNSHoneypot,
-        'mysql': MySQLHoneypot
+        'ssh': SSHHoneypot
     }
     
     def __init__(self):

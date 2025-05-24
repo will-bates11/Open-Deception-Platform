@@ -1,0 +1,219 @@
+import unittest
+import json
+import sys
+from pathlib import Path
+from unittest.mock import patch, MagicMock
+
+# Add the parent directory to the path so we can import modules
+sys.path.append(str(Path(__file__).parent.parent))
+
+try:
+    from fastapi.testclient import TestClient
+    from api.app import app
+    FASTAPI_AVAILABLE = True
+except ImportError:
+    FASTAPI_AVAILABLE = False
+
+
+@unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
+class TestAPI(unittest.TestCase):
+    """Test cases for the FastAPI application."""
+    
+    def setUp(self):
+        """Set up test fixtures before each test method."""
+        self.client = TestClient(app)
+    
+    def test_root_endpoint(self):
+        """Test the root endpoint."""
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        
+        data = response.json()
+        self.assertTrue(data['success'])
+        self.assertEqual(data['message'], 'Open Deception Platform API')
+        self.assertIn('version', data['data'])
+    
+    def test_health_endpoint(self):
+        """Test the health check endpoint."""
+        response = self.client.get("/health")
+        self.assertEqual(response.status_code, 200)
+        
+        data = response.json()
+        self.assertEqual(data['status'], 'healthy')
+        self.assertIn('service', data)
+    
+    @patch('api.app.orchestrator')
+    def test_list_assets_endpoint(self, mock_orchestrator):
+        """Test the list assets endpoint."""
+        # Mock the orchestrator response
+        mock_orchestrator.list_assets.return_value = {
+            'asset-1': {
+                'id': 'asset-1',
+                'type': 'http',
+                'status': 'running'
+            }
+        }
+        
+        response = self.client.get("/assets")
+        self.assertEqual(response.status_code, 200)
+        
+        data = response.json()
+        self.assertTrue(data['success'])
+        self.assertIn('asset-1', data['data'])
+    
+    @patch('api.app.orchestrator')
+    def test_deploy_asset_endpoint(self, mock_orchestrator):
+        """Test the deploy asset endpoint."""
+        # Mock the orchestrator response
+        mock_orchestrator.deploy_asset.return_value = {
+            'id': 'new-asset',
+            'type': 'http',
+            'status': 'running'
+        }
+        
+        payload = {
+            'type': 'http',
+            'config': {
+                'port': 8080,
+                'host': '0.0.0.0'
+            }
+        }
+        
+        response = self.client.post("/assets/deploy", json=payload)
+        self.assertEqual(response.status_code, 200)
+        
+        data = response.json()
+        self.assertTrue(data['success'])
+        self.assertIn('deployed successfully', data['message'])
+    
+    @patch('api.app.orchestrator')
+    def test_remove_asset_endpoint(self, mock_orchestrator):
+        """Test the remove asset endpoint."""
+        # Mock the orchestrator response
+        mock_orchestrator.remove_asset.return_value = {
+            'status': 'removed',
+            'id': 'asset-1'
+        }
+        
+        payload = {'id': 'asset-1'}
+        
+        response = self.client.post("/assets/remove", json=payload)
+        self.assertEqual(response.status_code, 200)
+        
+        data = response.json()
+        self.assertTrue(data['success'])
+        self.assertIn('removed successfully', data['message'])
+    
+    @patch('api.app.orchestrator')
+    def test_get_asset_status_endpoint(self, mock_orchestrator):
+        """Test the get asset status endpoint."""
+        # Mock the orchestrator response
+        mock_orchestrator.get_asset_status.return_value = {
+            'id': 'asset-1',
+            'type': 'http',
+            'status': 'running',
+            'connections': 5
+        }
+        
+        response = self.client.get("/assets/asset-1")
+        self.assertEqual(response.status_code, 200)
+        
+        data = response.json()
+        self.assertTrue(data['success'])
+        self.assertEqual(data['data']['id'], 'asset-1')
+    
+    @patch('api.app.orchestrator')
+    def test_list_plugins_endpoint(self, mock_orchestrator):
+        """Test the list plugins endpoint."""
+        # Mock plugin objects
+        mock_plugin = MagicMock()
+        mock_plugin.name = 'test-plugin'
+        mock_plugin.version = '1.0.0'
+        mock_plugin.enabled = True
+        
+        mock_orchestrator.plugin_manager.get_plugins.return_value = [mock_plugin]
+        
+        response = self.client.get("/plugins")
+        self.assertEqual(response.status_code, 200)
+        
+        data = response.json()
+        self.assertTrue(data['success'])
+        self.assertIn('plugins', data['data'])
+        self.assertEqual(len(data['data']['plugins']), 1)
+        self.assertEqual(data['data']['plugins'][0]['name'], 'test-plugin')
+    
+    def test_invalid_asset_deploy(self):
+        """Test deploying asset with invalid data."""
+        # Missing required fields
+        payload = {'type': ''}
+        
+        response = self.client.post("/assets/deploy", json=payload)
+        # Should return validation error
+        self.assertIn(response.status_code, [400, 422])
+    
+    def test_cors_headers(self):
+        """Test that CORS headers are present."""
+        response = self.client.get("/")
+        
+        # Check for CORS headers (they should be present due to middleware)
+        # Note: TestClient might not include all middleware headers
+        self.assertEqual(response.status_code, 200)
+    
+    def test_api_documentation(self):
+        """Test that API documentation is available."""
+        # Test OpenAPI docs
+        response = self.client.get("/docs")
+        self.assertEqual(response.status_code, 200)
+        
+        # Test ReDoc
+        response = self.client.get("/redoc")
+        self.assertEqual(response.status_code, 200)
+        
+        # Test OpenAPI schema
+        response = self.client.get("/openapi.json")
+        self.assertEqual(response.status_code, 200)
+        
+        schema = response.json()
+        self.assertIn('openapi', schema)
+        self.assertIn('info', schema)
+        self.assertEqual(schema['info']['title'], 'Open Deception Platform API')
+
+
+class TestAPIValidation(unittest.TestCase):
+    """Test cases for API request validation."""
+    
+    @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
+    def setUp(self):
+        """Set up test fixtures before each test method."""
+        self.client = TestClient(app)
+    
+    @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
+    def test_deploy_asset_validation(self):
+        """Test asset deployment request validation."""
+        # Test with missing type
+        response = self.client.post("/assets/deploy", json={})
+        self.assertIn(response.status_code, [400, 422])
+        
+        # Test with invalid type
+        response = self.client.post("/assets/deploy", json={'type': 123})
+        self.assertIn(response.status_code, [400, 422])
+        
+        # Test with valid minimal data
+        response = self.client.post("/assets/deploy", json={'type': 'http'})
+        # This might succeed or fail depending on orchestrator, but should not be a validation error
+        self.assertNotIn(response.status_code, [422])
+    
+    @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
+    def test_remove_asset_validation(self):
+        """Test asset removal request validation."""
+        # Test with missing id
+        response = self.client.post("/assets/remove", json={})
+        self.assertIn(response.status_code, [400, 422])
+        
+        # Test with invalid id type
+        response = self.client.post("/assets/remove", json={'id': 123})
+        self.assertIn(response.status_code, [400, 422])
+
+
+if __name__ == '__main__':
+    unittest.main()

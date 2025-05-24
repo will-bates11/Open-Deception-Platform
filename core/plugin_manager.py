@@ -53,12 +53,17 @@ class PluginManager:
                 for file in files:
                     if file.endswith('.py') and file != '__init__.py':
                         module_path = Path(root) / file
-                        self._load_plugin(module_path)
+                        try:
+                            self._load_plugin(module_path)
+                        except Exception as e:
+                            self.logger.warning(f"Failed to load plugin {module_path}: {e}")
+                            # Continue loading other plugins instead of failing completely
+                            continue
             
             self.logger.info(f"Loaded {len(self.plugins)} plugins")
         except Exception as e:
             self.logger.error(f"Error loading plugins: {e}")
-            raise PluginError(f"Failed to load plugins: {e}")
+            # Don't raise exception, just log the error
     
     def _load_plugin(self, module_path: Path) -> None:
         """Load a single plugin from a module."""

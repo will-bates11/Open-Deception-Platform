@@ -27,7 +27,7 @@ The Open Deception Platform is an open-source framework designed to help organiz
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/your-org/Open-Deception-Platform.git
+git clone https://github.com/will-bates11/Open-Deception-Platform.git
 cd Open-Deception-Platform
 ```
 

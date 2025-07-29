@@ -1,0 +1,21 @@
+{
+    "name": "SIEM Integration",
+    "version": "1.0.0",
+    "enabled": true,
+    "config": {
+        "siem_url": "http://localhost:9000",
+        "protocol": "http",
+        "timeout": 30,
+        "retry_attempts": 3,
+        "batch_size": 100,
+        "max_queue_size": 1000
+    },
+    "dependencies": {
+        "python": ["aiohttp>=3.7.4", "python-json-logger>=2.0.2"],
+        "system": []
+    },
+    "permissions": [
+        "network:outbound",
+        "storage:read"
+    ]
+}

@@ -3,14 +3,23 @@ import logging
 import yaml
 import os
 import sys
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from pathlib import Path
+from datetime import datetime
+import asyncio
+import aiohttp
+from prometheus_client import Counter, Gauge, Histogram
 from core.asset_manager import AssetManager
 from core.plugin_manager import PluginManager
 
 # Add honeypots to path
 sys.path.append(str(Path(__file__).parent.parent))
 from honeypots.factory import HoneypotFactory
+
+# Metrics
+DEPLOYMENT_COUNTER = Counter('honeypot_deployments_total', 'Total number of honeypot deployments')
+ACTIVE_HONEYPOTS = Gauge('active_honeypots', 'Number of active honeypots')
+DEPLOYMENT_TIME = Histogram('deployment_duration_seconds', 'Time spent on deployments')
 
 class OrchestratorError(Exception):
     """Base exception for Orchestrator errors."""
@@ -35,6 +44,47 @@ class Orchestrator:
     
     def _load_config(self, config_path: Optional[str]) -> Dict[str, Any]:
         """Load configuration from file or use defaults."""
+        default_config = {
+            'host': 'localhost',
+            'port': 8080,
+            'max_workers': 4,
+            'log_level': 'INFO',
+            'api_timeout': 30,
+            'plugins': {
+                'enabled': True,
+                'auto_reload': True
+            },
+            'assets': {
+                'max_count': 100,
+                'cleanup_threshold': 90
+            }
+        }
+
+        try:
+            if not config_path:
+                # Look for config in multiple possible locations
+                root_dir = Path(__file__).parent.parent
+                possible_paths = [
+                    root_dir / 'config' / 'config.yaml',
+                    root_dir / 'api' / 'config' / 'config.yaml',
+                    Path('/etc/open-deception/config.yaml')
+                ]
+                
+                for path in possible_paths:
+                    if path.exists():
+                        config_path = str(path)
+                        break
+            
+            if config_path and Path(config_path).exists():
+                with open(config_path, 'r') as f:
+                    loaded_config = yaml.safe_load(f)
+                    if loaded_config:
+                        default_config.update(loaded_config)
+        except Exception as e:
+            self.logger.warning(f"Failed to load config from file: {str(e)}")
+        
+        return default_config
+        
         default_config = {
             'host': 'localhost',
             'port': 8080,

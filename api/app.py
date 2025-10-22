@@ -16,12 +16,26 @@ from core.orchestrator import Orchestrator, DeploymentError
 
 # Pydantic models for request/response validation
 class AssetDeployRequest(BaseModel):
-    type: str = Field(..., description="Type of asset to deploy")
-    config: Optional[Dict[str, Any]] = Field(default=None, description="Optional configuration for the asset")
+    type: str = Field(
+        ...,
+        description="Type of asset to deploy",
+        pattern="^[a-z_]+$",
+        min_length=2,
+        max_length=50
+    )
+    config: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Optional configuration for the asset"
+    )
 
 
 class AssetRemoveRequest(BaseModel):
-    id: str = Field(..., description="ID of the asset to remove")
+    id: str = Field(
+        ...,
+        description="ID of the asset to remove",
+        min_length=1,
+        max_length=100
+    )
 
 
 class AssetUpdateRequest(BaseModel):

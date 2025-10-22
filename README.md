@@ -76,3 +76,79 @@ The platform consists of several key components:
    - SIEM Integration
    - Custom plugin support
 
+## Troubleshooting
+
+### Common Issues
+
+1. **Missing Dependencies**
+   ```bash
+   # Install missing Python dependencies
+   pip install -r requirements.txt
+   
+   # Install dashboard dependencies
+   cd dashboard && npm install
+   ```
+
+2. **Port Conflicts**
+   - Use different ports if defaults are taken
+   - Check what's using a port: `lsof -i :PORT_NUMBER`
+   - Configure alternative ports in `config/config.yaml`
+
+3. **Permission Errors**
+   - Use ports > 1024 to avoid requiring root
+   - Or run with appropriate permissions: `sudo python -m core.orchestrator`
+
+4. **Module Import Errors**
+   - Ensure virtual environment is activated
+   - Verify all dependencies installed: `pip list`
+   - Check Python version: `python --version` (requires 3.8+)
+
+5. **Dashboard Not Loading**
+   - Ensure both API and dashboard are running
+   - Check API is accessible: `curl http://localhost:5000/health`
+   - Verify CORS settings in `api/app.py`
+
+6. **Honeypot Deployment Fails**
+   - Check available ports
+   - Review logs for specific errors
+   - Ensure proper configuration in deployment request
+
+7. **Database Connection Issues**
+   - Verify database connection string in `.env`
+   - Check database service is running
+   - Review database logs
+
+### Getting Help
+
+- Check the [documentation](docs/README.md)
+- Review [closed issues](https://github.com/will-bates11/Open-Deception-Platform/issues?q=is%3Aissue+is%3Aclosed)
+- Open a new issue with:
+  - Error messages
+  - Steps to reproduce
+  - Environment details (OS, Python version, etc.)
+
+
+## Contributing
+
+We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on how to contribute to this project.
+
+## Security
+
+Security is a top priority. Please see [SECURITY.md](SECURITY.md) for:
+- Security best practices
+- How to report vulnerabilities
+- Deployment security guidelines
+
+## License
+
+This project is open source. See the [LICENSE](LICENSE) file for details.
+
+## Support
+
+- Documentation: [docs/](docs/)
+- Issues: [GitHub Issues](https://github.com/will-bates11/Open-Deception-Platform/issues)
+- Discussions: [GitHub Discussions](https://github.com/will-bates11/Open-Deception-Platform/discussions)
+
+## Acknowledgments
+
+Thanks to all contributors who help improve this project!

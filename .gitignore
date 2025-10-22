@@ -169,7 +169,34 @@ cython_debug/
 
 # PyPI configuration file
 .pypirc
+
+# Node
 node_modules/
+package-lock.json
+
+# Logs
 *.log
+
+# Python
 __pycache__/
 *.pyc
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local data
+assets.json
+*.db
+*.sqlite
+*.sqlite3
+
+# Secrets
+.env
+secrets/

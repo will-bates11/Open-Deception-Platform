@@ -11,4 +11,4 @@ from .orchestrator import Orchestrator
 from .asset_manager import AssetManager
 from .plugin_manager import PluginManager, Plugin
 
-__all__ = ['Orchestrator', 'AssetManager', 'PluginManager', 'Plugin']
+__all__ = ["Orchestrator", "AssetManager", "PluginManager", "Plugin"]

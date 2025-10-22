@@ -2,4 +2,4 @@
 
 from .app import FTPHoneypot
 
-__all__ = ['FTPHoneypot'] 
+__all__ = ["FTPHoneypot"]

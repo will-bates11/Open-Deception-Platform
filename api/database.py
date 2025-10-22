@@ -8,9 +8,10 @@ engine = create_engine(settings.DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
+
 class User(Base):
     __tablename__ = "users"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String, unique=True, index=True)
     password_hash = Column(String)
@@ -20,9 +21,10 @@ class User(Base):
     permissions = Column(JSON)
     assets = relationship("Asset", back_populates="owner")
 
+
 class Asset(Base):
     __tablename__ = "assets"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     asset_id = Column(String, unique=True, index=True)
     type = Column(String, index=True)
@@ -33,9 +35,10 @@ class Asset(Base):
     owner_id = Column(Integer, ForeignKey("users.id"))
     owner = relationship("User", back_populates="assets")
 
+
 class Alert(Base):
     __tablename__ = "alerts"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     asset_id = Column(String, index=True)
     severity = Column(String)
@@ -44,8 +47,10 @@ class Alert(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     processed = Column(Boolean, default=False)
 
+
 def init_db():
     Base.metadata.create_all(bind=engine)
+
 
 def get_db():
     db = SessionLocal()

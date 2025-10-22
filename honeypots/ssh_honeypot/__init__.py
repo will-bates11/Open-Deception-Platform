@@ -141,9 +141,9 @@ class SSHHoneypot(BaseHoneypot):
 
     def _get_current_timestamp(self):
         """Get current timestamp."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        return datetime.utcnow()
+        return datetime.now(timezone.utc)
 
     def _generate_key_pair(self):
         """Generate SSH key pair."""

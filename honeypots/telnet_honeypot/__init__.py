@@ -122,9 +122,9 @@ class TelnetHoneypot(BaseHoneypot):
 
     def _get_current_timestamp(self):
         """Get current timestamp."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        return datetime.utcnow()
+        return datetime.now(timezone.utc)
 
     def validate_config(self) -> bool:
         """Validate the honeypot configuration."""

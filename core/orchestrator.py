@@ -82,40 +82,8 @@ class Orchestrator:
                         default_config.update(loaded_config)
         except Exception as e:
             self.logger.warning(f"Failed to load config from file: {str(e)}")
-        
+
         return default_config
-        
-        default_config = {
-            'host': 'localhost',
-            'port': 8080,
-            'max_workers': 4,
-            'log_level': 'INFO',
-            'api_timeout': 30,
-            'plugins': {
-                'enabled': True,
-                'auto_reload': True
-            },
-            'assets': {
-                'max_count': 100,
-                'cleanup_threshold': 90
-            }
-        }
-        
-        if not config_path:
-            return default_config
-            
-        try:
-            config_path = Path(config_path)
-            if not config_path.exists():
-                self.logger.warning(f"Config file {config_path} not found, using defaults")
-                return default_config
-                
-            with open(config_path, 'r') as f:
-                config = yaml.safe_load(f)
-                return {**default_config, **config}
-        except Exception as e:
-            self.logger.error(f"Error loading config: {e}")
-            raise ConfigurationError(f"Failed to load configuration: {e}")
     
     def _setup_logging(self):
         """Configure logging based on config."""

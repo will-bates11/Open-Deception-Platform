@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional
 import logging
 import os
 import sys
@@ -11,7 +11,8 @@ from pathlib import Path
 # Add the parent directory to the path so we can import core modules
 sys.path.append(str(Path(__file__).parent.parent))
 
-from core.orchestrator import Orchestrator, OrchestratorError, DeploymentError, ConfigurationError
+from core.orchestrator import Orchestrator, DeploymentError
+
 
 # Pydantic models for request/response validation
 class AssetDeployRequest(BaseModel):
@@ -23,12 +24,16 @@ class AssetRemoveRequest(BaseModel):
 
 class AssetUpdateRequest(BaseModel):
     id: str = Field(..., description="ID of the asset to update")
-    config: Dict[str, Any] = Field(..., description="New configuration for the asset")
+    config: Dict[str, Any] = Field(
+        ..., description="New configuration for the asset"
+    )
+
 
 class ApiResponse(BaseModel):
     success: bool
     message: str
     data: Optional[Dict[str, Any]] = None
+
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -42,7 +47,11 @@ app = FastAPI(
 # CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "https://work-1-cicghkzwtavivcnc.prod-runtime.all-hands.dev", "https://work-2-cicghkzwtavivcnc.prod-runtime.all-hands.dev"],
+    allow_origins=[
+        "http://localhost:3000",
+        "https://work-1-cicghkzwtavivcnc.prod-runtime.all-hands.dev",
+        "https://work-2-cicghkzwtavivcnc.prod-runtime.all-hands.dev"
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -59,21 +68,24 @@ except Exception as e:
     logging.error(f"Failed to initialize orchestrator: {e}")
     orchestrator = Orchestrator()  # Use default config
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
     """Simple authentication - in production, implement proper JWT validation"""
     if not credentials:
         # For development, allow unauthenticated access
         return None
-    
+
     # TODO: Implement proper JWT token validation
     if credentials.credentials == "dev-token":
         return {"username": "dev-user"}
-    
+
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid authentication credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
 
 @app.get("/", response_model=ApiResponse)
 async def root():
@@ -88,10 +100,15 @@ async def root():
         }
     )
 
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint"""
-    return {"status": "healthy", "service": "Open Deception Platform API"}
+    return {
+        "status": "healthy",
+        "service": "Open Deception Platform API"
+    }
+
 
 @app.get("/assets", response_model=ApiResponse)
 async def list_assets(user: Optional[Dict] = Depends(get_current_user)):
@@ -106,6 +123,7 @@ async def list_assets(user: Optional[Dict] = Depends(get_current_user)):
     except Exception as e:
         logging.error(f"Error listing assets: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/assets/deploy", response_model=ApiResponse)
 async def deploy_asset(
@@ -126,6 +144,7 @@ async def deploy_asset(
         logging.error(f"Error deploying asset: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/assets/remove", response_model=ApiResponse)
 async def remove_asset(
     request: AssetRemoveRequest,
@@ -142,6 +161,7 @@ async def remove_asset(
     except Exception as e:
         logging.error(f"Error removing asset: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/assets/{asset_id}", response_model=ApiResponse)
 async def get_asset_status(
@@ -160,6 +180,7 @@ async def get_asset_status(
         logging.error(f"Error getting asset status: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.put("/assets/{asset_id}/config", response_model=ApiResponse)
 async def update_asset_config(
     asset_id: str,
@@ -177,6 +198,7 @@ async def update_asset_config(
     except Exception as e:
         logging.error(f"Error updating asset config: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/plugins", response_model=ApiResponse)
 async def list_plugins(user: Optional[Dict] = Depends(get_current_user)):
@@ -200,6 +222,7 @@ async def list_plugins(user: Optional[Dict] = Depends(get_current_user)):
         logging.error(f"Error listing plugins: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/plugins/{plugin_name}/enable", response_model=ApiResponse)
 async def enable_plugin(
     plugin_name: str,
@@ -216,6 +239,7 @@ async def enable_plugin(
         logging.error(f"Error enabling plugin: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+
 @app.post("/plugins/{plugin_name}/disable", response_model=ApiResponse)
 async def disable_plugin(
     plugin_name: str,
@@ -231,6 +255,7 @@ async def disable_plugin(
     except Exception as e:
         logging.error(f"Error disabling plugin: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
 
 if __name__ == "__main__":
     import uvicorn

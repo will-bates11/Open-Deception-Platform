@@ -2,7 +2,7 @@ import asyncio
 import logging
 import socket
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from pathlib import Path
 import sys
@@ -116,10 +116,10 @@ Connection: close
             self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server_socket.bind((self.host, self.port))
             self.server_socket.listen(self.max_connections)
-            
+
             self.running = True
             self.status = 'running'
-            self.start_time = datetime.utcnow()
+            self.start_time = datetime.now(timezone.utc)
             
             self.server_thread = threading.Thread(target=self._server_loop, daemon=True)
             self.server_thread.start()
@@ -189,7 +189,7 @@ Connection: close
             client_info = {
                 'ip': client_address[0],
                 'port': client_address[1],
-                'timestamp': datetime.utcnow().isoformat()
+                'timestamp': datetime.now(timezone.utc).isoformat()
             }
             
             self.add_connection(client_info)

@@ -1,7 +1,7 @@
 import logging
 from typing import Dict, Any, Optional, List
 from abc import ABC, abstractmethod
-from datetime import datetime
+from datetime import datetime, timezone
 
 class HoneypotError(Exception):
     """Base exception for honeypot errors."""
@@ -62,7 +62,7 @@ class BaseHoneypot(ABC):
     def log_event(self, event_type: str, data: Dict[str, Any]) -> None:
         """Log an event from the honeypot."""
         event = {
-            'timestamp': datetime.utcnow().isoformat(),
+            'timestamp': datetime.now(timezone.utc).isoformat(),
             'honeypot_id': self.id,
             'honeypot_type': self.type,
             'event_type': event_type,
@@ -75,19 +75,19 @@ class BaseHoneypot(ABC):
         """Add a new connection to the tracking list."""
         connection = {
             'id': len(self.connections) + 1,
-            'timestamp': datetime.utcnow().isoformat(),
+            'timestamp': datetime.now(timezone.utc).isoformat(),
             'client_info': client_info,
             'status': 'active'
         }
         self.connections.append(connection)
         self.log_event('connection_started', connection)
-    
+
     def remove_connection(self, connection_id: int) -> None:
         """Remove a connection from the tracking list."""
         for i, conn in enumerate(self.connections):
             if conn['id'] == connection_id:
                 conn['status'] = 'closed'
-                conn['end_time'] = datetime.utcnow().isoformat()
+                conn['end_time'] = datetime.now(timezone.utc).isoformat()
                 self.log_event('connection_closed', conn)
                 self.connections.pop(i)
                 break

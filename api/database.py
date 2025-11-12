@@ -4,9 +4,65 @@ from sqlalchemy.orm import sessionmaker, relationship
 from datetime import datetime
 from .config import settings
 
-engine = create_engine(settings.DATABASE_URL)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
+
+_engine = None
+_SessionLocal = None
+
+
+def _resolve_db_url(url: str) -> str:
+    """Resolve a SQLAlchemy URL by selecting an available PostgreSQL driver when needed.
+
+    Priority:
+    - If driver already specified (postgresql+X), leave as-is.
+    - Else, try psycopg2 if installed.
+    - Else, try psycopg (psycopg3) ONLY if SQLAlchemy supports the dialect plugin.
+    - Else, return original URL (engine creation will fail later with a clear error).
+    """
+    if not url.startswith("postgresql://"):
+        return url
+
+    # Driver explicitly specified?
+    scheme = url.split("://", 1)[0]
+    if "+" in scheme:
+        return url
+
+    # Try psycopg2
+    try:
+        import psycopg2  # noqa: F401
+        return url  # default psycopg2 driver will be used by SQLAlchemy
+    except Exception:
+        pass
+
+    # Try psycopg3 if SQLAlchemy supports the dialect
+    try:
+        # This import exists only in SQLAlchemy versions that support the psycopg3 dialect
+        from sqlalchemy.dialects.postgresql import psycopg as _sa_psycopg  # noqa: F401
+        import psycopg  # noqa: F401
+        return url.replace("postgresql://", "postgresql+psycopg://", 1)
+    except Exception:
+        return url
+
+
+def get_engine():
+    global _engine, _SessionLocal
+    if _engine is None:
+        resolved = _resolve_db_url(settings.DATABASE_URL)
+        try:
+            _engine = create_engine(resolved)
+        except Exception as e:
+            raise RuntimeError(
+                "Database driver not available. Install 'psycopg[binary]' on Python 3.13+ "
+                "or 'psycopg2-binary' on older Python, or set DATABASE_URL to a non-PostgreSQL URL."
+            ) from e
+        _SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
+    return _engine
+
+
+def get_session_factory():
+    if _SessionLocal is None:
+        get_engine()
+    return _SessionLocal
 
 
 class User(Base):
@@ -49,11 +105,12 @@ class Alert(Base):
 
 
 def init_db():
-    Base.metadata.create_all(bind=engine)
+    eng = get_engine()
+    Base.metadata.create_all(bind=eng)
 
 
 def get_db():
-    db = SessionLocal()
+    db = get_session_factory()()
     try:
         yield db
     finally:

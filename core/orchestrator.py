@@ -117,15 +117,16 @@ class Orchestrator:
             asset_id = str(uuid.uuid4())
 
             # Create asset configuration
-            asset_config = {"id": asset_id, "type": asset_type, "status": "pending", "config": config or {}}
+            cfg = config or {}
+            asset_config = {"id": asset_id, "type": asset_type, "status": "pending", "config": cfg}
 
             # Deploy asset
             try:
                 # Create honeypot instance
                 honeypot_config = {
                     **asset_config,
-                    "port": config.get("port", self._get_default_port(asset_type)),
-                    "host": config.get("host", "0.0.0.0"),
+                    "port": cfg.get("port", self._get_default_port(asset_type)),
+                    "host": cfg.get("host", "0.0.0.0"),
                 }
 
                 honeypot = self.honeypot_factory.create_honeypot(honeypot_config)
@@ -198,11 +199,11 @@ class Orchestrator:
         List all deployed assets.
 
         Returns:
-            Dict containing list of assets and their statuses
+            Dict mapping asset_id -> asset info
         """
         try:
-            assets = self.asset_manager.get_assets()
-            return {"count": len(assets), "assets": assets}
+            # Return the underlying dict so callers can access by ID
+            return self.asset_manager.assets
         except Exception as e:
             self.logger.error(f"Error listing assets: {e}")
             raise
@@ -240,7 +241,7 @@ class Orchestrator:
         try:
             asset = self.asset_manager.get_asset(asset_id)
             if not asset:
-                return {"status": "not_found", "id": asset_id}
+                raise OrchestratorError(f"Asset {asset_id} not found")
             return asset
         except Exception as e:
             self.logger.error(f"Error getting asset status: {e}")

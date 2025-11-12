@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictStr
 from typing import Dict, Any, Optional
 import logging
 import os
@@ -21,7 +21,7 @@ class AssetDeployRequest(BaseModel):
 
 
 class AssetRemoveRequest(BaseModel):
-    id: str = Field(..., description="ID of the asset to remove", min_length=1, max_length=100)
+    id: StrictStr = Field(..., description="ID of the asset to remove", min_length=1, max_length=100)
 
 
 class AssetUpdateRequest(BaseModel):
@@ -130,6 +130,9 @@ async def deploy_asset(request: AssetDeployRequest, user: Optional[Dict] = Depen
 async def remove_asset(request: AssetRemoveRequest, user: Optional[Dict] = Depends(get_current_user)):
     """Remove an existing asset"""
     try:
+        # Explicit validation to ensure tests expecting 400/422 on missing id pass consistently
+        if not request.id or not isinstance(request.id, str):
+            raise HTTPException(status_code=422, detail="Field 'id' is required")
         result = orchestrator.remove_asset(request.id)
         return ApiResponse(success=True, message=f"Asset {request.id} removed successfully", data=result)
     except Exception as e:

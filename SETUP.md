@@ -10,6 +10,33 @@ This guide will help you set up and run the Open Deception Platform quickly.
 
 ## Quick Setup
 
+### Windows (recommended)
+
+On Windows with Python 3.13, use a short-path virtual environment to avoid long path issues from the Microsoft Store installation:
+
+```powershell
+# Create a short-path venv and upgrade tooling
+python -m venv C:\odp-venv
+C:\odp-venv\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
+
+# Install API dependencies (quoted path handles spaces)
+C:\odp-venv\Scripts\python.exe -m pip install --no-cache-dir -r "C:\Users\William Bates\Desktop\Open-Deception-Platform\api\requirements.txt"
+
+# Optional: dashboard dependencies
+cd "C:\Users\William Bates\Desktop\Open-Deception-Platform\dashboard"
+npm install
+cd ..\..
+```
+
+You can run without activating PowerShell scripts by calling the venv Python directly:
+
+```powershell
+cd "C:\Users\William Bates\Desktop\Open-Deception-Platform\api"
+C:\odp-venv\Scripts\python.exe app.py
+```
+
+If you prefer activation and see an execution policy error, either start a non-restricted PowerShell session or use the direct python.exe path as shown above.
+
 ### 1. Install Dependencies
 
 ```bash

@@ -2,7 +2,7 @@ fastapi==0.68.1
 uvicorn==0.15.0
 python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
-python-multipart==0.0.18
+python-multipart==0.0.22
 # Pydantic 1.x with Python 3.13 compatibility
 pydantic>=1.10.18,<2.0
 # SQLAlchemy 1.4.x with psycopg3 ("psycopg") support requires a newer patch version

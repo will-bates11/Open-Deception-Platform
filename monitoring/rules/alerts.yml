@@ -1,0 +1,56 @@
+groups:
+- name: honeypot_alerts
+  rules:
+  - alert: HighAttackRate
+    expr: rate(honeypot_attack_attempts_total[5m]) > 100
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: High attack rate detected
+      description: Attack rate is {{ $value }} per second for the last 5 minutes
+
+  - alert: AssetDown
+    expr: up{job="honeypot-api"} == 0
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: Honeypot asset is down
+      description: Asset {{ $labels.instance }} has been down for 5 minutes
+
+  - alert: HighCPUUsage
+    expr: honeypot_cpu_usage_percent > 80
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: High CPU usage detected
+      description: CPU usage is at {{ $value }}%
+
+  - alert: HighMemoryUsage
+    expr: honeypot_memory_usage_bytes / honeypot_memory_total_bytes * 100 > 80
+    for: 10m
+    labels:
+      severity: warning
+    annotations:
+      summary: High memory usage detected
+      description: Memory usage is at {{ $value }}%
+
+  - alert: APIHighErrorRate
+    expr: rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m]) * 100 > 5
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: High API error rate
+      description: Error rate is {{ $value }}% for the last 5 minutes
+
+  - alert: SlowAPIResponse
+    expr: http_request_duration_seconds{quantile="0.9"} > 1
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: Slow API response times
+      description: 90th percentile of API response time is {{ $value }} seconds

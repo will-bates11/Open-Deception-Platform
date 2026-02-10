@@ -25,7 +25,14 @@ const Dashboard = () => {
       const result = await response.json();
       
       if (result.success && result.data) {
-        const assetList = result.data.assets || [];
+        let assetList = [];
+        if (Array.isArray(result.data.assets)) {
+          assetList = result.data.assets;
+        } else if (result.data.assets_by_id && typeof result.data.assets_by_id === 'object') {
+          assetList = Object.values(result.data.assets_by_id);
+        } else if (!Array.isArray(result.data) && typeof result.data === 'object') {
+          assetList = Object.values(result.data);
+        }
         setAssets(assetList);
         
         // Calculate stats

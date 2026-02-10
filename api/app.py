@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Depends, status
+from fastapi import FastAPI, HTTPException, Depends, status, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, StrictStr
@@ -7,6 +7,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 # Add the parent directory to the path so we can import core modules
 sys.path.append(str(Path(__file__).parent.parent))
@@ -102,12 +103,24 @@ async def health_check():
     return {"status": "healthy", "service": "Open Deception Platform API"}
 
 
+@app.get("/metrics")
+async def metrics():
+    """Prometheus metrics endpoint."""
+    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.get("/assets", response_model=ApiResponse)
 async def list_assets(user: Optional[Dict] = Depends(get_current_user)):
     """List all deployed assets"""
     try:
-        assets = orchestrator.list_assets()
-        return ApiResponse(success=True, message="Assets retrieved successfully", data=assets)
+        assets_by_id = orchestrator.list_assets() or {}
+        asset_list = list(assets_by_id.values()) if isinstance(assets_by_id, dict) else []
+        payload = {
+            "assets": asset_list,
+            "assets_by_id": assets_by_id if isinstance(assets_by_id, dict) else {},
+            "count": len(asset_list),
+        }
+        return ApiResponse(success=True, message="Assets retrieved successfully", data=payload)
     except Exception as e:
         logging.error(f"Error listing assets: {e}")
         raise HTTPException(status_code=500, detail=str(e))

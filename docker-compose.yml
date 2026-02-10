@@ -1,24 +1,26 @@
-version: '3'
 services:
   api:
-    build: ./api
+    build:
+      context: .
+      dockerfile: api/Dockerfile
     ports:
       - "5000:5000"
-    depends_on:
-      - honeypot_http
-      - honeypot_ftp
 
   dashboard:
     build: ./dashboard
     ports:
       - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:5000
+    depends_on:
+      - api
 
-  honeypot_http:
-    build: ./honeypots/http_honeypot
+  prometheus:
+    image: prom/prometheus:latest
     ports:
-      - "8080:8080"
-
-  honeypot_ftp:
-    build: ./honeypots/ftp_honeypot
-    ports:
-      - "21:21"
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/rules:/etc/prometheus/rules:ro
+    depends_on:
+      - api

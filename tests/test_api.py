@@ -59,7 +59,11 @@ class TestAPI(unittest.TestCase):
         
         data = response.json()
         self.assertTrue(data['success'])
-        self.assertIn('asset-1', data['data'])
+        self.assertIn('assets', data['data'])
+        self.assertIn('assets_by_id', data['data'])
+        self.assertEqual(data['data']['count'], 1)
+        self.assertEqual(data['data']['assets'][0]['id'], 'asset-1')
+        self.assertIn('asset-1', data['data']['assets_by_id'])
     
     @patch('api.app.orchestrator')
     def test_deploy_asset_endpoint(self, mock_orchestrator):

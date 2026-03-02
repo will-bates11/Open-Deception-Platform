@@ -122,20 +122,17 @@ except Exception as e:
     orchestrator = Orchestrator()  # Use default config
 
 
-# Startup validation
-@app.on_event("startup")
-async def validate_secrets():
-    """Check if JWT_SECRET_KEY is still the default value and warn loudly."""
-    jwt_secret = os.getenv("JWT_SECRET_KEY", "your-secret-key-here")
-    if jwt_secret == "your-secret-key-here" and not DEV_MODE:
-        logger.warning(
-            "=" * 60
-            + "\n WARNING: JWT_SECRET_KEY is set to the default value!"
-            + "\n This is insecure for production use."
-            + "\n Set the JWT_SECRET_KEY environment variable to a strong secret."
-            + "\n"
-            + "=" * 60
-        )
+# Startup validation (runs at import time)
+_jwt_secret = os.getenv("JWT_SECRET_KEY", "your-secret-key-here")
+if _jwt_secret == "your-secret-key-here" and not DEV_MODE:
+    logger.warning(
+        "=" * 60
+        + "\n WARNING: JWT_SECRET_KEY is set to the default value!"
+        + "\n This is insecure for production use."
+        + "\n Set the JWT_SECRET_KEY environment variable to a strong secret."
+        + "\n"
+        + "=" * 60
+    )
 
 
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):

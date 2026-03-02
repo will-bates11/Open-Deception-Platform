@@ -1,11 +1,9 @@
-import asyncio
-import logging
 import socket
+import sys
 import threading
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional
 from pathlib import Path
-import sys
+from typing import Any, Dict, Optional
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -16,8 +14,8 @@ from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
 class HTTPHoneypot(BaseHoneypot):
     """HTTP Honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 8080)
         self.host = config.get("host", "0.0.0.0")
         self.max_connections = config.get("max_connections", 100)
@@ -236,7 +234,7 @@ Connection: close
         finally:
             try:
                 client_socket.close()
-            except:
+            except Exception:
                 pass
 
     def handle_connection(self, client_info: Dict[str, Any]) -> None:

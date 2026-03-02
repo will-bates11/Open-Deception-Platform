@@ -1,10 +1,9 @@
 import socket
-import threading
-import logging
-from datetime import datetime
-from typing import Dict, Any, Optional
-from pathlib import Path
 import sys
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -15,8 +14,8 @@ from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
 class FTPHoneypot(BaseHoneypot):
     """FTP Honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 2121)
         self.host = config.get("host", "0.0.0.0")
         self.max_connections = config.get("max_connections", 50)
@@ -55,7 +54,7 @@ class FTPHoneypot(BaseHoneypot):
 
             self.running = True
             self.status = "running"
-            self.start_time = datetime.utcnow()
+            self.start_time = datetime.now(timezone.utc)
 
             self.server_thread = threading.Thread(target=self._server_loop, daemon=True)
             self.server_thread.start()
@@ -119,7 +118,7 @@ class FTPHoneypot(BaseHoneypot):
             client_info = {
                 "ip": client_address[0],
                 "port": client_address[1],
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
             }
 
             self.add_connection(client_info)
@@ -136,7 +135,7 @@ class FTPHoneypot(BaseHoneypot):
         finally:
             try:
                 client_socket.close()
-            except:
+            except Exception:
                 pass
 
     def _handle_ftp_session(self, client_socket: socket.socket, client_info: Dict[str, Any]) -> None:

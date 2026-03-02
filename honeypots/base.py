@@ -1,7 +1,20 @@
 import logging
-from typing import Dict, Any, Optional, List
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+# Severity mapping: event_type -> severity level
+SEVERITY_MAP: Dict[str, str] = {
+    "connection_started": "low",
+    "connection_closed": "low",
+    "config_updated": "low",
+    "auth_attempt": "medium",
+    "command_executed": "medium",
+    "file_access": "medium",
+    "attack_detected": "high",
+    "brute_force_detected": "high",
+    "exploit_attempt": "high",
+}
 
 
 class HoneypotError(Exception):
@@ -25,7 +38,7 @@ class HoneypotStopError(HoneypotError):
 class BaseHoneypot(ABC):
     """Base class for all honeypot implementations."""
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any], event_callback: Optional[Callable[[Dict[str, Any]], None]] = None):
         self.logger = logging.getLogger(__name__)
         self.config = config
         self.id = config.get("id", "")
@@ -33,6 +46,7 @@ class BaseHoneypot(ABC):
         self.status = "stopped"
         self.start_time: Optional[datetime] = None
         self.connections: List[Dict[str, Any]] = []
+        self.event_callback = event_callback
         self._setup_logging()
 
     def _setup_logging(self) -> None:
@@ -67,16 +81,30 @@ class BaseHoneypot(ABC):
         }
 
     def log_event(self, event_type: str, data: Dict[str, Any]) -> None:
-        """Log an event from the honeypot."""
+        """Log an event from the honeypot.
+
+        Determines severity from event_type, logs the event, and forwards
+        it to the event_callback (EventBus) if one is registered.
+        """
+        severity = SEVERITY_MAP.get(event_type, "low")
+        source_ip = data.get("source_ip", data.get("client_info", {}).get("ip", ""))
+
         event = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "honeypot_id": self.id,
             "honeypot_type": self.type,
             "event_type": event_type,
+            "severity": severity,
+            "source_ip": source_ip,
             "data": data,
         }
         self.logger.info(f"Event: {event}")
-        # TODO: Send event to event bus/plugin system
+
+        if self.event_callback:
+            try:
+                self.event_callback(event)
+            except Exception as e:
+                self.logger.error(f"Error in event callback: {e}")
 
     def add_connection(self, client_info: Dict[str, Any]) -> None:
         """Add a new connection to the tracking list."""

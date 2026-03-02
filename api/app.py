@@ -1,18 +1,23 @@
-from fastapi import FastAPI, HTTPException, Depends, status, Response
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field, StrictStr
-from typing import Dict, Any, Optional
+import asyncio
+import json
 import logging
 import os
 import sys
 from pathlib import Path
+from queue import Empty, Queue
+from typing import Any, Dict, Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from pydantic import BaseModel, Field, StrictStr
 
 # Add the parent directory to the path so we can import core modules
 sys.path.append(str(Path(__file__).parent.parent))
 
-from core.orchestrator import Orchestrator, DeploymentError
+from core.orchestrator import DeploymentError, Orchestrator
 
 
 # Pydantic models for request/response validation
@@ -209,6 +214,72 @@ async def disable_plugin(plugin_name: str, user: Optional[Dict] = Depends(get_cu
     except Exception as e:
         logging.error(f"Error disabling plugin: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/alerts")
+async def get_alerts(
+    limit: int = Query(default=50, ge=1, le=500, description="Maximum number of alerts to return"),
+    offset: int = Query(default=0, ge=0, description="Number of alerts to skip"),
+    event_type: Optional[str] = Query(default=None, description="Filter by event type"),
+    honeypot_type: Optional[str] = Query(default=None, description="Filter by honeypot type"),
+    severity: Optional[str] = Query(default=None, description="Filter by severity level"),
+    user: Optional[Dict] = Depends(get_current_user),
+):
+    """Get recent alerts/events with optional filtering."""
+    try:
+        events = orchestrator.event_bus.get_events(
+            limit=limit,
+            offset=offset,
+            event_type=event_type,
+            honeypot_type=honeypot_type,
+            severity=severity,
+        )
+        return {
+            "success": True,
+            "message": "Alerts retrieved successfully",
+            "data": {
+                "alerts": events,
+                "count": len(events),
+                "total": orchestrator.event_bus.event_count,
+            },
+        }
+    except Exception as e:
+        logging.error(f"Error fetching alerts: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/alerts/stream")
+async def alerts_stream(user: Optional[Dict] = Depends(get_current_user)):
+    """SSE endpoint that streams new events in real-time."""
+
+    async def event_generator():
+        queue: Queue = Queue()
+
+        def on_event(event: Dict[str, Any]) -> None:
+            queue.put(event)
+
+        orchestrator.event_bus.subscribe(on_event)
+        try:
+            while True:
+                try:
+                    event = queue.get_nowait()
+                    yield f"data: {json.dumps(event)}\n\n"
+                except Empty:
+                    # Send keepalive comment every iteration to detect disconnects
+                    yield ": keepalive\n\n"
+                    await asyncio.sleep(1)
+        finally:
+            orchestrator.event_bus.unsubscribe(on_event)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 if __name__ == "__main__":

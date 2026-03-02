@@ -1,8 +1,9 @@
-import logging
-from typing import Dict, Any, Optional
-from twisted.conch.telnet import TelnetTransport, TelnetProtocol
-from twisted.internet import reactor, endpoints
-from threading import Thread
+from typing import Any, Dict
+
+from twisted.conch.telnet import TelnetProtocol, TelnetTransport
+from twisted.internet import endpoints, reactor
+
+from core.reactor_manager import ensure_reactor_running
 from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
 
 
@@ -71,8 +72,8 @@ class CustomTelnetFactory:
 class TelnetHoneypot(BaseHoneypot):
     """Telnet honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 2323)
         self.factory = None
 
@@ -89,10 +90,7 @@ class TelnetHoneypot(BaseHoneypot):
             endpoint = endpoints.TCP4ServerEndpoint(reactor, self.port)
             endpoint.listen(self.factory)
 
-            # Start reactor in a separate thread
-            self.reactor_thread = Thread(target=reactor.run, args=(False,))
-            self.reactor_thread.daemon = True
-            self.reactor_thread.start()
+            ensure_reactor_running()
 
             self.status = "running"
             self.start_time = self._get_current_timestamp()
@@ -105,9 +103,6 @@ class TelnetHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the Telnet honeypot."""
         try:
-            if reactor.running:
-                reactor.stop()
-
             self.status = "stopped"
             self.logger.info("Telnet honeypot stopped")
 

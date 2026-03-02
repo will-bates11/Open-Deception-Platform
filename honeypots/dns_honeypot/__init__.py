@@ -1,8 +1,9 @@
-import logging
-from typing import Dict, Any, Optional
-from twisted.names import dns, server, client
-from twisted.internet import reactor, endpoints
-from threading import Thread
+from typing import Any, Dict
+
+from twisted.internet import endpoints, reactor
+from twisted.names import client, dns, server
+
+from core.reactor_manager import ensure_reactor_running
 from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
 
 
@@ -42,8 +43,8 @@ class CustomDNSServerFactory(server.DNSServerFactory):
 class DNSHoneypot(BaseHoneypot):
     """DNS honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 5353)
         self.factory = None
 
@@ -60,10 +61,7 @@ class DNSHoneypot(BaseHoneypot):
             endpoint = endpoints.UDP4ServerEndpoint(reactor, self.port)
             endpoint.listen(self.factory)
 
-            # Start reactor in a separate thread
-            self.reactor_thread = Thread(target=reactor.run, args=(False,))
-            self.reactor_thread.daemon = True
-            self.reactor_thread.start()
+            ensure_reactor_running()
 
             self.status = "running"
             self.start_time = self._get_current_timestamp()
@@ -76,9 +74,6 @@ class DNSHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the DNS honeypot."""
         try:
-            if reactor.running:
-                reactor.stop()
-
             self.status = "stopped"
             self.logger.info("DNS honeypot stopped")
 
@@ -93,9 +88,9 @@ class DNSHoneypot(BaseHoneypot):
 
     def _get_current_timestamp(self):
         """Get current timestamp."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        return datetime.utcnow()
+        return datetime.now(timezone.utc)
 
     def validate_config(self) -> bool:
         """Validate the honeypot configuration."""

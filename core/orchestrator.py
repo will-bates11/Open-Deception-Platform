@@ -1,15 +1,17 @@
-import uuid
 import logging
-import yaml
 import sys
-from typing import Dict, Any, Optional
+import uuid
 from pathlib import Path
+from typing import Any, Dict, Optional
+
+import yaml
 from prometheus_client import Counter, Gauge, Histogram
 
 # Add honeypots to path
 sys.path.append(str(Path(__file__).parent.parent))
 
 from core.asset_manager import AssetManager
+from core.event_bus import EventBus
 from core.plugin_manager import PluginManager
 from honeypots.factory import HoneypotFactory
 
@@ -43,6 +45,7 @@ class Orchestrator:
         self.config = self._load_config(config_path)
         self.asset_manager = AssetManager()
         self.plugin_manager = PluginManager()
+        self.event_bus = EventBus(plugin_manager=self.plugin_manager)
         self.honeypot_factory = HoneypotFactory()
         self._setup_logging()
 
@@ -74,7 +77,7 @@ class Orchestrator:
                         break
 
             if config_path and Path(config_path).exists():
-                with open(config_path, "r") as f:
+                with open(config_path) as f:
                     loaded_config = yaml.safe_load(f)
                     if loaded_config:
                         default_config.update(loaded_config)
@@ -129,7 +132,9 @@ class Orchestrator:
                     "host": cfg.get("host", "0.0.0.0"),
                 }
 
-                honeypot = self.honeypot_factory.create_honeypot(honeypot_config)
+                honeypot = self.honeypot_factory.create_honeypot(
+                    honeypot_config, event_callback=self.event_bus.publish
+                )
                 if not honeypot:
                     raise DeploymentError("Failed to create honeypot instance")
 

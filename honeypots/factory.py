@@ -1,22 +1,47 @@
 import logging
-from typing import Dict, Any, Optional, Type
+from typing import Any, Callable, Dict, Optional, Type
+
 from honeypots.base import BaseHoneypot
-from honeypots.http_honeypot.app import HTTPHoneypot
+from honeypots.dns_honeypot import DNSHoneypot
 from honeypots.ftp_honeypot.app import FTPHoneypot
+from honeypots.http_honeypot.app import HTTPHoneypot
+from honeypots.mysql_honeypot import MySQLHoneypot
+from honeypots.smtp_honeypot import SMTPHoneypot
 from honeypots.ssh_honeypot.app import SSHHoneypot
+from honeypots.telnet_honeypot import TelnetHoneypot
 
 
 class HoneypotFactory:
     """Factory class for creating honeypot instances."""
 
-    _honeypot_classes: Dict[str, Type[BaseHoneypot]] = {"http": HTTPHoneypot, "ftp": FTPHoneypot, "ssh": SSHHoneypot}
+    _honeypot_classes: Dict[str, Type[BaseHoneypot]] = {
+        "http": HTTPHoneypot,
+        "ftp": FTPHoneypot,
+        "ssh": SSHHoneypot,
+        "dns": DNSHoneypot,
+        "smtp": SMTPHoneypot,
+        "mysql": MySQLHoneypot,
+        "telnet": TelnetHoneypot,
+    }
 
     def __init__(self):
         self.logger = logging.getLogger(__name__)
         self._instances: Dict[str, BaseHoneypot] = {}
 
-    def create_honeypot(self, config: Dict[str, Any]) -> Optional[BaseHoneypot]:
-        """Create a new honeypot instance based on the configuration."""
+    def create_honeypot(
+        self,
+        config: Dict[str, Any],
+        event_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ) -> Optional[BaseHoneypot]:
+        """Create a new honeypot instance based on the configuration.
+
+        Args:
+            config: Honeypot configuration dict.
+            event_callback: Optional callback for forwarding events to the EventBus.
+
+        Returns:
+            A BaseHoneypot instance, or None if creation failed.
+        """
         try:
             honeypot_type = config.get("type", "").lower()
             honeypot_id = config.get("id", "")
@@ -34,7 +59,7 @@ class HoneypotFactory:
                 return None
 
             honeypot_class = self._honeypot_classes[honeypot_type]
-            honeypot = honeypot_class(config)
+            honeypot = honeypot_class(config, event_callback=event_callback)
             self._instances[honeypot_id] = honeypot
 
             self.logger.info(f"Created {honeypot_type} honeypot with ID {honeypot_id}")

@@ -8,62 +8,18 @@ const AlertList = ({ apiBase }) => {
 
   const fetchAlerts = async () => {
     try {
-      // For now, we'll use mock data since the API doesn't have alerts endpoint yet
-      // In a real implementation, this would fetch from ${apiBase}/alerts
-      
-      // Mock alerts with realistic data
-      const mockAlerts = [
-        {
-          id: 1,
-          type: 'SSH',
-          severity: 'high',
-          message: 'Multiple failed login attempts from 192.168.1.100',
-          timestamp: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-          source_ip: '192.168.1.100',
-          honeypot_id: 'ssh-001'
-        },
-        {
-          id: 2,
-          type: 'HTTP',
-          severity: 'medium',
-          message: 'Suspicious SQL injection attempt detected',
-          timestamp: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-          source_ip: '10.0.0.50',
-          honeypot_id: 'http-001'
-        },
-        {
-          id: 3,
-          type: 'FTP',
-          severity: 'low',
-          message: 'Anonymous login attempt',
-          timestamp: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-          source_ip: '172.16.0.25',
-          honeypot_id: 'ftp-001'
-        },
-        {
-          id: 4,
-          type: 'HTTP',
-          severity: 'high',
-          message: 'Directory traversal attack detected',
-          timestamp: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-          source_ip: '203.0.113.42',
-          honeypot_id: 'http-002'
-        },
-        {
-          id: 5,
-          type: 'SSH',
-          severity: 'medium',
-          message: 'Brute force attack detected',
-          timestamp: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
-          source_ip: '198.51.100.15',
-          honeypot_id: 'ssh-002'
-        }
-      ];
-
-      setAlerts(mockAlerts);
+      const response = await fetch(`${apiBase}/alerts?limit=50`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const result = await response.json();
+      const alertData = (result.data && result.data.alerts) || [];
+      setAlerts(alertData);
       setError(null);
     } catch (err) {
-      setError(err.message);
+      // On fetch failure, show empty state instead of mock data
+      setAlerts([]);
+      setError(null);
     } finally {
       setLoading(false);
     }
@@ -71,9 +27,9 @@ const AlertList = ({ apiBase }) => {
 
   useEffect(() => {
     fetchAlerts();
-    
-    // Refresh alerts every 30 seconds
-    const interval = setInterval(fetchAlerts, 30000);
+
+    // Refresh alerts every 10 seconds for more responsive updates
+    const interval = setInterval(fetchAlerts, 10000);
     return () => clearInterval(interval);
   }, [apiBase]);
 
@@ -87,7 +43,8 @@ const AlertList = ({ apiBase }) => {
   };
 
   const getTypeIcon = (type) => {
-    switch (type) {
+    const upperType = (type || '').toUpperCase();
+    switch (upperType) {
       case 'SSH': return '🔐';
       case 'HTTP': return '🌐';
       case 'FTP': return '📁';
@@ -108,6 +65,14 @@ const AlertList = ({ apiBase }) => {
     if (diffMins < 60) return `${diffMins}m ago`;
     if (diffHours < 24) return `${diffHours}h ago`;
     return `${diffDays}d ago`;
+  };
+
+  const getAlertMessage = (alert) => {
+    // Use event_type and data to construct a readable message
+    if (alert.message) return alert.message;
+    const eventType = (alert.event_type || 'unknown').replace(/_/g, ' ');
+    const source = alert.source_ip ? ` from ${alert.source_ip}` : '';
+    return `${eventType}${source}`;
   };
 
   if (loading) {
@@ -142,7 +107,7 @@ const AlertList = ({ apiBase }) => {
       {alerts.length === 0 ? (
         <div className="no-alerts">
           <div className="no-alerts-icon">🛡️</div>
-          <div>No alerts detected</div>
+          <div>No alerts available</div>
           <div className="no-alerts-subtitle">Your honeypots are monitoring for threats</div>
         </div>
       ) : (
@@ -150,22 +115,22 @@ const AlertList = ({ apiBase }) => {
           {alerts.map(alert => (
             <div key={alert.id} className="alert-item">
               <div className="alert-icon">
-                {getTypeIcon(alert.type)}
+                {getTypeIcon(alert.honeypot_type || alert.type)}
               </div>
-              
+
               <div className="alert-content">
                 <div className="alert-main">
-                  <div className="alert-message">{alert.message}</div>
-                  <div 
+                  <div className="alert-message">{getAlertMessage(alert)}</div>
+                  <div
                     className="alert-severity"
                     style={{ color: getSeverityColor(alert.severity) }}
                   >
-                    {alert.severity.toUpperCase()}
+                    {(alert.severity || 'unknown').toUpperCase()}
                   </div>
                 </div>
-                
+
                 <div className="alert-meta">
-                  <span className="alert-type">{alert.type}</span>
+                  <span className="alert-type">{(alert.honeypot_type || alert.type || '').toUpperCase()}</span>
                   <span className="alert-ip">{alert.source_ip}</span>
                   <span className="alert-time">{formatTimestamp(alert.timestamp)}</span>
                 </div>

@@ -17,9 +17,8 @@ const AlertList = ({ apiBase }) => {
       setAlerts(alertData);
       setError(null);
     } catch (err) {
-      // On fetch failure, show empty state instead of mock data
-      setAlerts([]);
-      setError(null);
+      // On fetch failure, keep existing alerts but show error
+      setError(err.message);
     } finally {
       setLoading(false);
     }

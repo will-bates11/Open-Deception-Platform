@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 from queue import Empty, Queue
 from typing import Any, Dict, Optional
@@ -28,6 +29,7 @@ from api.auth import (
     get_password_hash,
     verify_password,
 )
+from core.logging_service import setup_logging
 from core.orchestrator import DeploymentError, Orchestrator
 
 logger = logging.getLogger(__name__)
@@ -84,6 +86,28 @@ USER_STORE: Dict[str, Dict[str, str]] = {
 # Rate limiter
 limiter = Limiter(key_func=get_remote_address)
 
+# Initialize orchestrator
+try:
+    config_path = os.getenv("CONFIG_PATH", "config/config.yaml")
+    orchestrator = Orchestrator(config_path)
+except Exception as e:
+    logging.error(f"Failed to initialize orchestrator: {e}")
+    orchestrator = Orchestrator()  # Use default config
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage application startup and shutdown."""
+    # Startup: configure structured logging
+    log_format = os.getenv("LOG_FORMAT", "")
+    setup_logging(json_format=(log_format.lower() == "json"))
+    logger.info("Open Deception Platform API starting up")
+    yield
+    # Shutdown: gracefully stop orchestrator
+    logger.info("Open Deception Platform API shutting down")
+    orchestrator.shutdown()
+
+
 # Initialize FastAPI app
 app = FastAPI(
     title="Open Deception Platform API",
@@ -91,6 +115,7 @@ app = FastAPI(
     version="1.0.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 # Attach rate limiter to app
@@ -112,15 +137,6 @@ app.add_middleware(
 
 # Security
 security = HTTPBearer(auto_error=False)
-
-# Initialize orchestrator
-try:
-    config_path = os.getenv("CONFIG_PATH", "config/config.yaml")
-    orchestrator = Orchestrator(config_path)
-except Exception as e:
-    logging.error(f"Failed to initialize orchestrator: {e}")
-    orchestrator = Orchestrator()  # Use default config
-
 
 # Startup validation (runs at import time)
 _jwt_secret = os.getenv("JWT_SECRET_KEY", "your-secret-key-here")

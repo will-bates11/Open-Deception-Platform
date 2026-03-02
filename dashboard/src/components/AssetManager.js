@@ -12,6 +12,17 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase }) => {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
 
+  const getAuthHeaders = () => {
+    const headers = {
+      'Content-Type': 'application/json',
+    };
+    const token = localStorage.getItem('auth_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+  };
+
   const assetTypes = [
     { value: 'http', label: 'HTTP Honeypot', defaultPort: 8080 },
     { value: 'ftp', label: 'FTP Honeypot', defaultPort: 2121 },
@@ -47,9 +58,7 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase }) => {
 
       const response = await fetch(`${apiBase}/assets/deploy`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           type: deployForm.type,
           config
@@ -89,9 +98,7 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase }) => {
     try {
       const response = await fetch(`${apiBase}/assets/remove`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ id: assetId })
       });
 

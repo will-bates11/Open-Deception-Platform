@@ -7,17 +7,33 @@ from pathlib import Path
 from queue import Empty, Queue
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError, jwt
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, StrictStr
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 
 # Add the parent directory to the path so we can import core modules
 sys.path.append(str(Path(__file__).parent.parent))
 
+from api.auth import (
+    ALGORITHM,
+    SECRET_KEY,
+    create_access_token,
+    get_password_hash,
+    verify_password,
+)
 from core.orchestrator import DeploymentError, Orchestrator
+
+logger = logging.getLogger(__name__)
+
+# Environment configuration
+DEV_MODE = os.getenv("DEV_MODE", "true").lower() == "true"
 
 
 # Pydantic models for request/response validation
@@ -41,6 +57,33 @@ class ApiResponse(BaseModel):
     data: Optional[Dict[str, Any]] = None
 
 
+class LoginRequest(BaseModel):
+    username: str = Field(..., description="Username for authentication", min_length=1, max_length=100)
+    password: str = Field(..., description="Password for authentication", min_length=1, max_length=200)
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str
+
+
+# Hardcoded user store with bcrypt-hashed passwords
+USER_STORE: Dict[str, Dict[str, str]] = {
+    "admin": {
+        "username": "admin",
+        "password_hash": get_password_hash("admin123"),
+        "role": "admin",
+    },
+    "viewer": {
+        "username": "viewer",
+        "password_hash": get_password_hash("viewer123"),
+        "role": "viewer",
+    },
+}
+
+# Rate limiter
+limiter = Limiter(key_func=get_remote_address)
+
 # Initialize FastAPI app
 app = FastAPI(
     title="Open Deception Platform API",
@@ -49,6 +92,10 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
 )
+
+# Attach rate limiter to app
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # CORS middleware
 app.add_middleware(
@@ -75,21 +122,85 @@ except Exception as e:
     orchestrator = Orchestrator()  # Use default config
 
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    """Simple authentication - in production, implement proper JWT validation"""
-    if not credentials:
-        # For development, allow unauthenticated access
-        return None
+# Startup validation
+@app.on_event("startup")
+async def validate_secrets():
+    """Check if JWT_SECRET_KEY is still the default value and warn loudly."""
+    jwt_secret = os.getenv("JWT_SECRET_KEY", "your-secret-key-here")
+    if jwt_secret == "your-secret-key-here" and not DEV_MODE:
+        logger.warning(
+            "=" * 60
+            + "\n WARNING: JWT_SECRET_KEY is set to the default value!"
+            + "\n This is insecure for production use."
+            + "\n Set the JWT_SECRET_KEY environment variable to a strong secret."
+            + "\n"
+            + "=" * 60
+        )
 
-    # TODO: Implement proper JWT token validation
-    if credentials.credentials == "dev-token":
+
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Authenticate the current user via JWT token.
+
+    - If no credentials provided: allow access in dev mode, reject otherwise.
+    - If token is 'dev-token' and DEV_MODE is true: accept as dev-user.
+    - Otherwise: validate as a JWT token using api/auth.py's configuration.
+    """
+    if not credentials:
+        if DEV_MODE:
+            return None
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token = credentials.credentials
+
+    # Backward compatibility: accept "dev-token" in dev mode
+    if token == "dev-token" and DEV_MODE:
         return {"username": "dev-user"}
 
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Invalid authentication credentials",
-        headers={"WWW-Authenticate": "Bearer"},
+    # Validate JWT token
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        username: str = payload.get("sub")
+        if username is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token: missing subject",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return {"username": username, "role": payload.get("role")}
+    except JWTError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+# ---- Auth endpoints ----
+
+
+@app.post("/auth/login", response_model=LoginResponse)
+@limiter.limit("30/minute")
+async def login(request: Request, body: LoginRequest):
+    """Authenticate a user and return a JWT access token."""
+    user = USER_STORE.get(body.username)
+    if not user or not verify_password(body.password, user["password_hash"]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    access_token = create_access_token(
+        data={"sub": user["username"], "role": user["role"]}
     )
+    return LoginResponse(access_token=access_token, token_type="bearer")
+
+
+# ---- Public endpoints (no auth, no rate limit) ----
 
 
 @app.get("/", response_model=ApiResponse)
@@ -114,8 +225,12 @@ async def metrics():
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
+# ---- Protected endpoints (auth required, general rate limit) ----
+
+
 @app.get("/assets", response_model=ApiResponse)
-async def list_assets(user: Optional[Dict] = Depends(get_current_user)):
+@limiter.limit("120/minute")
+async def list_assets(request: Request, user: Optional[Dict] = Depends(get_current_user)):
     """List all deployed assets"""
     try:
         assets_by_id = orchestrator.list_assets() or {}
@@ -132,11 +247,12 @@ async def list_assets(user: Optional[Dict] = Depends(get_current_user)):
 
 
 @app.post("/assets/deploy", response_model=ApiResponse)
-async def deploy_asset(request: AssetDeployRequest, user: Optional[Dict] = Depends(get_current_user)):
+@limiter.limit("120/minute")
+async def deploy_asset(request: Request, body: AssetDeployRequest, user: Optional[Dict] = Depends(get_current_user)):
     """Deploy a new asset"""
     try:
-        result = orchestrator.deploy_asset(request.type, request.config)
-        return ApiResponse(success=True, message=f"Asset {request.type} deployed successfully", data=result)
+        result = orchestrator.deploy_asset(body.type, body.config)
+        return ApiResponse(success=True, message=f"Asset {body.type} deployed successfully", data=result)
     except DeploymentError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -145,21 +261,23 @@ async def deploy_asset(request: AssetDeployRequest, user: Optional[Dict] = Depen
 
 
 @app.post("/assets/remove", response_model=ApiResponse)
-async def remove_asset(request: AssetRemoveRequest, user: Optional[Dict] = Depends(get_current_user)):
+@limiter.limit("120/minute")
+async def remove_asset(request: Request, body: AssetRemoveRequest, user: Optional[Dict] = Depends(get_current_user)):
     """Remove an existing asset"""
     try:
         # Explicit validation to ensure tests expecting 400/422 on missing id pass consistently
-        if not request.id or not isinstance(request.id, str):
+        if not body.id or not isinstance(body.id, str):
             raise HTTPException(status_code=422, detail="Field 'id' is required")
-        result = orchestrator.remove_asset(request.id)
-        return ApiResponse(success=True, message=f"Asset {request.id} removed successfully", data=result)
+        result = orchestrator.remove_asset(body.id)
+        return ApiResponse(success=True, message=f"Asset {body.id} removed successfully", data=result)
     except Exception as e:
         logging.error(f"Error removing asset: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/assets/{asset_id}", response_model=ApiResponse)
-async def get_asset_status(asset_id: str, user: Optional[Dict] = Depends(get_current_user)):
+@limiter.limit("120/minute")
+async def get_asset_status(request: Request, asset_id: str, user: Optional[Dict] = Depends(get_current_user)):
     """Get the status of a specific asset"""
     try:
         result = orchestrator.get_asset_status(asset_id)
@@ -170,7 +288,10 @@ async def get_asset_status(asset_id: str, user: Optional[Dict] = Depends(get_cur
 
 
 @app.put("/assets/{asset_id}/config", response_model=ApiResponse)
-async def update_asset_config(asset_id: str, config: Dict[str, Any], user: Optional[Dict] = Depends(get_current_user)):
+@limiter.limit("120/minute")
+async def update_asset_config(
+    request: Request, asset_id: str, config: Dict[str, Any], user: Optional[Dict] = Depends(get_current_user)
+):
     """Update the configuration of an existing asset"""
     try:
         result = orchestrator.update_asset_config(asset_id, config)
@@ -181,7 +302,8 @@ async def update_asset_config(asset_id: str, config: Dict[str, Any], user: Optio
 
 
 @app.get("/plugins", response_model=ApiResponse)
-async def list_plugins(user: Optional[Dict] = Depends(get_current_user)):
+@limiter.limit("120/minute")
+async def list_plugins(request: Request, user: Optional[Dict] = Depends(get_current_user)):
     """List all loaded plugins"""
     try:
         plugins = orchestrator.plugin_manager.get_plugins()
@@ -195,7 +317,8 @@ async def list_plugins(user: Optional[Dict] = Depends(get_current_user)):
 
 
 @app.post("/plugins/{plugin_name}/enable", response_model=ApiResponse)
-async def enable_plugin(plugin_name: str, user: Optional[Dict] = Depends(get_current_user)):
+@limiter.limit("120/minute")
+async def enable_plugin(request: Request, plugin_name: str, user: Optional[Dict] = Depends(get_current_user)):
     """Enable a plugin"""
     try:
         orchestrator.plugin_manager.enable_plugin(plugin_name)
@@ -206,7 +329,8 @@ async def enable_plugin(plugin_name: str, user: Optional[Dict] = Depends(get_cur
 
 
 @app.post("/plugins/{plugin_name}/disable", response_model=ApiResponse)
-async def disable_plugin(plugin_name: str, user: Optional[Dict] = Depends(get_current_user)):
+@limiter.limit("120/minute")
+async def disable_plugin(request: Request, plugin_name: str, user: Optional[Dict] = Depends(get_current_user)):
     """Disable a plugin"""
     try:
         orchestrator.plugin_manager.disable_plugin(plugin_name)
@@ -217,7 +341,9 @@ async def disable_plugin(plugin_name: str, user: Optional[Dict] = Depends(get_cu
 
 
 @app.get("/alerts")
+@limiter.limit("120/minute")
 async def get_alerts(
+    request: Request,
     limit: int = Query(default=50, ge=1, le=500, description="Maximum number of alerts to return"),
     offset: int = Query(default=0, ge=0, description="Number of alerts to skip"),
     event_type: Optional[str] = Query(default=None, description="Filter by event type"),

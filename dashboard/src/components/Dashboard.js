@@ -16,9 +16,20 @@ const Dashboard = () => {
 
   const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
+  const getAuthHeaders = () => {
+    const headers = {};
+    const token = localStorage.getItem('auth_token');
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return headers;
+  };
+
   const fetchAssets = async () => {
     try {
-      const response = await fetch(`${API_BASE}/assets`);
+      const response = await fetch(`${API_BASE}/assets`, {
+        headers: getAuthHeaders(),
+      });
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }

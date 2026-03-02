@@ -36,6 +36,8 @@ class SSHHoneypot(BaseHoneypot):
                 self.logger.warning("SSH honeypot is already running")
                 return
 
+            self._check_port_available()
+
             self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server_socket.bind((self.host, self.port))
@@ -104,6 +106,11 @@ class SSHHoneypot(BaseHoneypot):
     def _handle_client(self, client_socket: socket.socket, client_address: tuple) -> None:
         """Handle individual SSH client connection."""
         try:
+            # Check max connections limit
+            if not self._can_accept_connection():
+                client_socket.close()
+                return
+
             client_info = {
                 "ip": client_address[0],
                 "port": client_address[1],
@@ -156,22 +163,30 @@ class SSHHoneypot(BaseHoneypot):
                     # Simple pattern matching for SSH auth
                     data_str = data.decode("utf-8", errors="ignore")
 
-                    # Look for potential username/password patterns
-                    if "password" in data_str.lower() or "auth" in data_str.lower():
-                        # Extract potential credentials (simplified)
-                        username, password = self._extract_credentials(data_str)
+                    # Log all raw data received (truncated to 500 chars)
+                    self.log_event(
+                        "ssh_data_received",
+                        {
+                            **client_info,
+                            "raw_data": data_str[:500],
+                            "data_length": len(data_str),
+                        },
+                    )
 
-                        if username or password:
-                            self.log_event(
-                                "ssh_auth_attempt",
-                                {
-                                    **client_info,
-                                    "username": username,
-                                    "password": password,
-                                    "attempt": auth_attempts + 1,
-                                    "raw_data": data_str[:200],
-                                },
-                            )
+                    # Extract potential credentials (simplified)
+                    username, password = self._extract_credentials(data_str)
+
+                    # Always log an auth attempt event for every data receive cycle
+                    self.log_event(
+                        "ssh_auth_attempt",
+                        {
+                            **client_info,
+                            "username": username,
+                            "password": password,
+                            "attempt": auth_attempts + 1,
+                            "raw_data": data_str[:200],
+                        },
+                    )
 
                     auth_attempts += 1
 

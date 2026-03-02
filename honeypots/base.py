@@ -1,4 +1,5 @@
 import logging
+import socket
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
@@ -11,6 +12,10 @@ SEVERITY_MAP: Dict[str, str] = {
     "auth_attempt": "medium",
     "command_executed": "medium",
     "file_access": "medium",
+    "ssh_auth_attempt": "medium",
+    "ssh_data_received": "low",
+    "ftp_directory_access": "medium",
+    "ftp_directory_listing": "low",
     "attack_detected": "high",
     "brute_force_detected": "high",
     "exploit_attempt": "high",
@@ -144,6 +149,32 @@ class BaseHoneypot(ABC):
                 self.logger.error(f"Missing required configuration field: {field}")
                 return False
         return True
+
+    def _check_port_available(self) -> None:
+        """Check if the configured port is available for binding.
+
+        Raises HoneypotStartError if the port is already in use.
+        """
+        host = self.config.get("host", "0.0.0.0")
+        port = self.config.get("port")
+        if port is None:
+            return
+        test_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            test_socket.bind((host, port))
+        except OSError:
+            raise HoneypotStartError(f"Port {port} is already in use")
+        finally:
+            test_socket.close()
+
+    def _can_accept_connection(self) -> bool:
+        """Check if the honeypot can accept another connection.
+
+        Returns False if the number of active connections has reached
+        the configured max_connections limit.
+        """
+        max_connections = self.config.get("max_connections", 100)
+        return len(self.connections) < max_connections
 
     def cleanup(self) -> None:
         """Cleanup resources before shutdown."""

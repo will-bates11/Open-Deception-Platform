@@ -1,9 +1,10 @@
+import re
 import socket
 import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -32,6 +33,42 @@ class HTTPHoneypot(BaseHoneypot):
         }
 
         self.response_type = config.get("response_type", "default")
+
+        # Compiled attack detection patterns (case-insensitive)
+        self._attack_patterns: List[Tuple[str, re.Pattern]] = [
+            ("sql_injection", re.compile(
+                r"('(\s|%20)*or\b|union(\s|%20)+select|1\s*=\s*1|drop(\s|%20)+table|;\s*--|--)", re.IGNORECASE
+            )),
+            ("xss", re.compile(
+                r"(<script|javascript\s*:|onerror\s*=|onload\s*=|alert\s*\()", re.IGNORECASE
+            )),
+            ("path_traversal", re.compile(
+                r"(\.\./|\.\.\\|/etc/passwd|/etc/shadow|%2e%2e)", re.IGNORECASE
+            )),
+            ("command_injection", re.compile(
+                r"(;\s*ls\b|\|\s*cat\b|&&\s*cat\b|`[^`]+`)", re.IGNORECASE
+            )),
+        ]
+
+    def _detect_attacks(self, path: str, headers: Dict[str, str], body: str) -> List[Dict[str, str]]:
+        """Detect attack patterns in the HTTP request.
+
+        Checks the path, header values, and body against compiled regex patterns.
+        Returns a list of dicts with 'attack_type' and 'matched_pattern' keys.
+        """
+        detected: List[Dict[str, str]] = []
+        # Combine all text to search: path, all header values, and body
+        search_texts = [path, body] + list(headers.values())
+        combined = "\n".join(search_texts)
+
+        for attack_type, pattern in self._attack_patterns:
+            match = pattern.search(combined)
+            if match:
+                detected.append({
+                    "attack_type": attack_type,
+                    "matched_pattern": match.group(0),
+                })
+        return detected
 
     def _get_default_response(self) -> str:
         """Get default HTTP response."""
@@ -111,6 +148,8 @@ Connection: close
                 self.logger.warning("HTTP honeypot is already running")
                 return
 
+            self._check_port_available()
+
             self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server_socket.bind((self.host, self.port))
@@ -181,6 +220,15 @@ Connection: close
     def _handle_client(self, client_socket: socket.socket, client_address: tuple) -> None:
         """Handle individual client connection."""
         try:
+            # Check max connections limit
+            if not self._can_accept_connection():
+                try:
+                    client_socket.send(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
+                except Exception:
+                    pass
+                client_socket.close()
+                return
+
             client_info = {
                 "ip": client_address[0],
                 "port": client_address[1],
@@ -207,12 +255,35 @@ Connection: close
 
                         # Extract headers
                         headers = {}
+                        body = ""
+                        header_section = True
                         for line in request_lines[1:]:
-                            if ":" in line:
-                                key, value = line.split(":", 1)
-                                headers[key.strip()] = value.strip()
+                            if header_section:
+                                stripped = line.strip()
+                                if stripped == "":
+                                    header_section = False
+                                    continue
+                                if ":" in stripped:
+                                    key, value = stripped.split(":", 1)
+                                    headers[key.strip()] = value.strip()
+                            else:
+                                body += line
 
-                        # Log the attack
+                        # Detect attack patterns
+                        attacks = self._detect_attacks(path, headers, body)
+                        for attack in attacks:
+                            self.log_event(
+                                "attack_detected",
+                                {
+                                    **client_info,
+                                    "attack_type": attack["attack_type"],
+                                    "matched_pattern": attack["matched_pattern"],
+                                    "path": path,
+                                    "method": method,
+                                },
+                            )
+
+                        # Log the request
                         attack_data = {
                             "method": method,
                             "path": path,

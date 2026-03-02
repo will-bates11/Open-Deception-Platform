@@ -47,6 +47,8 @@ class FTPHoneypot(BaseHoneypot):
                 self.logger.warning("FTP honeypot is already running")
                 return
 
+            self._check_port_available()
+
             self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server_socket.bind((self.host, self.port))
@@ -115,6 +117,15 @@ class FTPHoneypot(BaseHoneypot):
     def _handle_client(self, client_socket: socket.socket, client_address: tuple) -> None:
         """Handle individual FTP client connection."""
         try:
+            # Check max connections limit
+            if not self._can_accept_connection():
+                try:
+                    self._send_response(client_socket, "421 Too many connections. Try again later.")
+                except Exception:
+                    pass
+                client_socket.close()
+                return
+
             client_info = {
                 "ip": client_address[0],
                 "port": client_address[1],
@@ -189,13 +200,33 @@ class FTPHoneypot(BaseHoneypot):
 
                 elif command == "CWD":
                     target_dir = args
-                    if target_dir in self.fake_files:
+                    success = target_dir in self.fake_files
+                    self.log_event(
+                        "ftp_directory_access",
+                        {
+                            **client_info,
+                            "directory": target_dir,
+                            "success": success,
+                            "username": username,
+                        },
+                    )
+                    if success:
                         current_dir = target_dir
                         self._send_response(client_socket, "250 Directory successfully changed.")
                     else:
                         self._send_response(client_socket, "550 Failed to change directory.")
 
                 elif command == "LIST" or command == "NLST":
+                    self.log_event(
+                        "ftp_directory_listing",
+                        {
+                            **client_info,
+                            "command": command,
+                            "directory": current_dir,
+                            "authenticated": authenticated,
+                            "username": username,
+                        },
+                    )
                     if not authenticated:
                         self._send_response(client_socket, "530 Please login with USER and PASS.")
                     else:

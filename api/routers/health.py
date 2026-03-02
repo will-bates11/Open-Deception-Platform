@@ -1,7 +1,8 @@
+from datetime import datetime, timezone
+
+import psutil
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from datetime import datetime
-import psutil
 
 from ..database import get_db
 
@@ -28,7 +29,7 @@ async def health_check(db: Session = Depends(get_db)):
 
     return {
         "status": "healthy" if db_status == "healthy" else "unhealthy",
-        "timestamp": datetime.utcnow().isoformat(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "version": "1.0.0",
         "database": {"status": db_status},
         "system": {
@@ -44,4 +45,4 @@ async def readiness_check():
     """
     Perform a readiness check to determine if the API is ready to handle requests.
     """
-    return {"status": "ready", "timestamp": datetime.utcnow().isoformat()}
+    return {"status": "ready", "timestamp": datetime.now(timezone.utc).isoformat()}

@@ -1,7 +1,8 @@
-from pydantic import BaseSettings
-from typing import List
 import os
+from typing import List
+
 from dotenv import load_dotenv
+from pydantic import BaseSettings
 
 load_dotenv()
 

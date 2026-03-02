@@ -1,7 +1,9 @@
-from sqlalchemy import create_engine, Column, Integer, String, JSON, DateTime, Boolean, ForeignKey
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, relationship
 from datetime import datetime
+
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, create_engine
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import relationship, sessionmaker
+
 from .config import settings
 
 Base = declarative_base()
@@ -30,6 +32,7 @@ def _resolve_db_url(url: str) -> str:
     # Try psycopg2
     try:
         import psycopg2  # noqa: F401
+
         return url  # default psycopg2 driver will be used by SQLAlchemy
     except Exception:
         pass
@@ -37,8 +40,9 @@ def _resolve_db_url(url: str) -> str:
     # Try psycopg3 if SQLAlchemy supports the dialect
     try:
         # This import exists only in SQLAlchemy versions that support the psycopg3 dialect
-        from sqlalchemy.dialects.postgresql import psycopg as _sa_psycopg  # noqa: F401
         import psycopg  # noqa: F401
+        from sqlalchemy.dialects.postgresql import psycopg as _sa_psycopg  # noqa: F401
+
         return url.replace("postgresql://", "postgresql+psycopg://", 1)
     except Exception:
         return url

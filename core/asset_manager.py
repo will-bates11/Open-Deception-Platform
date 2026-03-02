@@ -1,7 +1,7 @@
-import logging
-from typing import Dict, Any, List, Optional
 import json
+import logging
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 
 class AssetManagerError(Exception):
@@ -27,7 +27,7 @@ class AssetManager:
         """Load assets from storage file."""
         try:
             if self.storage_path.exists():
-                with open(self.storage_path, "r") as f:
+                with open(self.storage_path) as f:
                     self.assets = json.load(f)
             self.logger.info(f"Loaded {len(self.assets)} assets from storage")
         except Exception as e:
@@ -206,6 +206,6 @@ class AssetManager:
 
     def _get_current_timestamp(self) -> str:
         """Get current timestamp in ISO format."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        return datetime.utcnow().isoformat()
+        return datetime.now(timezone.utc).isoformat()

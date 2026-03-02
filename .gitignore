@@ -200,3 +200,6 @@ assets.json
 # Secrets
 .env
 secrets/
+
+# Ruff
+.ruff_cache/

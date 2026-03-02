@@ -5,15 +5,11 @@ services:
       dockerfile: api/Dockerfile
     ports:
       - "5000:5000"
-
-  dashboard:
-    build: ./dashboard
-    ports:
-      - "3000:3000"
-    environment:
-      - REACT_APP_API_URL=http://localhost:5000
-    depends_on:
-      - api
+    env_file:
+      - .env
+    volumes:
+      - ./config:/app/config:ro
+      - ./plugins:/app/plugins:ro
 
   prometheus:
     image: prom/prometheus:latest

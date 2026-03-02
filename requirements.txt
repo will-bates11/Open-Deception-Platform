@@ -36,6 +36,7 @@ black>=21.12b0
 isort>=5.10.0
 flake8>=4.0.0
 mypy>=0.910
+pre-commit>=3.0.0
 
 # Documentation
 mkdocs>=1.2.3

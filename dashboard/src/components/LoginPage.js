@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { useTheme } from '../ThemeContext';
 import './LoginPage.css';
 
 const LoginPage = ({ onLogin }) => {
+  const { theme } = useTheme();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -21,7 +23,12 @@ const LoginPage = ({ onLogin }) => {
         body: JSON.stringify({ username, password }),
       });
 
-      const data = await response.json();
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error('Server returned an invalid response. Please try again later.');
+      }
 
       if (!response.ok) {
         throw new Error(data.detail || data.message || 'Login failed');
@@ -30,14 +37,18 @@ const LoginPage = ({ onLogin }) => {
       localStorage.setItem('auth_token', data.access_token);
       onLogin();
     } catch (err) {
-      setError(err.message);
+      if (err.name === 'TypeError') {
+        setError('Unable to connect to the server. Please check your connection.');
+      } else {
+        setError(err.message);
+      }
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="login-page">
+    <div className={`login-page ${theme === 'dark' ? 'dark-theme' : ''}`}>
       <div className="login-card">
         <h1 className="login-title">Open Deception Platform</h1>
         <p className="login-subtitle">Sign in to continue</p>

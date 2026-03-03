@@ -397,6 +397,7 @@ async def get_alerts(
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
     source_ip: Optional[str] = Query(default=None, description="Filter by source IP address"),
+    session_id: Optional[str] = Query(default=None, description="Filter by session ID"),
     user: Optional[Dict] = Depends(get_current_user),
 ):
     """Get recent alerts/events with optional filtering."""
@@ -410,6 +411,7 @@ async def get_alerts(
             time_from=time_from,
             time_to=time_to,
             source_ip=source_ip,
+            session_id=session_id,
         )
         return {
             "success": True,

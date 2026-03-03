@@ -162,12 +162,13 @@ class EventBus:
         time_from: Optional[str] = None,
         time_to: Optional[str] = None,
         source_ip: Optional[str] = None,
+        session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Retrieve events with optional filtering.
 
-        When time_from, time_to, or source_ip filters are provided and SQLite
-        is available, queries the database directly. Otherwise uses the fast
-        in-memory deque path.
+        When time_from, time_to, source_ip, or session_id filters are provided
+        and SQLite is available, queries the database directly. Otherwise uses
+        the fast in-memory deque path.
 
         Args:
             limit: Maximum number of events to return (default 50).
@@ -178,11 +179,12 @@ class EventBus:
             time_from: Filter events from this ISO8601 timestamp (inclusive).
             time_to: Filter events up to this ISO8601 timestamp (inclusive).
             source_ip: Filter by source IP address.
+            session_id: Filter by session ID.
 
         Returns:
             List of event dicts, ordered newest-first.
         """
-        use_sqlite = (time_from or time_to or source_ip) and self._conn is not None
+        use_sqlite = (time_from or time_to or source_ip or session_id) and self._conn is not None
 
         if use_sqlite:
             return self._query_sqlite(
@@ -194,6 +196,7 @@ class EventBus:
                 time_from=time_from,
                 time_to=time_to,
                 source_ip=source_ip,
+                session_id=session_id,
             )
 
         # Fast path: in-memory deque
@@ -207,6 +210,8 @@ class EventBus:
             events = [e for e in events if e.get("honeypot_type") == honeypot_type]
         if severity:
             events = [e for e in events if e.get("severity") == severity]
+        if session_id:
+            events = [e for e in events if e.get("session_id") == session_id]
 
         # Return newest first
         events.reverse()
@@ -224,6 +229,7 @@ class EventBus:
         time_from: Optional[str] = None,
         time_to: Optional[str] = None,
         source_ip: Optional[str] = None,
+        session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Query SQLite for events with dynamic WHERE clause.
 
@@ -251,6 +257,9 @@ class EventBus:
         if source_ip:
             conditions.append("source_ip = ?")
             params.append(source_ip)
+        if session_id:
+            conditions.append("session_id = ?")
+            params.append(session_id)
 
         where_clause = ""
         if conditions:

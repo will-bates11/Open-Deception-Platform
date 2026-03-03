@@ -1,5 +1,6 @@
 import logging
 import socket
+import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
@@ -52,12 +53,17 @@ class BaseHoneypot(ABC):
         self.start_time: Optional[datetime] = None
         self.connections: List[Dict[str, Any]] = []
         self.event_callback = event_callback
+        self._current_session_id: Optional[str] = None
         self._setup_logging()
 
     def _setup_logging(self) -> None:
         """Setup logging for the honeypot."""
         log_level = self.config.get("log_level", "INFO")
         self.logger.setLevel(getattr(logging, log_level.upper()))
+
+    def _generate_session_id(self) -> str:
+        """Generate a unique session ID for a connection."""
+        return str(uuid.uuid4())
 
     @abstractmethod
     def start(self) -> None:
@@ -90,9 +96,15 @@ class BaseHoneypot(ABC):
 
         Determines severity from event_type, logs the event, and forwards
         it to the event_callback (EventBus) if one is registered.
+
+        The session_id is extracted from the data dict if present (preferred,
+        thread-safe for concurrent connections). Falls back to
+        ``_current_session_id`` on the instance for single-threaded /
+        Twisted-based honeypots.
         """
         severity = SEVERITY_MAP.get(event_type, "low")
         source_ip = data.get("source_ip", data.get("client_info", {}).get("ip", ""))
+        session_id = data.get("session_id", "") or self._current_session_id or ""
 
         event = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -101,6 +113,7 @@ class BaseHoneypot(ABC):
             "event_type": event_type,
             "severity": severity,
             "source_ip": source_ip,
+            "session_id": session_id,
             "data": data,
         }
         self.logger.info(f"Event: {event}")
@@ -112,11 +125,21 @@ class BaseHoneypot(ABC):
                 self.logger.error(f"Error in event callback: {e}")
 
     def add_connection(self, client_info: Dict[str, Any]) -> None:
-        """Add a new connection to the tracking list."""
+        """Add a new connection to the tracking list.
+
+        Generates a unique session_id and injects it into *client_info* so
+        that all subsequent ``log_event`` calls that spread ``**client_info``
+        into their data dict will automatically carry the session_id.
+        """
+        session_id = self._generate_session_id()
+        client_info["session_id"] = session_id
+        self._current_session_id = session_id
+
         connection = {
             "id": len(self.connections) + 1,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "client_info": client_info,
+            "session_id": session_id,
             "status": "active",
         }
         self.connections.append(connection)

@@ -363,6 +363,7 @@ class TestEventBusWithAlerts(unittest.TestCase):
             time_from=None,
             time_to=None,
             source_ip=None,
+            session_id=None,
         )
 
     @patch("api.app.orchestrator")
@@ -525,6 +526,232 @@ class TestBaseHoneypotEventCallback(unittest.TestCase):
         hp = TestHoneypot({"id": "test-1", "type": "ssh", "port": 2222}, event_callback=bad_callback)
         # Should not raise
         hp.log_event("connection_started", {"source_ip": "10.0.0.1"})
+
+
+class TestSessionTracking(unittest.TestCase):
+    """Test session_id generation, propagation, and querying."""
+
+    def _make_honeypot(self, event_callback=None):
+        """Create a concrete test honeypot."""
+        from honeypots.base import BaseHoneypot
+
+        class TestHoneypot(BaseHoneypot):
+            def start(self):
+                pass
+
+            def stop(self):
+                pass
+
+            def handle_connection(self, client_info):
+                pass
+
+        return TestHoneypot(
+            {"id": "test-hp", "type": "ssh", "port": 2222},
+            event_callback=event_callback,
+        )
+
+    def test_generate_session_id_is_uuid(self):
+        """Test _generate_session_id returns a valid UUID string."""
+        import uuid
+
+        hp = self._make_honeypot()
+        sid = hp._generate_session_id()
+        # Should be a valid UUID (no exception raised)
+        parsed = uuid.UUID(sid)
+        self.assertEqual(str(parsed), sid)
+
+    def test_generate_session_id_unique(self):
+        """Test each call to _generate_session_id returns a unique value."""
+        hp = self._make_honeypot()
+        ids = {hp._generate_session_id() for _ in range(100)}
+        self.assertEqual(len(ids), 100)
+
+    def test_add_connection_generates_session_id(self):
+        """Test that add_connection generates a session_id in client_info."""
+        events = []
+        hp = self._make_honeypot(event_callback=lambda e: events.append(e))
+
+        client_info = {"ip": "10.0.0.1", "port": 12345}
+        hp.add_connection(client_info)
+
+        # session_id should be injected into client_info
+        self.assertIn("session_id", client_info)
+        self.assertTrue(len(client_info["session_id"]) > 0)
+
+        # session_id should be set on the instance
+        self.assertEqual(hp._current_session_id, client_info["session_id"])
+
+        # The connection_started event should carry session_id at top level
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["session_id"], client_info["session_id"])
+
+    def test_add_connection_stores_session_id_in_connection(self):
+        """Test that add_connection stores session_id in the connection dict."""
+        hp = self._make_honeypot()
+        client_info = {"ip": "10.0.0.1", "port": 12345}
+        hp.add_connection(client_info)
+
+        connections = hp.get_connections()
+        self.assertEqual(len(connections), 1)
+        self.assertIn("session_id", connections[0])
+        self.assertEqual(connections[0]["session_id"], client_info["session_id"])
+
+    def test_log_event_extracts_session_id_from_data(self):
+        """Test that log_event extracts session_id from the data dict."""
+        events = []
+        hp = self._make_honeypot(event_callback=lambda e: events.append(e))
+
+        hp.log_event("auth_attempt", {"source_ip": "10.0.0.1", "session_id": "my-session-123"})
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["session_id"], "my-session-123")
+
+    def test_log_event_falls_back_to_current_session_id(self):
+        """Test that log_event uses _current_session_id when data has no session_id."""
+        events = []
+        hp = self._make_honeypot(event_callback=lambda e: events.append(e))
+        hp._current_session_id = "fallback-session-456"
+
+        hp.log_event("auth_attempt", {"source_ip": "10.0.0.1"})
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["session_id"], "fallback-session-456")
+
+    def test_log_event_session_id_empty_when_not_set(self):
+        """Test that session_id defaults to empty string when nothing is set."""
+        events = []
+        hp = self._make_honeypot(event_callback=lambda e: events.append(e))
+
+        hp.log_event("config_updated", {"new_config": {}})
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["session_id"], "")
+
+    def test_session_id_propagates_through_client_info_spread(self):
+        """Test the real flow: add_connection injects session_id into client_info,
+        then spreading **client_info in log_event carries it through."""
+        events = []
+        hp = self._make_honeypot(event_callback=lambda e: events.append(e))
+
+        client_info = {"ip": "10.0.0.1", "port": 12345}
+        hp.add_connection(client_info)
+        session_id = client_info["session_id"]
+
+        # Simulate what HTTP/SSH honeypots do: spread **client_info
+        hp.log_event("auth_attempt", {**client_info, "username": "admin"})
+
+        # Both the connection_started and auth_attempt events should have session_id
+        self.assertEqual(len(events), 2)
+        self.assertEqual(events[0]["session_id"], session_id)
+        self.assertEqual(events[1]["session_id"], session_id)
+
+    def test_session_id_published_to_event_bus(self):
+        """Test that session_id flows from BaseHoneypot through to EventBus."""
+        bus = EventBus()
+        hp = self._make_honeypot(event_callback=bus.publish)
+
+        client_info = {"ip": "10.0.0.1", "port": 12345}
+        hp.add_connection(client_info)
+        session_id = client_info["session_id"]
+
+        events = bus.get_events()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["session_id"], session_id)
+
+    def test_get_events_filter_by_session_id_deque(self):
+        """Test filtering events by session_id in the in-memory deque path."""
+        bus = EventBus()
+
+        bus.publish({"event_type": "conn", "session_id": "sess-aaa"})
+        bus.publish({"event_type": "auth", "session_id": "sess-bbb"})
+        bus.publish({"event_type": "data", "session_id": "sess-aaa"})
+
+        events = bus.get_events(session_id="sess-aaa")
+        self.assertEqual(len(events), 2)
+        for e in events:
+            self.assertEqual(e["session_id"], "sess-aaa")
+
+    def test_get_events_filter_by_session_id_sqlite(self):
+        """Test filtering events by session_id in the SQLite path."""
+        import os
+        import tempfile
+
+        db_fd, db_path = tempfile.mkstemp(suffix=".db")
+        os.close(db_fd)
+        try:
+            bus = EventBus(db_path=db_path)
+
+            bus.publish({"event_type": "conn", "session_id": "sess-111", "source_ip": "1.2.3.4"})
+            bus.publish({"event_type": "auth", "session_id": "sess-222", "source_ip": "1.2.3.4"})
+            bus.publish({"event_type": "data", "session_id": "sess-111", "source_ip": "1.2.3.4"})
+
+            # session_id filter triggers SQLite path
+            events = bus.get_events(session_id="sess-111")
+            self.assertEqual(len(events), 2)
+            for e in events:
+                self.assertEqual(e["session_id"], "sess-111")
+
+            bus.close()
+        finally:
+            os.unlink(db_path)
+
+    def test_multiple_connections_have_different_session_ids(self):
+        """Test that each add_connection call generates a distinct session_id."""
+        hp = self._make_honeypot()
+
+        info1 = {"ip": "10.0.0.1", "port": 1111}
+        info2 = {"ip": "10.0.0.2", "port": 2222}
+        hp.add_connection(info1)
+        hp.add_connection(info2)
+
+        self.assertNotEqual(info1["session_id"], info2["session_id"])
+
+
+class TestAlertsSessionIdFilter(unittest.TestCase):
+    """Test the /alerts endpoint with session_id filter."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            from fastapi.testclient import TestClient  # noqa: F401
+
+            from api.app import app  # noqa: F401
+
+            cls.fastapi_available = True
+        except ImportError:
+            cls.fastapi_available = False
+
+    def setUp(self):
+        if not self.fastapi_available:
+            self.skipTest("FastAPI not available")
+        from fastapi.testclient import TestClient
+
+        from api.app import app
+
+        self.client = TestClient(app)
+
+    @patch("api.app.orchestrator")
+    def test_get_alerts_with_session_id_filter(self, mock_orchestrator):
+        """Test GET /alerts passes session_id query param to get_events."""
+        mock_event_bus = MagicMock()
+        mock_event_bus.get_events.return_value = []
+        mock_event_bus.event_count = 0
+        mock_orchestrator.event_bus = mock_event_bus
+
+        response = self.client.get("/alerts?session_id=abc-123")
+        self.assertEqual(response.status_code, 200)
+
+        mock_event_bus.get_events.assert_called_once_with(
+            limit=50,
+            offset=0,
+            event_type=None,
+            honeypot_type=None,
+            severity=None,
+            time_from=None,
+            time_to=None,
+            source_ip=None,
+            session_id="abc-123",
+        )
 
 
 if __name__ == "__main__":

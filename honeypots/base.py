@@ -28,6 +28,8 @@ SEVERITY_MAP: Dict[str, str] = {
     "telnet_suspicious_command": "high",
     "scanner_detected": "high",
     "http_post_data": "medium",
+    "dns_query": "low",
+    "dns_tunnel_suspected": "high",
 }
 
 

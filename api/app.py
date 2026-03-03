@@ -69,16 +69,38 @@ class LoginResponse(BaseModel):
     token_type: str
 
 
-# Hardcoded user store with bcrypt-hashed passwords
+# User store with bcrypt-hashed passwords.
+# Passwords are configurable via ADMIN_PASSWORD / VIEWER_PASSWORD env vars.
+# When DEV_MODE is true (the default), the classic dev passwords are used as
+# fallbacks so that local development keeps working without extra setup.
+_admin_password = os.getenv("ADMIN_PASSWORD") or "admin123"
+_viewer_password = os.getenv("VIEWER_PASSWORD") or "viewer123"
+
+if not DEV_MODE:
+    _using_defaults = []
+    if not os.getenv("ADMIN_PASSWORD"):
+        _using_defaults.append("ADMIN_PASSWORD")
+    if not os.getenv("VIEWER_PASSWORD"):
+        _using_defaults.append("VIEWER_PASSWORD")
+    if _using_defaults:
+        logger.warning(
+            "=" * 60
+            + "\n WARNING: Running in production mode with default passwords!"
+            + f"\n The following env vars are not set: {', '.join(_using_defaults)}"
+            + "\n Set them to secure values before exposing this service."
+            + "\n"
+            + "=" * 60
+        )
+
 USER_STORE: Dict[str, Dict[str, str]] = {
     "admin": {
         "username": "admin",
-        "password_hash": get_password_hash("admin123"),
+        "password_hash": get_password_hash(_admin_password),
         "role": "admin",
     },
     "viewer": {
         "username": "viewer",
-        "password_hash": get_password_hash("viewer123"),
+        "password_hash": get_password_hash(_viewer_password),
         "role": "viewer",
     },
 }

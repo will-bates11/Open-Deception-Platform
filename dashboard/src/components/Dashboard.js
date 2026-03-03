@@ -72,12 +72,15 @@ const processAttackTypeData = (alerts) => {
   });
 
   return Object.entries(counts)
-    .map(([name, value], index) => ({
+    .map(([name, value]) => ({
       name: name.replace(/_/g, ' '),
       value,
-      color: ATTACK_TYPE_PALETTE[index % ATTACK_TYPE_PALETTE.length],
     }))
-    .sort((a, b) => b.value - a.value);
+    .sort((a, b) => b.value - a.value)
+    .map((entry, index) => ({
+      ...entry,
+      color: ATTACK_TYPE_PALETTE[index % ATTACK_TYPE_PALETTE.length],
+    }));
 };
 
 // Discover which honeypot types are present in alert data
@@ -88,6 +91,16 @@ const discoverHoneypotTypes = (alerts) => {
     types.add(htype);
   });
   return Array.from(types).sort();
+};
+
+// Auth header helper – lives outside the component because it only reads localStorage
+const getAuthHeaders = () => {
+  const headers = {};
+  const token = localStorage.getItem('auth_token');
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
 };
 
 const Dashboard = () => {
@@ -105,15 +118,6 @@ const Dashboard = () => {
   const [chartError, setChartError] = useState(null);
 
   const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
-
-  const getAuthHeaders = () => {
-    const headers = {};
-    const token = localStorage.getItem('auth_token');
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-    }
-    return headers;
-  };
 
   const fetchAlerts = useCallback(async () => {
     try {

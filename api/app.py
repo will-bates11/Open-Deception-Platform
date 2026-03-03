@@ -101,6 +101,16 @@ async def lifespan(app: FastAPI):
     # Startup: configure structured logging
     log_format = os.getenv("LOG_FORMAT", "")
     setup_logging(json_format=(log_format.lower() == "json"))
+
+    # Startup: auto-create database tables (SQLite / PostgreSQL)
+    try:
+        from api.database import init_db
+
+        init_db()
+        logger.info("Database tables initialised")
+    except Exception as e:
+        logger.warning(f"Database initialisation skipped: {e}")
+
     logger.info("Open Deception Platform API starting up")
     yield
     # Shutdown: gracefully stop orchestrator

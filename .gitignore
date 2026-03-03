@@ -193,6 +193,7 @@ Thumbs.db
 
 # Local data
 assets.json
+data/
 *.db
 *.sqlite
 *.sqlite3

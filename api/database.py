@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Optional
 
 from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, create_engine
 from sqlalchemy.ext.declarative import declarative_base
@@ -13,14 +14,20 @@ _SessionLocal = None
 
 
 def _resolve_db_url(url: str) -> str:
-    """Resolve a SQLAlchemy URL by selecting an available PostgreSQL driver when needed.
+    """Resolve a SQLAlchemy URL by selecting an available driver when needed.
 
-    Priority:
+    For SQLite URLs, returns them as-is (no driver resolution needed).
+
+    For PostgreSQL URLs:
     - If driver already specified (postgresql+X), leave as-is.
     - Else, try psycopg2 if installed.
     - Else, try psycopg (psycopg3) ONLY if SQLAlchemy supports the dialect plugin.
     - Else, return original URL (engine creation will fail later with a clear error).
     """
+    # SQLite needs no driver resolution
+    if url.startswith("sqlite"):
+        return url
+
     if not url.startswith("postgresql://"):
         return url
 
@@ -48,12 +55,28 @@ def _resolve_db_url(url: str) -> str:
         return url
 
 
-def get_engine():
+def get_engine(url: Optional[str] = None):
+    """Create or return a cached SQLAlchemy engine.
+
+    Args:
+        url: Optional database URL. When *None* the global settings URL is used
+             and the engine is cached in module-level ``_engine``.  When a custom
+             URL is provided, a **new** engine is created each time (useful for
+             ``AssetManager`` instances that own their own connection).
+    """
     global _engine, _SessionLocal
+
+    if url is not None:
+        # Caller-provided URL – create a fresh, non-cached engine
+        resolved = _resolve_db_url(url)
+        connect_args = {"check_same_thread": False} if resolved.startswith("sqlite") else {}
+        return create_engine(resolved, connect_args=connect_args)
+
     if _engine is None:
         resolved = _resolve_db_url(settings.DATABASE_URL)
+        connect_args = {"check_same_thread": False} if resolved.startswith("sqlite") else {}
         try:
-            _engine = create_engine(resolved)
+            _engine = create_engine(resolved, connect_args=connect_args)
         except Exception as e:
             raise RuntimeError(
                 "Database driver not available. Install 'psycopg[binary]' on Python 3.13+ "

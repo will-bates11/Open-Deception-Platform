@@ -1,154 +1,149 @@
 # Open Deception Platform
 
-A powerful, extensible platform for deploying and managing deception technologies and honeypots.
+A platform for deploying and managing deception technologies and honeypots.
 
 ## Overview
 
-The Open Deception Platform is an open-source framework designed to help organizations deploy, manage, and monitor deception technologies and honeypots. It provides a unified interface for managing multiple types of honeypots, collecting attack data, and integrating with existing security infrastructure.
+Open Deception Platform is an open-source framework for deploying, managing, and monitoring honeypots. It provides a REST API, CLI, and plugin system for managing multiple honeypot types and collecting attack data.
 
-### Key Features
+### Supported Honeypot Types
 
-- **Modular Architecture**: Easily extensible through plugins
-- **Multiple Honeypot Types**: Support for various honeypot implementations
-- **Centralized Management**: Web-based dashboard for monitoring and control
-- **Integration Ready**: Built-in support for SIEM and other security tools
-- **Scalable**: Deployable in containerized environments
+| Type | Protocol | Default Port | Implementation |
+|------|----------|-------------|----------------|
+| HTTP | TCP | 8080 | Socket-based, multiple response templates |
+| FTP | TCP | 2121 | Socket-based, fake filesystem |
+| SSH | TCP | 2222 | Socket-based, banner + auth simulation |
+| DNS | UDP | 5353 | Twisted-based |
+| SMTP | TCP | 2525 | Twisted-based |
+| MySQL | TCP | 3307 | Twisted-based |
+| Telnet | TCP | 2323 | Twisted-based |
 
-## Installation
+## Quick Start
 
 ### Prerequisites
 
-- Python 3.8+
-- Docker and Docker Compose
-- Node.js 14+ (for dashboard)
-- Kubernetes (optional, for production deployments)
+- Python 3.9+
+- pip
 
-### Quick Start
+### Install & Run
 
-1. Clone the repository:
 ```bash
+# Clone and install
 git clone https://github.com/will-bates11/Open-Deception-Platform.git
 cd Open-Deception-Platform
-```
-
-2. Set up the environment:
-```bash
-# Create and activate virtual environment
 python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
+source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+
+# Configure
+cp .env.example .env  # Edit as needed
+
+# Run the API server
+make run
+# Or directly: uvicorn api.app:app --host 0.0.0.0 --port 5000 --reload
 ```
 
-3. Start the platform:
+### Verify
+
 ```bash
-# Using Docker Compose
-docker-compose up -d
-
-# Or run directly
-python -m core.orchestrator
+curl http://localhost:5000/health
+# {"status":"healthy","service":"Open Deception Platform API"}
 ```
 
-4. Access the dashboard:
-- Open your browser and navigate to `http://localhost:3000`
+### Run with Docker
+
+```bash
+cp .env.example .env
+docker-compose up -d
+```
+
+## Usage
+
+### Deploy a honeypot via API
+
+```bash
+# Deploy an HTTP honeypot
+curl -X POST http://localhost:5000/assets/deploy \
+  -H "Content-Type: application/json" \
+  -d '{"type": "http", "config": {"port": 8080, "host": "0.0.0.0"}}'
+
+# List deployed assets
+curl http://localhost:5000/assets
+
+# Remove an asset
+curl -X POST http://localhost:5000/assets/remove \
+  -H "Content-Type: application/json" \
+  -d '{"id": "ASSET_ID_HERE"}'
+```
+
+### CLI
+
+```bash
+python cli/cli.py list
+python cli/cli.py deploy http --port 8080
+python cli/cli.py remove ASSET_ID
+```
+
+### API Documentation
+
+Once running, interactive docs are available at:
+- Swagger UI: http://localhost:5000/docs
+- ReDoc: http://localhost:5000/redoc
+
+## Development
+
+```bash
+# Run tests
+make test
+
+# Lint
+make lint
+
+# Format code
+make format
+
+# Run all checks (lint + test)
+make check
+```
 
 ## Architecture
 
-The platform consists of several key components:
+```
+Open-Deception-Platform/
+  api/          # FastAPI REST API
+  core/         # Orchestrator, asset manager, plugin manager
+  honeypots/    # Honeypot implementations (7 types)
+  plugins/      # Plugin system (SIEM integration example)
+  cli/          # Command-line interface
+  tests/        # Test suite (43 tests)
+  config/       # Configuration files
+  monitoring/   # Prometheus config
+```
 
-1. **Core System**
-   - Orchestrator: Manages honeypot deployment and lifecycle
-   - Plugin Manager: Handles plugin loading and execution
-   - Asset Manager: Tracks and manages deployed assets
+### Key Components
 
-2. **Honeypots**
-   - HTTP Honeypot
-   - FTP Honeypot
-   - Additional honeypots (coming soon)
-
-3. **Dashboard**
-   - Web-based interface for monitoring and management
-   - Real-time attack visualization
-   - Configuration management
-
-4. **Plugins**
-   - SIEM Integration
-   - Custom plugin support
+- **Orchestrator** (`core/orchestrator.py`): Manages honeypot deployment lifecycle
+- **HoneypotFactory** (`honeypots/factory.py`): Creates honeypot instances by type
+- **AssetManager** (`core/asset_manager.py`): Tracks deployed assets (JSON storage)
+- **PluginManager** (`core/plugin_manager.py`): Dynamic plugin loading and notification
+- **ReactorManager** (`core/reactor_manager.py`): Shared Twisted reactor for multi-honeypot support
 
 ## Troubleshooting
 
-### Common Issues
+**Port conflicts**: Use `--port` flag or configure alternative ports in the deploy request.
 
-1. **Missing Dependencies**
-   ```bash
-   # Install missing Python dependencies
-   pip install -r requirements.txt
-   
-   # Install dashboard dependencies
-   cd dashboard && npm install
-   ```
+**Import errors**: Ensure virtual environment is activated and dependencies installed.
 
-2. **Port Conflicts**
-   - Use different ports if defaults are taken
-   - Check what's using a port: `lsof -i :PORT_NUMBER`
-   - Configure alternative ports in `config/config.yaml`
-
-3. **Permission Errors**
-   - Use ports > 1024 to avoid requiring root
-   - Or run with appropriate permissions: `sudo python -m core.orchestrator`
-
-4. **Module Import Errors**
-   - Ensure virtual environment is activated
-   - Verify all dependencies installed: `pip list`
-   - Check Python version: `python --version` (requires 3.8+)
-
-5. **Dashboard Not Loading**
-   - Ensure both API and dashboard are running
-   - Check API is accessible: `curl http://localhost:5000/health`
-   - Verify CORS settings in `api/app.py`
-
-6. **Honeypot Deployment Fails**
-   - Check available ports
-   - Review logs for specific errors
-   - Ensure proper configuration in deployment request
-
-7. **Database Connection Issues**
-   - Verify database connection string in `.env`
-   - Check database service is running
-   - Review database logs
-
-### Getting Help
-
-- Check the [documentation](docs/README.md)
-- Review [closed issues](https://github.com/will-bates11/Open-Deception-Platform/issues?q=is%3Aissue+is%3Aclosed)
-- Open a new issue with:
-  - Error messages
-  - Steps to reproduce
-  - Environment details (OS, Python version, etc.)
-
+**API not responding**: Check `curl http://localhost:5000/health` and review terminal output.
 
 ## Contributing
 
-We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on how to contribute to this project.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## Security
 
-Security is a top priority. Please see [SECURITY.md](SECURITY.md) for:
-- Security best practices
-- How to report vulnerabilities
-- Deployment security guidelines
+See [SECURITY.md](SECURITY.md) for security best practices and vulnerability reporting.
 
 ## License
 
 This project is open source. See the [LICENSE](LICENSE) file for details.
-
-## Support
-
-- Documentation: [docs/](docs/)
-- Issues: [GitHub Issues](https://github.com/will-bates11/Open-Deception-Platform/issues)
-- Discussions: [GitHub Discussions](https://github.com/will-bates11/Open-Deception-Platform/discussions)
-
-## Acknowledgments
-
-Thanks to all contributors who help improve this project!

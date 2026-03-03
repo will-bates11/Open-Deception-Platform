@@ -1,0 +1,625 @@
+import json
+import logging
+import sqlite3
+import threading
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Set
+
+from core.brute_force_detector import BruteForceDetector
+
+
+class EventBusError(Exception):
+    """Base exception for EventBus errors."""
+
+    pass
+
+
+class EventBus:
+    """Thread-safe event bus with ring buffer storage and optional SQLite persistence.
+
+    Stores events in a deque with a max size of 1000. When a db_path is provided,
+    events are also persisted to a SQLite database for historical querying.
+    Supports publishing, querying with filters, and real-time subscriptions for
+    SSE streaming.
+    """
+
+    MAX_EVENTS = 1000
+
+    def __init__(self, plugin_manager: Optional[Any] = None, db_path: Optional[str] = None):
+        self.logger = logging.getLogger(__name__)
+        self._events: deque = deque(maxlen=self.MAX_EVENTS)
+        self._lock = threading.Lock()
+        self._counter = 0
+        self._subscribers: List[Callable[[Dict[str, Any]], None]] = []
+        self._subscribers_lock = threading.Lock()
+        self._plugin_manager = plugin_manager
+        self._db_path = db_path
+        self._conn: Optional[sqlite3.Connection] = None
+        self._db_lock = threading.Lock()
+
+        # Brute force detection
+        self.brute_force_detector = BruteForceDetector()
+        self._brute_force_emitted: Set[str] = set()
+
+        if db_path:
+            self._init_db(db_path)
+
+    def _init_db(self, db_path: str) -> None:
+        """Initialize the SQLite database for event persistence.
+
+        Creates parent directories, connects with WAL mode, and creates the
+        events table and indexes if they don't exist.
+        """
+        try:
+            # Create parent directories if needed
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+
+            self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            self._conn.execute("PRAGMA journal_mode=WAL")
+
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    honeypot_id TEXT,
+                    honeypot_type TEXT,
+                    event_type TEXT,
+                    severity TEXT,
+                    source_ip TEXT,
+                    session_id TEXT,
+                    data TEXT
+                )
+            """)
+
+            # Create indexes for common query patterns
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events (timestamp)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_source_ip ON events (source_ip)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_event_type ON events (event_type)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_honeypot_type ON events (honeypot_type)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_severity ON events (severity)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_session_id ON events (session_id)")
+
+            self._conn.commit()
+            self.logger.info(f"SQLite event persistence initialized at {db_path}")
+        except Exception as e:
+            self.logger.error(f"Failed to initialize SQLite event persistence: {e}")
+            self._conn = None
+
+    def publish(self, event: Dict[str, Any]) -> Dict[str, Any]:
+        """Publish an event to the bus.
+
+        Assigns an auto-incrementing ID and timestamp (if not present),
+        stores the event in the in-memory deque and optionally in SQLite,
+        notifies subscribers, and forwards to plugins.
+
+        Args:
+            event: Event dict with keys like honeypot_id, honeypot_type,
+                   event_type, severity, source_ip, data.
+
+        Returns:
+            The enriched event dict with id and timestamp.
+        """
+        with self._lock:
+            self._counter += 1
+            event_id = self._counter
+
+        enriched = {
+            "id": event_id,
+            "timestamp": event.get("timestamp", datetime.now(timezone.utc).isoformat()),
+            "honeypot_id": event.get("honeypot_id", ""),
+            "honeypot_type": event.get("honeypot_type", ""),
+            "event_type": event.get("event_type", ""),
+            "severity": event.get("severity", "low"),
+            "source_ip": event.get("source_ip", event.get("data", {}).get("source_ip", "")),
+            "session_id": event.get("session_id", ""),
+            "data": event.get("data", {}),
+        }
+
+        with self._lock:
+            self._events.append(enriched)
+
+        # Persist to SQLite if available
+        if self._conn is not None:
+            try:
+                with self._db_lock:
+                    self._conn.execute(
+                        """INSERT INTO events
+                           (timestamp, honeypot_id, honeypot_type, event_type,
+                            severity, source_ip, session_id, data)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            enriched["timestamp"],
+                            enriched["honeypot_id"],
+                            enriched["honeypot_type"],
+                            enriched["event_type"],
+                            enriched["severity"],
+                            enriched["source_ip"],
+                            enriched["session_id"],
+                            json.dumps(enriched["data"]),
+                        ),
+                    )
+                    self._conn.commit()
+            except Exception as e:
+                self.logger.error(f"Failed to persist event to SQLite: {e}")
+
+        self.logger.debug(f"Event published: id={event_id} type={enriched['event_type']}")
+
+        # Brute force detection for auth events (guard against recursion)
+        self._check_brute_force(enriched)
+
+        # Notify subscribers (for SSE streaming)
+        self._notify_subscribers(enriched)
+
+        # Forward to plugin manager
+        if self._plugin_manager:
+            try:
+                self._plugin_manager.notify_event(enriched)
+            except Exception as e:
+                self.logger.error(f"Error forwarding event to plugin manager: {e}")
+
+        return enriched
+
+    # -- Auth event patterns that trigger brute force tracking ----------
+    _AUTH_EVENT_PATTERNS = ("auth_attempt", "login_attempt")
+
+    def _check_brute_force(self, event: Dict[str, Any]) -> None:
+        """Inspect *event* for auth attempts and track them in the detector.
+
+        If the brute force threshold is exceeded for the first time in the
+        current window, auto-publish a ``brute_force_detected`` event.
+
+        Skips ``brute_force_detected`` events to prevent infinite recursion.
+        """
+        event_type = event.get("event_type", "")
+
+        # Guard: never recurse on our own synthetic events
+        if event_type == "brute_force_detected":
+            return
+
+        # Only process auth-related events
+        if not any(pattern in event_type for pattern in self._AUTH_EVENT_PATTERNS):
+            return
+
+        source_ip = event.get("source_ip", "")
+        if not source_ip:
+            return
+
+        honeypot_type = event.get("honeypot_type", "")
+        success = event.get("data", {}).get("success", False) if isinstance(
+            event.get("data"), dict
+        ) else False
+
+        # Clean the emitted set BEFORE recording so that expired IPs can re-trigger
+        self._clean_brute_force_emitted()
+
+        threshold_just_exceeded = self.brute_force_detector.record_attempt(
+            source_ip, honeypot_type, success
+        )
+
+        if threshold_just_exceeded and source_ip not in self._brute_force_emitted:
+            self._brute_force_emitted.add(source_ip)
+            self.publish({
+                "honeypot_id": "",
+                "honeypot_type": "",
+                "event_type": "brute_force_detected",
+                "severity": "high",
+                "source_ip": source_ip,
+                "data": {
+                    "source_ip": source_ip,
+                    "attempt_count": self.brute_force_detector.get_attempt_count(source_ip),
+                    "protocols_targeted": self.brute_force_detector.get_protocols_targeted(
+                        source_ip
+                    ),
+                    "threshold": self.brute_force_detector.threshold,
+                    "window_seconds": self.brute_force_detector.window_seconds,
+                },
+            })
+
+    def _clean_brute_force_emitted(self) -> None:
+        """Remove IPs from the emitted set whose attempts have all expired."""
+        stale = set()
+        for ip in self._brute_force_emitted:
+            if self.brute_force_detector.get_attempt_count(ip) == 0:
+                stale.add(ip)
+        self._brute_force_emitted -= stale
+
+    def get_events(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        event_type: Optional[str] = None,
+        honeypot_type: Optional[str] = None,
+        severity: Optional[str] = None,
+        time_from: Optional[str] = None,
+        time_to: Optional[str] = None,
+        source_ip: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Retrieve events with optional filtering.
+
+        When time_from, time_to, source_ip, or session_id filters are provided
+        and SQLite is available, queries the database directly. Otherwise uses
+        the fast in-memory deque path.
+
+        Args:
+            limit: Maximum number of events to return (default 50).
+            offset: Number of events to skip (default 0).
+            event_type: Filter by event type (e.g. 'connection_started').
+            honeypot_type: Filter by honeypot type (e.g. 'ssh').
+            severity: Filter by severity level (e.g. 'high').
+            time_from: Filter events from this ISO8601 timestamp (inclusive).
+            time_to: Filter events up to this ISO8601 timestamp (inclusive).
+            source_ip: Filter by source IP address.
+            session_id: Filter by session ID.
+
+        Returns:
+            List of event dicts, ordered newest-first.
+        """
+        use_sqlite = (time_from or time_to or source_ip or session_id) and self._conn is not None
+
+        if use_sqlite:
+            return self._query_sqlite(
+                limit=limit,
+                offset=offset,
+                event_type=event_type,
+                honeypot_type=honeypot_type,
+                severity=severity,
+                time_from=time_from,
+                time_to=time_to,
+                source_ip=source_ip,
+                session_id=session_id,
+            )
+
+        # Fast path: in-memory deque
+        with self._lock:
+            events = list(self._events)
+
+        # Apply filters
+        if event_type:
+            events = [e for e in events if e.get("event_type") == event_type]
+        if honeypot_type:
+            events = [e for e in events if e.get("honeypot_type") == honeypot_type]
+        if severity:
+            events = [e for e in events if e.get("severity") == severity]
+        if session_id:
+            events = [e for e in events if e.get("session_id") == session_id]
+        if source_ip:
+            events = [e for e in events if e.get("source_ip") == source_ip]
+
+        # Return newest first
+        events.reverse()
+
+        # Apply pagination
+        return events[offset : offset + limit]
+
+    def _query_sqlite(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        event_type: Optional[str] = None,
+        honeypot_type: Optional[str] = None,
+        severity: Optional[str] = None,
+        time_from: Optional[str] = None,
+        time_to: Optional[str] = None,
+        source_ip: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Query SQLite for events with dynamic WHERE clause.
+
+        Returns:
+            List of event dicts, ordered newest-first.
+        """
+        conditions = []
+        params: list = []
+
+        if event_type:
+            conditions.append("event_type = ?")
+            params.append(event_type)
+        if honeypot_type:
+            conditions.append("honeypot_type = ?")
+            params.append(honeypot_type)
+        if severity:
+            conditions.append("severity = ?")
+            params.append(severity)
+        if time_from:
+            conditions.append("timestamp >= ?")
+            params.append(time_from)
+        if time_to:
+            conditions.append("timestamp <= ?")
+            params.append(time_to)
+        if source_ip:
+            conditions.append("source_ip = ?")
+            params.append(source_ip)
+        if session_id:
+            conditions.append("session_id = ?")
+            params.append(session_id)
+
+        where_clause = ""
+        if conditions:
+            where_clause = "WHERE " + " AND ".join(conditions)
+
+        query = f"SELECT * FROM events {where_clause} ORDER BY id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+
+        try:
+            with self._db_lock:
+                cursor = self._conn.execute(query, params)
+                rows = cursor.fetchall()
+                columns = [desc[0] for desc in cursor.description]
+
+            events = []
+            for row in rows:
+                event = dict(zip(columns, row))
+                # Deserialize JSON data
+                if event.get("data"):
+                    try:
+                        event["data"] = json.loads(event["data"])
+                    except (json.JSONDecodeError, TypeError):
+                        event["data"] = {}
+                else:
+                    event["data"] = {}
+                events.append(event)
+
+            return events
+        except Exception as e:
+            self.logger.error(f"Failed to query SQLite for events: {e}")
+            return []
+
+    def subscribe(self, callback: Callable[[Dict[str, Any]], None]) -> None:
+        """Register a callback for real-time event notifications.
+
+        Args:
+            callback: A callable that receives event dicts.
+        """
+        with self._subscribers_lock:
+            self._subscribers.append(callback)
+        self.logger.debug(f"Subscriber added, total subscribers: {len(self._subscribers)}")
+
+    def unsubscribe(self, callback: Callable[[Dict[str, Any]], None]) -> None:
+        """Remove a previously registered callback.
+
+        Args:
+            callback: The callback to remove.
+        """
+        with self._subscribers_lock:
+            try:
+                self._subscribers.remove(callback)
+                self.logger.debug(f"Subscriber removed, total subscribers: {len(self._subscribers)}")
+            except ValueError:
+                self.logger.warning("Attempted to unsubscribe a callback that was not registered")
+
+    def _notify_subscribers(self, event: Dict[str, Any]) -> None:
+        """Notify all registered subscribers of a new event."""
+        with self._subscribers_lock:
+            subscribers = list(self._subscribers)
+
+        for callback in subscribers:
+            try:
+                callback(event)
+            except Exception as e:
+                self.logger.error(f"Error in event subscriber: {e}")
+
+    @property
+    def event_count(self) -> int:
+        """Return the current number of stored events in the in-memory buffer."""
+        with self._lock:
+            return len(self._events)
+
+    @property
+    def total_events_all_time(self) -> int:
+        """Return total event count from SQLite if available, else in-memory count."""
+        if self._conn is not None:
+            try:
+                with self._db_lock:
+                    cursor = self._conn.execute("SELECT COUNT(*) FROM events")
+                    return cursor.fetchone()[0]
+            except Exception as e:
+                self.logger.error(f"Failed to query total event count from SQLite: {e}")
+        return self.event_count
+
+    # -- Analytics query methods ------------------------------------------
+
+    def query_credentials(self, limit: int = 20, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
+        """Query auth/login events and return top username/password combos by frequency.
+
+        Parses the JSON ``data`` column in Python to extract username and password
+        fields. Groups by (username, password) and returns the most frequent combos.
+
+        Args:
+            limit: Maximum number of credential combos to return.
+            time_from: Optional ISO8601 lower-bound for timestamp filtering.
+            time_to: Optional ISO8601 upper-bound for timestamp filtering.
+
+        Returns:
+            List of dicts with keys: username, password, count, first_seen,
+            last_seen, protocols. Returns empty list when SQLite is unavailable.
+        """
+        if self._conn is None:
+            return []
+
+        try:
+            sql = "SELECT honeypot_type, timestamp, data FROM events WHERE (event_type LIKE '%auth%' OR event_type LIKE '%login%')"
+            params: list = []
+            if time_from:
+                sql += " AND timestamp >= ?"
+                params.append(time_from)
+            if time_to:
+                sql += " AND timestamp <= ?"
+                params.append(time_to)
+            with self._db_lock:
+                cursor = self._conn.execute(sql, params)
+                rows = cursor.fetchall()
+        except Exception as e:
+            self.logger.error(f"Failed to query credentials from SQLite: {e}")
+            return []
+
+        # Aggregate in Python
+        combos: Dict[tuple, Dict[str, Any]] = {}
+        for honeypot_type, timestamp, data_str in rows:
+            try:
+                data = json.loads(data_str) if data_str else {}
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+            username = data.get("username", "")
+            password = data.get("password", "")
+            if not username and not password:
+                continue
+
+            key = (username, password)
+            if key not in combos:
+                combos[key] = {
+                    "username": username,
+                    "password": password,
+                    "count": 0,
+                    "first_seen": timestamp,
+                    "last_seen": timestamp,
+                    "protocols": set(),
+                }
+            entry = combos[key]
+            entry["count"] += 1
+            if timestamp < entry["first_seen"]:
+                entry["first_seen"] = timestamp
+            if timestamp > entry["last_seen"]:
+                entry["last_seen"] = timestamp
+            if honeypot_type:
+                entry["protocols"].add(honeypot_type)
+
+        # Sort by frequency descending, convert sets to lists
+        result = sorted(combos.values(), key=lambda x: x["count"], reverse=True)[:limit]
+        for item in result:
+            item["protocols"] = sorted(item["protocols"])
+        return result
+
+    def query_sources(self, limit: int = 20, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
+        """Query events grouped by source IP and return top IPs by event count.
+
+        Args:
+            limit: Maximum number of source IPs to return.
+            time_from: Optional ISO8601 lower-bound for timestamp filtering.
+            time_to: Optional ISO8601 upper-bound for timestamp filtering.
+
+        Returns:
+            List of dicts with keys: ip, event_count, protocols, first_seen,
+            last_seen. Returns empty list when SQLite is unavailable.
+        """
+        if self._conn is None:
+            return []
+
+        try:
+            conditions = ["source_ip != ''"]
+            params: list = []
+            if time_from:
+                conditions.append("timestamp >= ?")
+                params.append(time_from)
+            if time_to:
+                conditions.append("timestamp <= ?")
+                params.append(time_to)
+            where = " AND ".join(conditions)
+            with self._db_lock:
+                cursor = self._conn.execute(
+                    f"SELECT source_ip, COUNT(*) as event_count, "
+                    f"MIN(timestamp) as first_seen, MAX(timestamp) as last_seen, "
+                    f"GROUP_CONCAT(DISTINCT honeypot_type) as protocols "
+                    f"FROM events WHERE {where} "
+                    f"GROUP BY source_ip ORDER BY event_count DESC LIMIT ?",
+                    (*params, limit),
+                )
+                rows = cursor.fetchall()
+
+            results = []
+            for source_ip, event_count, first_seen, last_seen, protocols_str in rows:
+                protocols = sorted([p for p in (protocols_str or "").split(",") if p]) if protocols_str else []
+                results.append({
+                    "ip": source_ip,
+                    "event_count": event_count,
+                    "protocols": protocols,
+                    "first_seen": first_seen,
+                    "last_seen": last_seen,
+                })
+            return results
+        except Exception as e:
+            self.logger.error(f"Failed to query sources from SQLite: {e}")
+            return []
+
+    def query_sessions(self, limit: int = 50, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
+        """Query events grouped by session_id and return recent sessions.
+
+        Skips events with empty session_id. Returns session summaries ordered
+        by most recent activity.
+
+        Args:
+            limit: Maximum number of sessions to return.
+            time_from: Optional ISO8601 lower-bound for timestamp filtering.
+            time_to: Optional ISO8601 upper-bound for timestamp filtering.
+
+        Returns:
+            List of dicts with keys: session_id, source_ip, honeypot_type,
+            event_count, first_event, last_event, duration_seconds, event_types.
+            Returns empty list when SQLite is unavailable.
+        """
+        if self._conn is None:
+            return []
+
+        try:
+            conditions = ["session_id != ''"]
+            params: list = []
+            if time_from:
+                conditions.append("timestamp >= ?")
+                params.append(time_from)
+            if time_to:
+                conditions.append("timestamp <= ?")
+                params.append(time_to)
+            where = " AND ".join(conditions)
+            with self._db_lock:
+                cursor = self._conn.execute(
+                    f"SELECT session_id, source_ip, honeypot_type, "
+                    f"COUNT(*) as event_count, "
+                    f"MIN(timestamp) as first_event, MAX(timestamp) as last_event, "
+                    f"GROUP_CONCAT(DISTINCT event_type) as event_types_str "
+                    f"FROM events WHERE {where} "
+                    f"GROUP BY session_id "
+                    f"ORDER BY last_event DESC LIMIT ?",
+                    (*params, limit),
+                )
+                rows = cursor.fetchall()
+
+            results = []
+            for session_id, source_ip, honeypot_type, event_count, first_event, last_event, event_types_str in rows:
+                # Calculate duration
+                duration_seconds = 0.0
+                try:
+                    first_dt = datetime.fromisoformat(first_event.replace("Z", "+00:00"))
+                    last_dt = datetime.fromisoformat(last_event.replace("Z", "+00:00"))
+                    duration_seconds = (last_dt - first_dt).total_seconds()
+                except (ValueError, AttributeError):
+                    pass
+
+                event_types = sorted([t for t in (event_types_str or "").split(",") if t]) if event_types_str else []
+
+                results.append({
+                    "session_id": session_id,
+                    "source_ip": source_ip,
+                    "honeypot_type": honeypot_type,
+                    "event_count": event_count,
+                    "first_event": first_event,
+                    "last_event": last_event,
+                    "duration_seconds": duration_seconds,
+                    "event_types": event_types,
+                })
+            return results
+        except Exception as e:
+            self.logger.error(f"Failed to query sessions from SQLite: {e}")
+            return []
+
+    def close(self) -> None:
+        """Close the SQLite connection if open."""
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception as e:
+                self.logger.error(f"Failed to close SQLite connection: {e}")
+            finally:
+                self._conn = None

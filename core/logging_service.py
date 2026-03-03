@@ -1,10 +1,51 @@
-import logging
 import json
-from datetime import datetime
-from typing import Dict, Any, Optional
+import logging
 import os
-from logging.handlers import RotatingFileHandler
 import traceback
+from datetime import datetime, timezone
+from logging.handlers import RotatingFileHandler
+from typing import Any, Dict, Optional
+
+
+class JSONFormatter(logging.Formatter):
+    """Custom JSON formatter that outputs log records as JSON objects."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        log_entry = {
+            "timestamp": datetime.fromtimestamp(
+                record.created, tz=timezone.utc
+            ).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        return json.dumps(log_entry)
+
+
+def setup_logging(json_format: bool = False) -> None:
+    """Configure Python's root logging.
+
+    Args:
+        json_format: If True, use structured JSON output. If False, use
+            the standard human-readable format (default for development).
+    """
+    root_logger = logging.getLogger()
+
+    # Remove existing handlers to avoid duplicates
+    for handler in root_logger.handlers[:]:
+        root_logger.removeHandler(handler)
+
+    handler = logging.StreamHandler()
+
+    if json_format:
+        handler.setFormatter(JSONFormatter())
+    else:
+        handler.setFormatter(
+            logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+        )
+
+    root_logger.addHandler(handler)
+    root_logger.setLevel(logging.INFO)
 
 
 class LoggingService:
@@ -56,7 +97,7 @@ class LoggingService:
     def log_system_event(self, event_type: str, message: str, extra: Optional[Dict[str, Any]] = None):
         """Log system events."""
         logger = logging.getLogger("system")
-        log_data = {"event_type": event_type, "message": message, "timestamp": datetime.utcnow().isoformat()}
+        log_data = {"event_type": event_type, "message": message, "timestamp": datetime.now(timezone.utc).isoformat()}
         if extra:
             log_data.update(extra)
         logger.info(json.dumps(log_data))
@@ -68,7 +109,7 @@ class LoggingService:
             "severity": severity,
             "event_type": event_type,
             "message": message,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         if extra:
             log_data.update(extra)
@@ -83,7 +124,7 @@ class LoggingService:
             "path": path,
             "status_code": status_code,
             "user_id": user_id,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         logger.info(json.dumps(log_data))
 
@@ -95,7 +136,7 @@ class LoggingService:
             "error_type": exc.__class__.__name__,
             "error_message": str(exc),
             "stack_trace": traceback.format_exc(),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         if context:
             log_data["context"] = context

@@ -193,6 +193,7 @@ Thumbs.db
 
 # Local data
 assets.json
+data/
 *.db
 *.sqlite
 *.sqlite3
@@ -200,3 +201,9 @@ assets.json
 # Secrets
 .env
 secrets/
+
+# Ruff
+.ruff_cache/
+
+# Claude Code
+.claude/

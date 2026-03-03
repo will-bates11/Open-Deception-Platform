@@ -1,7 +1,36 @@
 import logging
-from typing import Dict, Any, Optional, List
+import socket
+import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+# Severity mapping: event_type -> severity level
+SEVERITY_MAP: Dict[str, str] = {
+    "connection_started": "low",
+    "connection_closed": "low",
+    "config_updated": "low",
+    "auth_attempt": "medium",
+    "command_executed": "medium",
+    "file_access": "medium",
+    "ssh_auth_attempt": "medium",
+    "ssh_data_received": "low",
+    "ftp_directory_access": "medium",
+    "ftp_directory_listing": "low",
+    "attack_detected": "high",
+    "brute_force_detected": "high",
+    "exploit_attempt": "high",
+    "mysql_auth_success": "medium",
+    "mysql_query": "medium",
+    "mysql_attack_detected": "high",
+    "telnet_auth_success": "medium",
+    "telnet_command": "medium",
+    "telnet_suspicious_command": "high",
+    "scanner_detected": "high",
+    "http_post_data": "medium",
+    "dns_query": "low",
+    "dns_tunnel_suspected": "high",
+}
 
 
 class HoneypotError(Exception):
@@ -25,7 +54,7 @@ class HoneypotStopError(HoneypotError):
 class BaseHoneypot(ABC):
     """Base class for all honeypot implementations."""
 
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: Dict[str, Any], event_callback: Optional[Callable[[Dict[str, Any]], None]] = None):
         self.logger = logging.getLogger(__name__)
         self.config = config
         self.id = config.get("id", "")
@@ -33,12 +62,18 @@ class BaseHoneypot(ABC):
         self.status = "stopped"
         self.start_time: Optional[datetime] = None
         self.connections: List[Dict[str, Any]] = []
+        self.event_callback = event_callback
+        self._current_session_id: Optional[str] = None
         self._setup_logging()
 
     def _setup_logging(self) -> None:
         """Setup logging for the honeypot."""
         log_level = self.config.get("log_level", "INFO")
         self.logger.setLevel(getattr(logging, log_level.upper()))
+
+    def _generate_session_id(self) -> str:
+        """Generate a unique session ID for a connection."""
+        return str(uuid.uuid4())
 
     @abstractmethod
     def start(self) -> None:
@@ -67,23 +102,54 @@ class BaseHoneypot(ABC):
         }
 
     def log_event(self, event_type: str, data: Dict[str, Any]) -> None:
-        """Log an event from the honeypot."""
+        """Log an event from the honeypot.
+
+        Determines severity from event_type, logs the event, and forwards
+        it to the event_callback (EventBus) if one is registered.
+
+        The session_id is extracted from the data dict if present (preferred,
+        thread-safe for concurrent connections). Falls back to
+        ``_current_session_id`` on the instance for single-threaded /
+        Twisted-based honeypots.
+        """
+        severity = SEVERITY_MAP.get(event_type, "low")
+        source_ip = data.get("source_ip", data.get("client_info", {}).get("ip", ""))
+        session_id = data.get("session_id", "") or self._current_session_id or ""
+
         event = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "honeypot_id": self.id,
             "honeypot_type": self.type,
             "event_type": event_type,
+            "severity": severity,
+            "source_ip": source_ip,
+            "session_id": session_id,
             "data": data,
         }
         self.logger.info(f"Event: {event}")
-        # TODO: Send event to event bus/plugin system
+
+        if self.event_callback:
+            try:
+                self.event_callback(event)
+            except Exception as e:
+                self.logger.error(f"Error in event callback: {e}")
 
     def add_connection(self, client_info: Dict[str, Any]) -> None:
-        """Add a new connection to the tracking list."""
+        """Add a new connection to the tracking list.
+
+        Generates a unique session_id and injects it into *client_info* so
+        that all subsequent ``log_event`` calls that spread ``**client_info``
+        into their data dict will automatically carry the session_id.
+        """
+        session_id = self._generate_session_id()
+        client_info["session_id"] = session_id
+        self._current_session_id = session_id
+
         connection = {
             "id": len(self.connections) + 1,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "client_info": client_info,
+            "session_id": session_id,
             "status": "active",
         }
         self.connections.append(connection)
@@ -116,6 +182,32 @@ class BaseHoneypot(ABC):
                 self.logger.error(f"Missing required configuration field: {field}")
                 return False
         return True
+
+    def _check_port_available(self) -> None:
+        """Check if the configured port is available for binding.
+
+        Raises HoneypotStartError if the port is already in use.
+        """
+        host = self.config.get("host", "0.0.0.0")
+        port = self.config.get("port")
+        if port is None:
+            return
+        test_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            test_socket.bind((host, port))
+        except OSError:
+            raise HoneypotStartError(f"Port {port} is already in use")
+        finally:
+            test_socket.close()
+
+    def _can_accept_connection(self) -> bool:
+        """Check if the honeypot can accept another connection.
+
+        Returns False if the number of active connections has reached
+        the configured max_connections limit.
+        """
+        max_connections = self.config.get("max_connections", 100)
+        return len(self.connections) < max_connections
 
     def cleanup(self) -> None:
         """Cleanup resources before shutdown."""

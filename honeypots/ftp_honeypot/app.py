@@ -1,10 +1,9 @@
 import socket
-import threading
-import logging
-from datetime import datetime
-from typing import Dict, Any, Optional
-from pathlib import Path
 import sys
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -15,8 +14,8 @@ from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
 class FTPHoneypot(BaseHoneypot):
     """FTP Honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 2121)
         self.host = config.get("host", "0.0.0.0")
         self.max_connections = config.get("max_connections", 50)
@@ -48,6 +47,8 @@ class FTPHoneypot(BaseHoneypot):
                 self.logger.warning("FTP honeypot is already running")
                 return
 
+            self._check_port_available()
+
             self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server_socket.bind((self.host, self.port))
@@ -55,7 +56,7 @@ class FTPHoneypot(BaseHoneypot):
 
             self.running = True
             self.status = "running"
-            self.start_time = datetime.utcnow()
+            self.start_time = datetime.now(timezone.utc)
 
             self.server_thread = threading.Thread(target=self._server_loop, daemon=True)
             self.server_thread.start()
@@ -116,10 +117,19 @@ class FTPHoneypot(BaseHoneypot):
     def _handle_client(self, client_socket: socket.socket, client_address: tuple) -> None:
         """Handle individual FTP client connection."""
         try:
+            # Check max connections limit
+            if not self._can_accept_connection():
+                try:
+                    self._send_response(client_socket, "421 Too many connections. Try again later.")
+                except Exception:
+                    pass
+                client_socket.close()
+                return
+
             client_info = {
                 "ip": client_address[0],
                 "port": client_address[1],
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": datetime.now(timezone.utc).isoformat(),
             }
 
             self.add_connection(client_info)
@@ -136,7 +146,7 @@ class FTPHoneypot(BaseHoneypot):
         finally:
             try:
                 client_socket.close()
-            except:
+            except Exception:
                 pass
 
     def _handle_ftp_session(self, client_socket: socket.socket, client_info: Dict[str, Any]) -> None:
@@ -190,13 +200,33 @@ class FTPHoneypot(BaseHoneypot):
 
                 elif command == "CWD":
                     target_dir = args
-                    if target_dir in self.fake_files:
+                    success = target_dir in self.fake_files
+                    self.log_event(
+                        "ftp_directory_access",
+                        {
+                            **client_info,
+                            "directory": target_dir,
+                            "success": success,
+                            "username": username,
+                        },
+                    )
+                    if success:
                         current_dir = target_dir
                         self._send_response(client_socket, "250 Directory successfully changed.")
                     else:
                         self._send_response(client_socket, "550 Failed to change directory.")
 
                 elif command == "LIST" or command == "NLST":
+                    self.log_event(
+                        "ftp_directory_listing",
+                        {
+                            **client_info,
+                            "command": command,
+                            "directory": current_dir,
+                            "authenticated": authenticated,
+                            "username": username,
+                        },
+                    )
                     if not authenticated:
                         self._send_response(client_socket, "530 Please login with USER and PASS.")
                     else:

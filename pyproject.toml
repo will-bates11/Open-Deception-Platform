@@ -1,0 +1,40 @@
+[project]
+name = "open-deception-platform"
+version = "1.0.0"
+description = "A platform for deploying and managing deception technologies and honeypots"
+requires-python = ">=3.9"
+
+[tool.ruff]
+target-version = "py39"
+line-length = 120
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+]
+ignore = [
+    "E501",   # line too long (handled by formatter)
+    "B008",   # do not perform function calls in argument defaults (FastAPI Depends)
+    "B905",   # zip without strict (Python 3.9 compat)
+    "UP006",  # use dict/list instead of Dict/List — keep existing style
+    "UP035",  # typing.Dict deprecated — keep existing style
+    "B904",   # raise from err — too noisy for existing codebase
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["core", "honeypots", "api", "plugins", "cli"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+addopts = "-v --tb=short --cov=core --cov=api --cov=honeypots --cov-report=term-missing"

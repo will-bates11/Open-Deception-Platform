@@ -1,9 +1,126 @@
-import logging
-from typing import Dict, Any, Optional
-from twisted.names import dns, server, client
-from twisted.internet import reactor, endpoints
-from threading import Thread
+import math
+from collections import Counter
+from typing import Any, Dict
+
+from twisted.internet import endpoints, reactor
+from twisted.names import client, dns, server
+
+from core.reactor_manager import ensure_reactor_running
 from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
+
+# Mapping from DNS query type integer to human-readable string
+QUERY_TYPE_MAP: Dict[int, str] = {
+    1: "A",
+    2: "NS",
+    5: "CNAME",
+    6: "SOA",
+    12: "PTR",
+    15: "MX",
+    16: "TXT",
+    28: "AAAA",
+    33: "SRV",
+    255: "ANY",
+}
+
+
+def _calculate_entropy(text: str) -> float:
+    """Calculate Shannon entropy (bits per character) for the given text."""
+    if not text:
+        return 0.0
+    counter = Counter(text)
+    length = len(text)
+    return -sum((count / length) * math.log2(count / length) for count in counter.values())
+
+
+def _decode_domain(name_bytes) -> str:
+    """Decode a domain name from bytes, handling both bytes and str inputs."""
+    if isinstance(name_bytes, bytes):
+        return name_bytes.decode("utf-8", errors="replace")
+    return str(name_bytes)
+
+
+def _detect_tunneling(domain: str) -> list:
+    """Detect DNS tunneling indicators in a domain name.
+
+    Returns a list of detection dicts, each containing 'reason' and optionally
+    'entropy_score'.
+    """
+    detections = []
+    labels = domain.rstrip(".").split(".")
+
+    # Check for long subdomain labels (> 30 characters)
+    for label in labels:
+        if len(label) > 30:
+            detections.append({
+                "reason": f"Subdomain label exceeds 30 characters: '{label}' ({len(label)} chars)",
+            })
+            break  # One detection per category is sufficient
+
+    # Check domain depth > 5 levels (more than 5 dots)
+    if len(labels) > 5:
+        detections.append({
+            "reason": f"Domain depth exceeds 5 levels: {len(labels)} labels",
+        })
+
+    # Check high entropy in subdomain portion (everything except the last two labels)
+    if len(labels) > 2:
+        subdomain = ".".join(labels[:-2])
+        entropy = _calculate_entropy(subdomain)
+        if entropy > 3.5:
+            detections.append({
+                "reason": f"High entropy in subdomain ({entropy:.2f} bits/char, threshold 3.5)",
+                "entropy_score": round(entropy, 4),
+            })
+
+    return detections
+
+
+def _build_response(query_name, query_type_id):
+    """Build a DNS response based on the query type.
+
+    Returns a list containing one RRHeader for the given query type.
+    """
+    if query_type_id == dns.AAAA:
+        return [dns.RRHeader(
+            name=query_name,
+            type=dns.AAAA,
+            cls=dns.IN,
+            ttl=60,
+            payload=dns.Record_AAAA(address="::1"),
+        )]
+    elif query_type_id == dns.MX:
+        return [dns.RRHeader(
+            name=query_name,
+            type=dns.MX,
+            cls=dns.IN,
+            ttl=60,
+            payload=dns.Record_MX(preference=10, name=b"mail.honeypot.local"),
+        )]
+    elif query_type_id == dns.TXT:
+        return [dns.RRHeader(
+            name=query_name,
+            type=dns.TXT,
+            cls=dns.IN,
+            ttl=60,
+            payload=dns.Record_TXT(b"v=spf1 include:_spf.honeypot.local ~all"),
+        )]
+    elif query_type_id == dns.NS:
+        return [dns.RRHeader(
+            name=query_name,
+            type=dns.NS,
+            cls=dns.IN,
+            ttl=60,
+            payload=dns.Record_NS(name=b"ns1.honeypot.local"),
+        )]
+    else:
+        # Default: A record (covers A, CNAME, SOA, PTR, SRV, ANY, and unknown)
+        return [dns.RRHeader(
+            name=query_name,
+            type=dns.A,
+            cls=dns.IN,
+            ttl=60,
+            payload=dns.Record_A(address="127.0.0.1"),
+        )]
 
 
 class CustomDNSResolver(client.Resolver):
@@ -14,20 +131,53 @@ class CustomDNSResolver(client.Resolver):
         self.honeypot = honeypot
 
     def query(self, query, timeout=None):
-        """Handle DNS query."""
-        client_info = {
-            "ip": self.transport.getPeer().host,
-            "port": self.transport.getPeer().port,
-            "query": str(query),
+        """Handle DNS query with enriched logging and tunneling detection."""
+        # Extract domain name (query.name.name is bytes in Twisted)
+        domain = _decode_domain(query.name.name)
+
+        # Map query type integer to string
+        query_type_id = query.type
+        query_type = QUERY_TYPE_MAP.get(query_type_id, f"UNKNOWN({query_type_id})")
+
+        # Try to get source IP from transport; may not be available
+        source_ip = ""
+        source_port = 0
+        try:
+            peer = self.transport.getPeer()
+            source_ip = peer.host
+            source_port = peer.port
+        except Exception:
+            pass
+
+        # Build enriched event data
+        event_data = {
+            "domain": domain,
+            "query_type": query_type,
+            "query_type_id": query_type_id,
+            "source_ip": source_ip,
+            "source_port": source_port,
             "timestamp": self.honeypot._get_current_timestamp(),
         }
-        self.honeypot.handle_connection(client_info)
 
-        # Return a fake response
-        answer = dns.RRHeader(
-            name=query.name.name, type=dns.A, cls=dns.IN, ttl=60, payload=dns.Record_A(address="127.0.0.1")
-        )
-        return [answer], [], []
+        # Log the connection and dns_query event
+        self.honeypot.handle_connection(event_data)
+
+        # Check for DNS tunneling indicators
+        tunneling_indicators = _detect_tunneling(domain)
+        for indicator in tunneling_indicators:
+            tunnel_data = {
+                "domain": domain,
+                "reason": indicator["reason"],
+                "source_ip": source_ip,
+                "source_port": source_port,
+            }
+            if "entropy_score" in indicator:
+                tunnel_data["entropy_score"] = indicator["entropy_score"]
+            self.honeypot.log_event("dns_tunnel_suspected", tunnel_data)
+
+        # Return a type-appropriate fake response
+        answers = _build_response(query.name.name, query_type_id)
+        return answers, [], []
 
 
 class CustomDNSServerFactory(server.DNSServerFactory):
@@ -42,8 +192,8 @@ class CustomDNSServerFactory(server.DNSServerFactory):
 class DNSHoneypot(BaseHoneypot):
     """DNS honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 5353)
         self.factory = None
 
@@ -60,10 +210,7 @@ class DNSHoneypot(BaseHoneypot):
             endpoint = endpoints.UDP4ServerEndpoint(reactor, self.port)
             endpoint.listen(self.factory)
 
-            # Start reactor in a separate thread
-            self.reactor_thread = Thread(target=reactor.run, args=(False,))
-            self.reactor_thread.daemon = True
-            self.reactor_thread.start()
+            ensure_reactor_running()
 
             self.status = "running"
             self.start_time = self._get_current_timestamp()
@@ -76,9 +223,6 @@ class DNSHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the DNS honeypot."""
         try:
-            if reactor.running:
-                reactor.stop()
-
             self.status = "stopped"
             self.logger.info("DNS honeypot stopped")
 
@@ -93,9 +237,9 @@ class DNSHoneypot(BaseHoneypot):
 
     def _get_current_timestamp(self):
         """Get current timestamp."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        return datetime.utcnow()
+        return datetime.now(timezone.utc)
 
     def validate_config(self) -> bool:
         """Validate the honeypot configuration."""

@@ -1,7 +1,8 @@
-from pydantic import BaseSettings
-from typing import List
 import os
+from typing import List
+
 from dotenv import load_dotenv
+from pydantic import BaseSettings
 
 load_dotenv()
 
@@ -21,7 +22,7 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: List[str] = ["http://localhost:3000", "https://your-production-domain.com"]
 
     # Database Settings
-    DATABASE_URL: str = os.getenv("DATABASE_URL", "postgresql://user:password@localhost:5432/honeypot_db")
+    DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///data/open_deception.db")
 
     # Logging Settings
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO")

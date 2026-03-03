@@ -1,8 +1,9 @@
-import logging
-from typing import Dict, Any, Optional
+from typing import Any, Dict
+
+from twisted.internet import endpoints, reactor
 from twisted.mail import smtp
-from twisted.internet import reactor, endpoints
-from threading import Thread
+
+from core.reactor_manager import ensure_reactor_running
 from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
 
 
@@ -83,8 +84,8 @@ class CustomSMTP(smtp.SMTP):
 class SMTPHoneypot(BaseHoneypot):
     """SMTP honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 2525)
         self.factory = None
 
@@ -101,10 +102,7 @@ class SMTPHoneypot(BaseHoneypot):
             endpoint = endpoints.TCP4ServerEndpoint(reactor, self.port)
             endpoint.listen(self.factory)
 
-            # Start reactor in a separate thread
-            self.reactor_thread = Thread(target=reactor.run, args=(False,))
-            self.reactor_thread.daemon = True
-            self.reactor_thread.start()
+            ensure_reactor_running()
 
             self.status = "running"
             self.start_time = self._get_current_timestamp()
@@ -117,9 +115,6 @@ class SMTPHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the SMTP honeypot."""
         try:
-            if reactor.running:
-                reactor.stop()
-
             self.status = "stopped"
             self.logger.info("SMTP honeypot stopped")
 

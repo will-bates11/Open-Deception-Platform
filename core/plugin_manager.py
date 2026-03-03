@@ -1,8 +1,8 @@
 import importlib.util
-import os
 import logging
-from typing import Dict, Any, List, Optional, Type
+import os
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 
 class PluginError(Exception):
@@ -41,6 +41,10 @@ class Plugin:
 
     def on_config_update(self, asset: Dict[str, Any]) -> None:
         """Called when an asset's configuration is updated."""
+        pass
+
+    def on_event(self, event: Dict[str, Any]) -> None:
+        """Called when a honeypot event is received."""
         pass
 
 
@@ -133,6 +137,15 @@ class PluginManager:
                     plugin.on_config_update(asset)
                 except Exception as e:
                     self.logger.error(f"Error in plugin {plugin.name} on_config_update: {e}")
+
+    def notify_event(self, event: Dict[str, Any]) -> None:
+        """Notify all plugins of a honeypot event."""
+        for plugin in self.plugins.values():
+            if plugin.enabled:
+                try:
+                    plugin.on_event(event)
+                except Exception as e:
+                    self.logger.error(f"Error in plugin {plugin.name} on_event: {e}")
 
     def get_plugin(self, name: str) -> Optional[Plugin]:
         """Get a plugin by name."""

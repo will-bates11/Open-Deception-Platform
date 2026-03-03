@@ -1,11 +1,10 @@
-import asyncio
-import logging
+import re
 import socket
+import sys
 import threading
 from datetime import datetime, timezone
-from typing import Dict, Any, Optional
 from pathlib import Path
-import sys
+from typing import Any, Dict, List, Optional, Tuple
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -16,8 +15,8 @@ from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
 class HTTPHoneypot(BaseHoneypot):
     """HTTP Honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 8080)
         self.host = config.get("host", "0.0.0.0")
         self.max_connections = config.get("max_connections", 100)
@@ -34,6 +33,67 @@ class HTTPHoneypot(BaseHoneypot):
         }
 
         self.response_type = config.get("response_type", "default")
+
+        # Compiled attack detection patterns (case-insensitive)
+        self._attack_patterns: List[Tuple[str, re.Pattern]] = [
+            ("sql_injection", re.compile(
+                r"('(\s|%20)*or\b|union(\s|%20)+select|1\s*=\s*1|drop(\s|%20)+table|;\s*--|--)", re.IGNORECASE
+            )),
+            ("xss", re.compile(
+                r"(<script|javascript\s*:|onerror\s*=|onload\s*=|alert\s*\()", re.IGNORECASE
+            )),
+            ("path_traversal", re.compile(
+                r"(\.\./|\.\.\\|/etc/passwd|/etc/shadow|%2e%2e)", re.IGNORECASE
+            )),
+            ("command_injection", re.compile(
+                r"(;\s*ls\b|\|\s*cat\b|&&\s*cat\b|`[^`]+`)", re.IGNORECASE
+            )),
+        ]
+
+        # Compiled scanner detection patterns (case-insensitive, checked against User-Agent)
+        self._scanner_patterns: List[Tuple[str, re.Pattern]] = [
+            ("Nmap", re.compile(r"nmap", re.IGNORECASE)),
+            ("Nikto", re.compile(r"Nikto", re.IGNORECASE)),
+            ("sqlmap", re.compile(r"sqlmap", re.IGNORECASE)),
+            ("Burp Suite", re.compile(r"Burp", re.IGNORECASE)),
+            ("DirBuster", re.compile(r"DirBuster", re.IGNORECASE)),
+            ("gobuster", re.compile(r"gobuster", re.IGNORECASE)),
+            ("WPScan", re.compile(r"WPScan", re.IGNORECASE)),
+            ("ZAP", re.compile(r"(ZAP|OWASP)", re.IGNORECASE)),
+            ("Masscan", re.compile(r"masscan", re.IGNORECASE)),
+            ("Shodan", re.compile(r"Shodan", re.IGNORECASE)),
+        ]
+
+    def _detect_attacks(self, path: str, headers: Dict[str, str], body: str) -> List[Dict[str, str]]:
+        """Detect attack patterns in the HTTP request.
+
+        Checks the path, header values, and body against compiled regex patterns.
+        Returns a list of dicts with 'attack_type' and 'matched_pattern' keys.
+        """
+        detected: List[Dict[str, str]] = []
+        # Combine all text to search: path, all header values, and body
+        search_texts = [path, body] + list(headers.values())
+        combined = "\n".join(search_texts)
+
+        for attack_type, pattern in self._attack_patterns:
+            match = pattern.search(combined)
+            if match:
+                detected.append({
+                    "attack_type": attack_type,
+                    "matched_pattern": match.group(0),
+                })
+        return detected
+
+    def _detect_scanners(self, user_agent: str) -> List[Dict[str, str]]:
+        """Detect known scanner tools from the User-Agent header.
+
+        Returns a list of dicts with 'scanner_name' for each match.
+        """
+        detected: List[Dict[str, str]] = []
+        for scanner_name, pattern in self._scanner_patterns:
+            if pattern.search(user_agent):
+                detected.append({"scanner_name": scanner_name})
+        return detected
 
     def _get_default_response(self) -> str:
         """Get default HTTP response."""
@@ -113,6 +173,8 @@ Connection: close
                 self.logger.warning("HTTP honeypot is already running")
                 return
 
+            self._check_port_available()
+
             self.server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.server_socket.bind((self.host, self.port))
@@ -183,6 +245,15 @@ Connection: close
     def _handle_client(self, client_socket: socket.socket, client_address: tuple) -> None:
         """Handle individual client connection."""
         try:
+            # Check max connections limit
+            if not self._can_accept_connection():
+                try:
+                    client_socket.send(b"HTTP/1.1 503 Service Unavailable\r\n\r\n")
+                except Exception:
+                    pass
+                client_socket.close()
+                return
+
             client_info = {
                 "ip": client_address[0],
                 "port": client_address[1],
@@ -209,23 +280,98 @@ Connection: close
 
                         # Extract headers
                         headers = {}
+                        body = ""
+                        header_section = True
                         for line in request_lines[1:]:
-                            if ":" in line:
-                                key, value = line.split(":", 1)
-                                headers[key.strip()] = value.strip()
+                            if header_section:
+                                stripped = line.strip()
+                                if stripped == "":
+                                    header_section = False
+                                    continue
+                                if ":" in stripped:
+                                    key, value = stripped.split(":", 1)
+                                    headers[key.strip()] = value.strip()
+                            else:
+                                body += line
 
-                        # Log the attack
-                        attack_data = {
+                        # Read more data if Content-Length indicates a larger body
+                        content_length_str = headers.get("Content-Length", "0")
+                        try:
+                            content_length = int(content_length_str)
+                        except (ValueError, TypeError):
+                            content_length = 0
+
+                        if content_length > len(body) and len(request_data) < 8192:
+                            remaining = min(content_length - len(body), 8192 - len(request_data))
+                            if remaining > 0:
+                                try:
+                                    client_socket.settimeout(2.0)
+                                    extra_data = client_socket.recv(remaining).decode("utf-8", errors="ignore")
+                                    body += extra_data
+                                except (socket.timeout, OSError):
+                                    pass
+
+                        content_type = headers.get("Content-Type", "")
+
+                        # Detect scanner tools from User-Agent
+                        user_agent = headers.get("User-Agent", "")
+                        scanners = self._detect_scanners(user_agent)
+                        for scanner in scanners:
+                            self.log_event(
+                                "scanner_detected",
+                                {
+                                    **client_info,
+                                    "scanner_name": scanner["scanner_name"],
+                                    "identifying_header": user_agent,
+                                    "source_ip": client_info["ip"],
+                                    "path": path,
+                                    "method": method,
+                                },
+                            )
+
+                        # Detect attack patterns
+                        attacks = self._detect_attacks(path, headers, body)
+                        for attack in attacks:
+                            self.log_event(
+                                "attack_detected",
+                                {
+                                    **client_info,
+                                    "attack_type": attack["attack_type"],
+                                    "matched_pattern": attack["matched_pattern"],
+                                    "path": path,
+                                    "method": method,
+                                },
+                            )
+
+                        # Log POST/PUT body data
+                        if method in ("POST", "PUT") and body:
+                            self.log_event(
+                                "http_post_data",
+                                {
+                                    **client_info,
+                                    "method": method,
+                                    "path": path,
+                                    "content_type": content_type,
+                                    "content_length": content_length,
+                                    "body": body[:4000],
+                                    "source_ip": client_info["ip"],
+                                },
+                            )
+
+                        # Log the request
+                        request_event_data = {
                             "method": method,
                             "path": path,
                             "version": version,
                             "headers": headers,
-                            "user_agent": headers.get("User-Agent", ""),
+                            "user_agent": user_agent,
                             "host": headers.get("Host", ""),
+                            "content_type": content_type,
+                            "content_length": content_length,
                             "raw_request": request_data[:1000],  # Limit size
                         }
 
-                        self.log_event("http_request", {**client_info, **attack_data})
+                        self.log_event("http_request", {**client_info, **request_event_data})
 
                         # Send response
                         response = self.responses.get(self.response_type, self.responses["default"])
@@ -236,7 +382,7 @@ Connection: close
         finally:
             try:
                 client_socket.close()
-            except:
+            except Exception:
                 pass
 
     def handle_connection(self, client_info: Dict[str, Any]) -> None:

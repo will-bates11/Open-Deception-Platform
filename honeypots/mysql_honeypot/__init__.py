@@ -1,8 +1,18 @@
-import logging
-from typing import Dict, Any, Optional
-from twisted.internet import reactor, endpoints
-from threading import Thread
+import re
+from typing import Any, Dict, List, Tuple
+
+from twisted.internet import endpoints, reactor
+
+from core.reactor_manager import ensure_reactor_running
 from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
+
+# MySQL OK packet: 7 bytes payload, sequence 2, OK indicator, affected rows 0,
+# insert id 0, status SERVER_STATUS_AUTOCOMMIT, warnings 0.
+MYSQL_OK_PACKET = b"\x07\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00"
+
+# MySQL command bytes
+COM_QUIT = 0x01
+COM_QUERY = 0x03
 
 
 class MySQLProtocol:
@@ -14,6 +24,9 @@ class MySQLProtocol:
         self.username = None
         self.password = None
         self.database = None
+        self.authenticated = False
+        self.query_count = 0
+        self.session_id = None
 
     def connectionMade(self):
         """Handle new connection."""
@@ -23,6 +36,7 @@ class MySQLProtocol:
             "timestamp": self.honeypot._get_current_timestamp(),
         }
         self.honeypot.handle_connection(self.client_info)
+        self.session_id = self.client_info.get("session_id")
 
         # Send initial handshake
         self.transport.write(b"\x0a")  # Protocol version
@@ -42,26 +56,118 @@ class MySQLProtocol:
 
     def dataReceived(self, data):
         """Handle received data."""
-        if not self.username:
-            # Parse login request
-            self.username = data[36:].split(b"\x00")[0].decode()
-            self.password = data[36:].split(b"\x00")[1].decode()
+        if not self.authenticated:
+            self._handle_login(data)
+        else:
+            self._handle_command(data)
 
-            client_info = {
-                "ip": self.transport.getPeer().host,
-                "port": self.transport.getPeer().port,
-                "username": self.username,
-                "password": self.password,
-                "timestamp": self.honeypot._get_current_timestamp(),
-            }
-            self.honeypot.log_event("mysql_login_attempt", client_info)
+    def _handle_login(self, data):
+        """Parse login packet, extract credentials, send OK packet."""
+        # Parse login request
+        self.username = data[36:].split(b"\x00")[0].decode()
+        self.password = data[36:].split(b"\x00")[1].decode()
 
-            # Send error response
-            self.transport.write(b"\xff")  # Error packet
-            self.transport.write(b"\x15\x04")  # Error code
-            self.transport.write(b"#28000")  # SQL state
-            self.transport.write(b"Access denied for user")  # Error message
+        client_info = {
+            "ip": self.transport.getPeer().host,
+            "port": self.transport.getPeer().port,
+            "username": self.username,
+            "password": self.password,
+            "timestamp": self.honeypot._get_current_timestamp(),
+            "session_id": self.session_id,
+        }
+        self.honeypot.log_event("mysql_login_attempt", client_info)
+
+        # Send OK packet to allow the client to proceed
+        self.transport.write(MYSQL_OK_PACKET)
+        self.authenticated = True
+
+        # Log successful auth
+        self.honeypot.log_event("mysql_auth_success", {
+            "username": self.username,
+            "password": self.password,
+            "ip": self.transport.getPeer().host,
+            "port": self.transport.getPeer().port,
+            "session_id": self.session_id,
+        })
+
+    def _handle_command(self, data):
+        """Parse MySQL command packets and handle COM_QUERY / COM_QUIT."""
+        if len(data) < 5:
+            return
+
+        # MySQL packet: [3-byte length LE][1-byte sequence][payload]
+        command_byte = data[4]
+
+        if command_byte == COM_QUIT:
             self.transport.loseConnection()
+            return
+
+        if command_byte == COM_QUERY:
+            self._handle_query(data)
+            return
+
+        # Unknown command -- send OK to keep session alive
+        self.transport.write(MYSQL_OK_PACKET)
+
+    def _handle_query(self, data):
+        """Handle a COM_QUERY packet: log query, detect attacks, respond."""
+        # Extract SQL text from bytes after the command byte
+        query_bytes = data[5:]
+        try:
+            query_text = query_bytes.decode("utf-8", errors="replace")
+        except Exception:
+            query_text = query_bytes.decode("latin-1", errors="replace")
+
+        # Truncate to 2000 chars
+        query_text = query_text[:2000]
+
+        # Determine query type (first SQL keyword)
+        query_type = self._extract_query_type(query_text)
+
+        self.query_count += 1
+
+        source_ip = self.transport.getPeer().host
+
+        # Log the query event
+        self.honeypot.log_event("mysql_query", {
+            "query_text": query_text,
+            "query_type": query_type,
+            "source_ip": source_ip,
+            "session_id": self.session_id,
+            "username": self.username,
+            "query_number": self.query_count,
+        })
+
+        # Detect attack patterns
+        attacks = self.honeypot.detect_attacks(query_text)
+        for attack in attacks:
+            self.honeypot.log_event("mysql_attack_detected", {
+                "attack_type": attack["attack_type"],
+                "matched_pattern": attack["matched_pattern"],
+                "query_text": query_text,
+                "query_type": query_type,
+                "source_ip": source_ip,
+                "session_id": self.session_id,
+                "username": self.username,
+            })
+
+        # Send fake OK response
+        self.transport.write(MYSQL_OK_PACKET)
+
+        # Check max_queries limit
+        max_queries = self.honeypot.config.get("max_queries", 50)
+        if self.query_count >= max_queries:
+            self.transport.loseConnection()
+
+    @staticmethod
+    def _extract_query_type(query_text: str) -> str:
+        """Extract the first SQL keyword from the query text."""
+        stripped = query_text.strip()
+        if not stripped:
+            return "UNKNOWN"
+        # The first word is the query type
+        first_word = stripped.split()[0].upper()
+        return first_word
 
     def connectionLost(self, reason):
         """Handle connection loss."""
@@ -82,10 +188,47 @@ class MySQLFactory:
 class MySQLHoneypot(BaseHoneypot):
     """MySQL honeypot implementation."""
 
-    def __init__(self, config: Dict[str, Any]):
-        super().__init__(config)
+    def __init__(self, config: Dict[str, Any], **kwargs):
+        super().__init__(config, **kwargs)
         self.port = config.get("port", 3306)
         self.factory = None
+
+        # Compiled attack detection patterns for SQL queries (case-insensitive)
+        self._attack_patterns: List[Tuple[str, re.Pattern]] = [
+            ("union_select", re.compile(
+                r"UNION\s+(ALL\s+)?SELECT", re.IGNORECASE
+            )),
+            ("information_schema", re.compile(
+                r"information_schema", re.IGNORECASE
+            )),
+            ("file_operations", re.compile(
+                r"(LOAD_FILE\s*\(|INTO\s+(OUTFILE|DUMPFILE))", re.IGNORECASE
+            )),
+            ("drop_statement", re.compile(
+                r"DROP\s+(TABLE|DATABASE)", re.IGNORECASE
+            )),
+            ("timing_attack", re.compile(
+                r"(SLEEP\s*\(|BENCHMARK\s*\()", re.IGNORECASE
+            )),
+            ("version_probe", re.compile(
+                r"(@@version|VERSION\s*\(\s*\))", re.IGNORECASE
+            )),
+        ]
+
+    def detect_attacks(self, query_text: str) -> List[Dict[str, str]]:
+        """Detect attack patterns in a SQL query.
+
+        Returns a list of dicts with 'attack_type' and 'matched_pattern' keys.
+        """
+        detected: List[Dict[str, str]] = []
+        for attack_type, pattern in self._attack_patterns:
+            match = pattern.search(query_text)
+            if match:
+                detected.append({
+                    "attack_type": attack_type,
+                    "matched_pattern": match.group(0),
+                })
+        return detected
 
     def start(self) -> None:
         """Start the MySQL honeypot."""
@@ -100,10 +243,7 @@ class MySQLHoneypot(BaseHoneypot):
             endpoint = endpoints.TCP4ServerEndpoint(reactor, self.port)
             endpoint.listen(self.factory)
 
-            # Start reactor in a separate thread
-            self.reactor_thread = Thread(target=reactor.run, args=(False,))
-            self.reactor_thread.daemon = True
-            self.reactor_thread.start()
+            ensure_reactor_running()
 
             self.status = "running"
             self.start_time = self._get_current_timestamp()
@@ -116,9 +256,6 @@ class MySQLHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the MySQL honeypot."""
         try:
-            if reactor.running:
-                reactor.stop()
-
             self.status = "stopped"
             self.logger.info("MySQL honeypot stopped")
 
@@ -133,9 +270,9 @@ class MySQLHoneypot(BaseHoneypot):
 
     def _get_current_timestamp(self):
         """Get current timestamp."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        return datetime.utcnow()
+        return datetime.now(timezone.utc)
 
     def validate_config(self) -> bool:
         """Validate the honeypot configuration."""

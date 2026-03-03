@@ -1,15 +1,19 @@
-import uuid
 import logging
-import yaml
+import os
 import sys
-from typing import Dict, Any, Optional
+import threading
+import uuid
 from pathlib import Path
+from typing import Any, Dict, Optional
+
+import yaml
 from prometheus_client import Counter, Gauge, Histogram
 
 # Add honeypots to path
 sys.path.append(str(Path(__file__).parent.parent))
 
 from core.asset_manager import AssetManager
+from core.event_bus import EventBus
 from core.plugin_manager import PluginManager
 from honeypots.factory import HoneypotFactory
 
@@ -38,13 +42,29 @@ class DeploymentError(OrchestratorError):
 
 
 class Orchestrator:
+    # Socket-based honeypot types that have .running and .server_socket
+    SOCKET_BASED_TYPES = {"http", "ssh", "ftp"}
+
     def __init__(self, config_path: Optional[str] = None):
         self.logger = logging.getLogger(__name__)
         self.config = self._load_config(config_path)
-        self.asset_manager = AssetManager()
+        db_url = os.getenv("DATABASE_URL")
+        self.asset_manager = AssetManager(db_url=db_url)
         self.plugin_manager = PluginManager()
+
+        # Derive events db path from DATABASE_URL when it points to SQLite
+        events_db_path = self._resolve_events_db_path(db_url)
+        self.event_bus = EventBus(plugin_manager=self.plugin_manager, db_path=events_db_path)
+
         self.honeypot_factory = HoneypotFactory()
         self._setup_logging()
+
+        # Health check thread
+        self._health_check_stop = threading.Event()
+        self._health_check_thread = threading.Thread(
+            target=self._run_health_checks, daemon=True
+        )
+        self._health_check_thread.start()
 
     def _load_config(self, config_path: Optional[str]) -> Dict[str, Any]:
         """Load configuration from file or use defaults."""
@@ -74,7 +94,7 @@ class Orchestrator:
                         break
 
             if config_path and Path(config_path).exists():
-                with open(config_path, "r") as f:
+                with open(config_path) as f:
                     loaded_config = yaml.safe_load(f)
                     if loaded_config:
                         default_config.update(loaded_config)
@@ -87,6 +107,19 @@ class Orchestrator:
         """Configure logging based on config."""
         log_level = getattr(logging, self.config["log_level"].upper())
         logging.basicConfig(level=log_level, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+
+    @staticmethod
+    def _resolve_events_db_path(db_url: Optional[str]) -> Optional[str]:
+        """Derive an events database path from DATABASE_URL.
+
+        When DATABASE_URL contains 'sqlite', use ``data/events.db`` as the
+        default events database path (separate from the asset manager DB).
+        When DATABASE_URL is not set or is not SQLite, return None so the
+        EventBus operates in memory-only mode.
+        """
+        if db_url and "sqlite" in db_url.lower():
+            return str(Path(__file__).parent.parent / "data" / "events.db")
+        return None
 
     def deploy_asset(self, asset_type: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """
@@ -118,6 +151,11 @@ class Orchestrator:
 
             # Create asset configuration
             cfg = config or {}
+
+            # Check for port conflicts before deploying
+            requested_port = cfg.get("port", self._get_default_port(asset_type))
+            self._check_port_conflict(requested_port, asset_id)
+
             asset_config = {"id": asset_id, "type": asset_type, "status": "pending", "config": cfg}
 
             # Deploy asset
@@ -129,7 +167,9 @@ class Orchestrator:
                     "host": cfg.get("host", "0.0.0.0"),
                 }
 
-                honeypot = self.honeypot_factory.create_honeypot(honeypot_config)
+                honeypot = self.honeypot_factory.create_honeypot(
+                    honeypot_config, event_callback=self.event_bus.publish
+                )
                 if not honeypot:
                     raise DeploymentError("Failed to create honeypot instance")
 
@@ -279,3 +319,93 @@ class Orchestrator:
         except Exception as e:
             self.logger.error(f"Error updating asset config: {e}")
             raise OrchestratorError(f"Failed to update asset configuration: {e}")
+
+    def _check_port_conflict(self, port: int, new_asset_id: str) -> None:
+        """Check if the requested port is already used by another deployed asset.
+
+        Args:
+            port: The port to check
+            new_asset_id: The ID of the asset being deployed (to exclude from check)
+
+        Raises:
+            DeploymentError: If the port is already in use by another asset
+        """
+        assets = self.asset_manager.assets
+        for asset_id, asset in assets.items():
+            if asset_id == new_asset_id:
+                continue
+            asset_config = asset.get("config", {})
+            asset_type = asset.get("type", "")
+            # Check explicit port in config
+            asset_port = asset_config.get("port", self._get_default_port(asset_type))
+            if asset_port == port:
+                raise DeploymentError(
+                    f"Port {port} is already in use by asset {asset_id}"
+                )
+
+    def _run_health_checks(self) -> None:
+        """Run periodic health checks on all deployed assets.
+
+        Checks every 30 seconds if socket-based honeypots are still alive.
+        """
+        while not self._health_check_stop.wait(30):
+            try:
+                assets = dict(self.asset_manager.assets)
+                for asset_id, asset in assets.items():
+                    asset_type = asset.get("type", "")
+                    if asset_type not in self.SOCKET_BASED_TYPES:
+                        continue
+
+                    honeypot = self.honeypot_factory.get_honeypot(asset_id)
+                    if honeypot is None:
+                        continue
+
+                    # Check if the honeypot is healthy
+                    is_healthy = (
+                        getattr(honeypot, "running", False)
+                        and getattr(honeypot, "server_socket", None) is not None
+                    )
+
+                    if not is_healthy:
+                        self.logger.warning(
+                            f"Asset {asset_id} ({asset_type}) is unhealthy"
+                        )
+                        try:
+                            self.asset_manager.update_asset_status(
+                                asset_id, "unhealthy"
+                            )
+                        except Exception as e:
+                            self.logger.error(
+                                f"Failed to update status for asset {asset_id}: {e}"
+                            )
+            except Exception as e:
+                self.logger.error(f"Error during health check: {e}")
+
+    def shutdown(self) -> None:
+        """Gracefully shut down the orchestrator.
+
+        Stops the health check thread and all running honeypots.
+        """
+        self.logger.info("Shutting down orchestrator...")
+
+        # Stop health check thread
+        self._health_check_stop.set()
+        if self._health_check_thread.is_alive():
+            self._health_check_thread.join(timeout=5)
+
+        # Stop all running honeypots
+        assets = dict(self.asset_manager.assets)
+        for asset_id in assets:
+            try:
+                honeypot = self.honeypot_factory.get_honeypot(asset_id)
+                if honeypot:
+                    honeypot.stop()
+                    self.honeypot_factory.remove_honeypot(asset_id)
+            except Exception as e:
+                self.logger.error(f"Error stopping honeypot {asset_id}: {e}")
+
+        # Close event bus SQLite connection
+        if hasattr(self.event_bus, "close"):
+            self.event_bus.close()
+
+        self.logger.info("Orchestrator shutdown complete")

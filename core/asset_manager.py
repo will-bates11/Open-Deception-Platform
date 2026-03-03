@@ -1,7 +1,7 @@
-import logging
-from typing import Dict, Any, List, Optional
 import json
+import logging
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 
 class AssetManagerError(Exception):
@@ -17,17 +17,57 @@ class AssetNotFoundError(AssetManagerError):
 
 
 class AssetManager:
-    def __init__(self, storage_path: Optional[str] = None):
+    def __init__(self, storage_path: Optional[str] = None, db_url: Optional[str] = None):
         self.logger = logging.getLogger(__name__)
-        self.storage_path = Path(storage_path) if storage_path else Path("assets.json")
         self.assets: Dict[str, Dict[str, Any]] = {}
-        self._load_assets()
+
+        # Determine persistence backend
+        self._use_db = False
+        self._engine = None
+        self._SessionLocal = None
+
+        if db_url and (db_url.startswith("sqlite") or db_url.startswith("postgresql")):
+            try:
+                self._init_db_backend(db_url)
+                self._use_db = True
+            except Exception as e:
+                self.logger.warning(f"Database backend init failed, falling back to JSON: {e}")
+                self._use_db = False
+
+        if not self._use_db:
+            # JSON file fallback (default for tests and backward compatibility)
+            self.storage_path = Path(storage_path) if storage_path else Path("assets.json")
+            self._load_assets()
+        else:
+            self.storage_path = None
+            self._load_from_db()
+
+    def _init_db_backend(self, db_url: str) -> None:
+        """Initialise SQLAlchemy engine and session factory for database persistence."""
+        from sqlalchemy.orm import sessionmaker
+
+        from api.database import Base, get_engine
+
+        # Auto-create parent directory for SQLite databases
+        if db_url.startswith("sqlite"):
+            db_path = db_url.replace("sqlite:///", "", 1)
+            if db_path:
+                parent = Path(db_path).parent
+                parent.mkdir(parents=True, exist_ok=True)
+
+        self._engine = get_engine(url=db_url)
+        self._SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self._engine)
+        Base.metadata.create_all(bind=self._engine)
+
+    # ------------------------------------------------------------------
+    # JSON file persistence (original behaviour)
+    # ------------------------------------------------------------------
 
     def _load_assets(self) -> None:
         """Load assets from storage file."""
         try:
-            if self.storage_path.exists():
-                with open(self.storage_path, "r") as f:
+            if self.storage_path and self.storage_path.exists():
+                with open(self.storage_path) as f:
                     self.assets = json.load(f)
             self.logger.info(f"Loaded {len(self.assets)} assets from storage")
         except Exception as e:
@@ -36,12 +76,94 @@ class AssetManager:
 
     def _save_assets(self) -> None:
         """Save assets to storage file."""
+        if self._use_db:
+            # When using the DB backend, _save_to_db is called per-asset instead
+            return
         try:
             with open(self.storage_path, "w") as f:
                 json.dump(self.assets, f, indent=2)
         except Exception as e:
             self.logger.error(f"Error saving assets: {e}")
             raise AssetManagerError(f"Failed to save assets: {e}")
+
+    # ------------------------------------------------------------------
+    # Database persistence
+    # ------------------------------------------------------------------
+
+    def _load_from_db(self) -> None:
+        """Load all assets from the database into the in-memory dict."""
+        try:
+            from api.database import Asset as AssetModel
+
+            session = self._SessionLocal()
+            try:
+                rows = session.query(AssetModel).all()
+                for row in rows:
+                    self.assets[row.asset_id] = {
+                        "id": row.asset_id,
+                        "type": row.type or "",
+                        "status": row.status or "unknown",
+                        "config": row.config or {},
+                    }
+                self.logger.info(f"Loaded {len(self.assets)} assets from database")
+            finally:
+                session.close()
+        except Exception as e:
+            self.logger.error(f"Error loading assets from database: {e}")
+            self.assets = {}
+
+    def _save_to_db(self, asset: Dict[str, Any]) -> None:
+        """Upsert a single asset into the database."""
+        try:
+            from api.database import Asset as AssetModel
+
+            session = self._SessionLocal()
+            try:
+                asset_id = asset["id"]
+                row = session.query(AssetModel).filter(AssetModel.asset_id == asset_id).first()
+                if row is None:
+                    row = AssetModel(
+                        asset_id=asset_id,
+                        type=asset.get("type", ""),
+                        config=asset.get("config", {}),
+                        status=asset.get("status", "unknown"),
+                    )
+                    session.add(row)
+                else:
+                    row.type = asset.get("type", "")
+                    row.config = asset.get("config", {})
+                    row.status = asset.get("status", "unknown")
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+        except Exception as e:
+            self.logger.error(f"Error saving asset to database: {e}")
+            raise AssetManagerError(f"Failed to save asset to database: {e}")
+
+    def _delete_from_db(self, asset_id: str) -> None:
+        """Delete an asset from the database."""
+        try:
+            from api.database import Asset as AssetModel
+
+            session = self._SessionLocal()
+            try:
+                session.query(AssetModel).filter(AssetModel.asset_id == asset_id).delete()
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+        except Exception as e:
+            self.logger.error(f"Error deleting asset from database: {e}")
+            raise AssetManagerError(f"Failed to delete asset from database: {e}")
+
+    # ------------------------------------------------------------------
+    # Public API (unchanged signatures)
+    # ------------------------------------------------------------------
 
     def add_asset(self, asset: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -61,8 +183,11 @@ class AssetManager:
             if asset_id in self.assets:
                 raise AssetManagerError(f"Asset with ID {asset_id} already exists")
 
+            if self._use_db:
+                self._save_to_db(asset)
             self.assets[asset_id] = asset
-            self._save_assets()
+            if not self._use_db:
+                self._save_assets()
             self.logger.info(f"Added asset {asset_id}")
             return asset
         except Exception as e:
@@ -82,7 +207,10 @@ class AssetManager:
         try:
             asset = self.assets.pop(asset_id, None)
             if asset:
-                self._save_assets()
+                if self._use_db:
+                    self._delete_from_db(asset_id)
+                else:
+                    self._save_assets()
                 self.logger.info(f"Removed asset {asset_id}")
             return asset
         except Exception as e:
@@ -129,8 +257,11 @@ class AssetManager:
             if asset_id not in self.assets:
                 raise AssetNotFoundError(f"Asset {asset_id} not found")
 
+            if self._use_db:
+                self._save_to_db(asset)
             self.assets[asset_id] = asset
-            self._save_assets()
+            if not self._use_db:
+                self._save_assets()
             self.logger.info(f"Updated asset {asset_id}")
             return asset
         except AssetNotFoundError:
@@ -206,6 +337,6 @@ class AssetManager:
 
     def _get_current_timestamp(self) -> str:
         """Get current timestamp in ISO format."""
-        from datetime import datetime
+        from datetime import datetime, timezone
 
-        return datetime.utcnow().isoformat()
+        return datetime.now(timezone.utc).isoformat()

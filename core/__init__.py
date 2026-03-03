@@ -7,8 +7,9 @@ This module contains the core components of the Open Deception Platform:
 - PluginManager: Plugin system management
 """
 
-from .orchestrator import Orchestrator
 from .asset_manager import AssetManager
-from .plugin_manager import PluginManager, Plugin
+from .event_bus import EventBus
+from .orchestrator import Orchestrator
+from .plugin_manager import Plugin, PluginManager
 
-__all__ = ["Orchestrator", "AssetManager", "PluginManager", "Plugin"]
+__all__ = ["Orchestrator", "AssetManager", "EventBus", "PluginManager", "Plugin"]

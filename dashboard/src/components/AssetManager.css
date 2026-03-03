@@ -8,12 +8,12 @@
   align-items: center;
   margin-bottom: 1.5rem;
   padding-bottom: 1rem;
-  border-bottom: 2px solid #eee;
+  border-bottom: 2px solid var(--border-color);
 }
 
 .asset-manager-header h2 {
   margin: 0;
-  color: #333;
+  color: var(--text-primary);
   font-size: 1.5rem;
 }
 
@@ -59,16 +59,16 @@
 }
 
 .deploy-form {
-  background: #f8f9fa;
+  background: var(--form-bg);
   padding: 1.5rem;
   border-radius: 8px;
   margin-bottom: 2rem;
-  border: 1px solid #dee2e6;
+  border: 1px solid var(--border-color-light);
 }
 
 .deploy-form h3 {
   margin: 0 0 1.5rem 0;
-  color: #333;
+  color: var(--text-primary);
   font-size: 1.2rem;
 }
 
@@ -80,17 +80,19 @@
   display: block;
   margin-bottom: 0.5rem;
   font-weight: 500;
-  color: #555;
+  color: var(--text-secondary);
 }
 
 .form-group input,
 .form-group select {
   width: 100%;
   padding: 0.75rem;
-  border: 1px solid #ddd;
+  border: 1px solid var(--input-border);
   border-radius: 4px;
   font-size: 1rem;
   transition: border-color 0.2s ease;
+  background: var(--input-bg);
+  color: var(--text-primary);
 }
 
 .form-group input:focus,
@@ -144,14 +146,14 @@
 
 .assets-list h3 {
   margin: 0 0 1.5rem 0;
-  color: #333;
+  color: var(--text-primary);
   font-size: 1.2rem;
 }
 
 .no-assets {
   text-align: center;
   padding: 3rem;
-  color: #666;
+  color: var(--text-secondary);
   font-style: italic;
 }
 
@@ -161,15 +163,15 @@
 }
 
 .asset-card {
-  border: 1px solid #ddd;
+  border: 1px solid var(--border-color-light);
   border-radius: 8px;
   padding: 1.5rem;
-  background: white;
+  background: var(--bg-card);
   transition: all 0.2s ease;
 }
 
 .asset-card:hover {
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  box-shadow: 0 4px 12px var(--shadow-color);
   transform: translateY(-1px);
 }
 
@@ -179,12 +181,12 @@
   align-items: center;
   margin-bottom: 1rem;
   padding-bottom: 0.5rem;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--border-color);
 }
 
 .asset-header h4 {
   margin: 0;
-  color: #333;
+  color: var(--text-primary);
   font-size: 1.1rem;
 }
 
@@ -210,11 +212,11 @@
 
 .detail-row .label {
   font-weight: 500;
-  color: #666;
+  color: var(--text-secondary);
 }
 
 .detail-row .value {
-  color: #333;
+  color: var(--text-primary);
   font-family: 'Courier New', monospace;
   font-size: 0.9rem;
 }

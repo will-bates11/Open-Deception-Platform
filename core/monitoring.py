@@ -1,9 +1,8 @@
-from prometheus_client import start_http_server, Counter, Gauge, Histogram
 import logging
-from typing import Dict, Any
-import time
 import threading
-from datetime import datetime
+import time
+
+from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
 
 class MonitoringService:

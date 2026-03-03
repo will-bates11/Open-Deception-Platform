@@ -591,5 +591,365 @@ class TestHTTPAttackDetectionEvents(unittest.TestCase):
             self.assertEqual(ev["severity"], "high")
 
 
+# ---------------------------------------------------------------------------
+# Scanner detection
+# ---------------------------------------------------------------------------
+
+class TestHTTPScannerDetection(unittest.TestCase):
+    """Verify that the HTTP honeypot detects known security scanners."""
+
+    def setUp(self):
+        self.config = {
+            "id": "http-scanner-test",
+            "type": "http",
+            "port": 29200,
+            "host": "127.0.0.1",
+        }
+        self.honeypot = HTTPHoneypot(self.config)
+
+    # -- Individual scanner patterns --
+
+    def test_detect_nmap(self):
+        scanners = self.honeypot._detect_scanners("Nmap Scripting Engine")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("Nmap", names)
+
+    def test_detect_nmap_lowercase(self):
+        scanners = self.honeypot._detect_scanners("Mozilla/5.0 (compatible; nmap)")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("Nmap", names)
+
+    def test_detect_nikto(self):
+        scanners = self.honeypot._detect_scanners("Mozilla/5.0 (Nikto/2.1.6)")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("Nikto", names)
+
+    def test_detect_sqlmap(self):
+        scanners = self.honeypot._detect_scanners("sqlmap/1.5#stable")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("sqlmap", names)
+
+    def test_detect_burp_suite(self):
+        scanners = self.honeypot._detect_scanners("Mozilla/5.0 Burp Suite Scanner")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("Burp Suite", names)
+
+    def test_detect_dirbuster(self):
+        scanners = self.honeypot._detect_scanners("DirBuster-1.0-RC1")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("DirBuster", names)
+
+    def test_detect_gobuster(self):
+        scanners = self.honeypot._detect_scanners("gobuster/3.1.0")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("gobuster", names)
+
+    def test_detect_wpscan(self):
+        scanners = self.honeypot._detect_scanners("WPScan v3.8.22")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("WPScan", names)
+
+    def test_detect_zap(self):
+        scanners = self.honeypot._detect_scanners("Mozilla/5.0 ZAP/2.11.1")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("ZAP", names)
+
+    def test_detect_owasp(self):
+        scanners = self.honeypot._detect_scanners("OWASP ZAP Scanner")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("ZAP", names)
+
+    def test_detect_masscan(self):
+        scanners = self.honeypot._detect_scanners("masscan/1.3.2")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("Masscan", names)
+
+    def test_detect_shodan(self):
+        scanners = self.honeypot._detect_scanners("Shodan.io crawler")
+        names = [s["scanner_name"] for s in scanners]
+        self.assertIn("Shodan", names)
+
+    # -- Benign user-agents should NOT be flagged --
+
+    def test_benign_chrome_not_flagged(self):
+        scanners = self.honeypot._detect_scanners(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        )
+        self.assertEqual(len(scanners), 0)
+
+    def test_benign_firefox_not_flagged(self):
+        scanners = self.honeypot._detect_scanners(
+            "Mozilla/5.0 (X11; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/119.0"
+        )
+        self.assertEqual(len(scanners), 0)
+
+    def test_benign_curl_not_flagged(self):
+        scanners = self.honeypot._detect_scanners("curl/8.4.0")
+        self.assertEqual(len(scanners), 0)
+
+    def test_empty_user_agent_not_flagged(self):
+        scanners = self.honeypot._detect_scanners("")
+        self.assertEqual(len(scanners), 0)
+
+
+class TestHTTPScannerDetectionEvents(unittest.TestCase):
+    """Verify that scanner_detected events are emitted via _handle_client."""
+
+    def test_scanner_event_emitted(self):
+        config = {
+            "id": "http-scanner-event",
+            "type": "http",
+            "port": 29210,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        raw_request = "GET /admin HTTP/1.1\r\nHost: target.com\r\nUser-Agent: Nikto/2.1.6\r\n\r\n"
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request.encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.1", 54400))
+
+        scanner_events = _find_events(events, "scanner_detected")
+        self.assertTrue(len(scanner_events) >= 1, "Expected at least one scanner_detected event")
+        self.assertEqual(scanner_events[0]["data"]["scanner_name"], "Nikto")
+        self.assertEqual(scanner_events[0]["data"]["identifying_header"], "Nikto/2.1.6")
+        self.assertEqual(scanner_events[0]["data"]["source_ip"], "10.0.0.1")
+        self.assertEqual(scanner_events[0]["data"]["path"], "/admin")
+        self.assertEqual(scanner_events[0]["data"]["method"], "GET")
+
+    def test_scanner_event_severity_is_high(self):
+        config = {
+            "id": "http-scanner-sev",
+            "type": "http",
+            "port": 29211,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        raw_request = "GET / HTTP/1.1\r\nHost: target.com\r\nUser-Agent: sqlmap/1.5\r\n\r\n"
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request.encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.1", 54401))
+
+        scanner_events = _find_events(events, "scanner_detected")
+        self.assertTrue(len(scanner_events) >= 1)
+        for ev in scanner_events:
+            self.assertEqual(ev["severity"], "high")
+
+
+# ---------------------------------------------------------------------------
+# HTTP POST body capture
+# ---------------------------------------------------------------------------
+
+class TestHTTPPostBodyCapture(unittest.TestCase):
+    """Verify that POST/PUT body data is captured and logged."""
+
+    def test_post_body_event_emitted(self):
+        config = {
+            "id": "http-post-test",
+            "type": "http",
+            "port": 29220,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        raw_request = (
+            "POST /api/login HTTP/1.1\r\n"
+            "Host: example.com\r\n"
+            "Content-Type: application/json\r\n"
+            "Content-Length: 42\r\n"
+            "\r\n"
+            '{"username": "admin", "password": "secret"}'
+        )
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request.encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.2", 54500))
+
+        post_events = _find_events(events, "http_post_data")
+        self.assertTrue(len(post_events) >= 1, "Expected at least one http_post_data event")
+        data = post_events[0]["data"]
+        self.assertEqual(data["method"], "POST")
+        self.assertEqual(data["path"], "/api/login")
+        self.assertEqual(data["content_type"], "application/json")
+        self.assertEqual(data["content_length"], 42)
+        self.assertIn("admin", data["body"])
+        self.assertEqual(data["source_ip"], "10.0.0.2")
+
+    def test_put_body_event_emitted(self):
+        config = {
+            "id": "http-put-test",
+            "type": "http",
+            "port": 29221,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        raw_request = (
+            "PUT /api/user/1 HTTP/1.1\r\n"
+            "Host: example.com\r\n"
+            "Content-Type: application/json\r\n"
+            "Content-Length: 25\r\n"
+            "\r\n"
+            '{"name": "updated_user"}'
+        )
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request.encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.3", 54501))
+
+        post_events = _find_events(events, "http_post_data")
+        self.assertTrue(len(post_events) >= 1, "Expected http_post_data for PUT request")
+        self.assertEqual(post_events[0]["data"]["method"], "PUT")
+
+    def test_get_request_no_post_event(self):
+        config = {
+            "id": "http-get-no-post",
+            "type": "http",
+            "port": 29222,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        raw_request = "GET /index.html HTTP/1.1\r\nHost: example.com\r\n\r\n"
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request.encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.4", 54502))
+
+        post_events = _find_events(events, "http_post_data")
+        self.assertEqual(len(post_events), 0, "GET requests should not emit http_post_data")
+
+    def test_post_body_truncated_to_4000(self):
+        config = {
+            "id": "http-trunc-test",
+            "type": "http",
+            "port": 29223,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        large_body = "A" * 5000
+        raw_request = (
+            "POST /upload HTTP/1.1\r\n"
+            "Host: example.com\r\n"
+            f"Content-Length: {len(large_body)}\r\n"
+            "\r\n"
+            f"{large_body}"
+        )
+        # Truncate to simulate recv(4096) limit
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request[:4096].encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.5", 54503))
+
+        post_events = _find_events(events, "http_post_data")
+        self.assertTrue(len(post_events) >= 1)
+        self.assertLessEqual(len(post_events[0]["data"]["body"]), 4000)
+
+    def test_post_body_severity_is_medium(self):
+        config = {
+            "id": "http-post-sev",
+            "type": "http",
+            "port": 29224,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        raw_request = (
+            "POST /data HTTP/1.1\r\n"
+            "Host: example.com\r\n"
+            "Content-Length: 11\r\n"
+            "\r\n"
+            "hello=world"
+        )
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request.encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.6", 54504))
+
+        post_events = _find_events(events, "http_post_data")
+        self.assertTrue(len(post_events) >= 1)
+        self.assertEqual(post_events[0]["severity"], "medium")
+
+
+# ---------------------------------------------------------------------------
+# Content-Type and Content-Length in http_request events
+# ---------------------------------------------------------------------------
+
+class TestHTTPRequestContentFields(unittest.TestCase):
+    """Verify content_type and content_length appear in http_request events."""
+
+    def test_content_type_in_http_request(self):
+        config = {
+            "id": "http-ct-test",
+            "type": "http",
+            "port": 29230,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        raw_request = (
+            "POST /form HTTP/1.1\r\n"
+            "Host: example.com\r\n"
+            "Content-Type: application/x-www-form-urlencoded\r\n"
+            "Content-Length: 10\r\n"
+            "\r\n"
+            "key=value1"
+        )
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request.encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.7", 54600))
+
+        http_events = _find_events(events, "http_request")
+        self.assertTrue(len(http_events) >= 1)
+        data = http_events[0]["data"]
+        self.assertEqual(data["content_type"], "application/x-www-form-urlencoded")
+        self.assertEqual(data["content_length"], 10)
+
+    def test_content_fields_default_for_get(self):
+        config = {
+            "id": "http-ct-get",
+            "type": "http",
+            "port": 29231,
+            "host": "127.0.0.1",
+            "max_connections": 100,
+        }
+        honeypot = HTTPHoneypot(config)
+        events = _collect_events(honeypot)
+
+        raw_request = "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"
+        mock_socket = MagicMock()
+        mock_socket.recv.return_value = raw_request.encode("utf-8")
+
+        honeypot._handle_client(mock_socket, ("10.0.0.8", 54601))
+
+        http_events = _find_events(events, "http_request")
+        self.assertTrue(len(http_events) >= 1)
+        data = http_events[0]["data"]
+        self.assertEqual(data["content_type"], "")
+        self.assertEqual(data["content_length"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

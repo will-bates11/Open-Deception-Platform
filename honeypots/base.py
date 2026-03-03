@@ -20,6 +20,9 @@ SEVERITY_MAP: Dict[str, str] = {
     "attack_detected": "high",
     "brute_force_detected": "high",
     "exploit_attempt": "high",
+    "mysql_auth_success": "medium",
+    "mysql_query": "medium",
+    "mysql_attack_detected": "high",
 }
 
 

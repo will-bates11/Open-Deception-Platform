@@ -212,6 +212,8 @@ class EventBus:
             events = [e for e in events if e.get("severity") == severity]
         if session_id:
             events = [e for e in events if e.get("session_id") == session_id]
+        if source_ip:
+            events = [e for e in events if e.get("source_ip") == source_ip]
 
         # Return newest first
         events.reverse()

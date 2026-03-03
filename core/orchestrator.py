@@ -404,4 +404,8 @@ class Orchestrator:
             except Exception as e:
                 self.logger.error(f"Error stopping honeypot {asset_id}: {e}")
 
+        # Close event bus SQLite connection
+        if hasattr(self.event_bus, "close"):
+            self.event_bus.close()
+
         self.logger.info("Orchestrator shutdown complete")

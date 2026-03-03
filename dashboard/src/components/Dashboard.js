@@ -4,6 +4,8 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   ResponsiveContainer
 } from 'recharts';
+import SourceIPTable from './SourceIPTable';
+import CredentialTable from './CredentialTable';
 import './Dashboard.css';
 
 // Color palette for honeypot types in line chart
@@ -22,6 +24,17 @@ const ATTACK_TYPE_PALETTE = [
   '#43e97b', '#fa709a', '#f5576c', '#fad0c4',
   '#a18cd1', '#fbc2eb',
 ];
+
+// Time range options in milliseconds
+const TIME_RANGES = {
+  '1h': 3600000,
+  '6h': 21600000,
+  '24h': 86400000,
+  '7d': 604800000,
+  '30d': 2592000000,
+};
+
+const TIME_RANGE_LABELS = ['1h', '6h', '24h', '7d', '30d'];
 
 // Build empty 24-hour time-series skeleton
 const buildEmptyTimeSeries = () => {
@@ -116,14 +129,19 @@ const Dashboard = () => {
   const [attackTypeData, setAttackTypeData] = useState([]);
   const [honeypotTypes, setHoneypotTypes] = useState([]);
   const [chartError, setChartError] = useState(null);
+  const [timeRange, setTimeRange] = useState('24h');
 
   const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
+  const timeFrom = new Date(Date.now() - TIME_RANGES[timeRange]).toISOString();
+
   const fetchAlerts = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/alerts?limit=200`, {
-        headers: getAuthHeaders(),
-      });
+      const currentTimeFrom = new Date(Date.now() - TIME_RANGES[timeRange]).toISOString();
+      const response = await fetch(
+        `${API_BASE}/alerts?limit=200&time_from=${currentTimeFrom}`,
+        { headers: getAuthHeaders() }
+      );
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
@@ -147,7 +165,7 @@ const Dashboard = () => {
       setAttackTypeData([]);
       setHoneypotTypes([]);
     }
-  }, [API_BASE]);
+  }, [API_BASE, timeRange]);
 
   const fetchAssets = useCallback(async () => {
     try {
@@ -222,6 +240,21 @@ const Dashboard = () => {
           Last updated: {new Date().toLocaleTimeString()}
         </div>
       </header>
+
+      <div className="time-range-selector">
+        <span className="time-range-label">Time Range:</span>
+        <div className="time-range-buttons">
+          {TIME_RANGE_LABELS.map((label) => (
+            <button
+              key={label}
+              className={`time-range-btn${timeRange === label ? ' active' : ''}`}
+              onClick={() => setTimeRange(label)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="stats-grid">
         <div className="stat-card">
@@ -324,6 +357,11 @@ const Dashboard = () => {
             </ResponsiveContainer>
           )}
         </div>
+      </div>
+
+      <div className="analytics-grid">
+        <SourceIPTable apiBase={API_BASE} timeFrom={timeFrom} />
+        <CredentialTable apiBase={API_BASE} timeFrom={timeFrom} />
       </div>
     </div>
   );

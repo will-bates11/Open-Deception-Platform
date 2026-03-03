@@ -421,7 +421,7 @@ class EventBus:
 
     # -- Analytics query methods ------------------------------------------
 
-    def query_credentials(self, limit: int = 20) -> list:
+    def query_credentials(self, limit: int = 20, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
         """Query auth/login events and return top username/password combos by frequency.
 
         Parses the JSON ``data`` column in Python to extract username and password
@@ -429,6 +429,8 @@ class EventBus:
 
         Args:
             limit: Maximum number of credential combos to return.
+            time_from: Optional ISO8601 lower-bound for timestamp filtering.
+            time_to: Optional ISO8601 upper-bound for timestamp filtering.
 
         Returns:
             List of dicts with keys: username, password, count, first_seen,
@@ -438,11 +440,16 @@ class EventBus:
             return []
 
         try:
+            sql = "SELECT honeypot_type, timestamp, data FROM events WHERE (event_type LIKE '%auth%' OR event_type LIKE '%login%')"
+            params: list = []
+            if time_from:
+                sql += " AND timestamp >= ?"
+                params.append(time_from)
+            if time_to:
+                sql += " AND timestamp <= ?"
+                params.append(time_to)
             with self._db_lock:
-                cursor = self._conn.execute(
-                    "SELECT honeypot_type, timestamp, data FROM events "
-                    "WHERE event_type LIKE '%auth%' OR event_type LIKE '%login%'"
-                )
+                cursor = self._conn.execute(sql, params)
                 rows = cursor.fetchall()
         except Exception as e:
             self.logger.error(f"Failed to query credentials from SQLite: {e}")
@@ -486,11 +493,13 @@ class EventBus:
             item["protocols"] = sorted(item["protocols"])
         return result
 
-    def query_sources(self, limit: int = 20) -> list:
+    def query_sources(self, limit: int = 20, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
         """Query events grouped by source IP and return top IPs by event count.
 
         Args:
             limit: Maximum number of source IPs to return.
+            time_from: Optional ISO8601 lower-bound for timestamp filtering.
+            time_to: Optional ISO8601 upper-bound for timestamp filtering.
 
         Returns:
             List of dicts with keys: ip, event_count, protocols, first_seen,
@@ -500,27 +509,29 @@ class EventBus:
             return []
 
         try:
+            conditions = ["source_ip != ''"]
+            params: list = []
+            if time_from:
+                conditions.append("timestamp >= ?")
+                params.append(time_from)
+            if time_to:
+                conditions.append("timestamp <= ?")
+                params.append(time_to)
+            where = " AND ".join(conditions)
             with self._db_lock:
                 cursor = self._conn.execute(
-                    "SELECT source_ip, COUNT(*) as event_count, "
-                    "MIN(timestamp) as first_seen, MAX(timestamp) as last_seen "
-                    "FROM events WHERE source_ip != '' "
-                    "GROUP BY source_ip ORDER BY event_count DESC LIMIT ?",
-                    (limit,),
+                    f"SELECT source_ip, COUNT(*) as event_count, "
+                    f"MIN(timestamp) as first_seen, MAX(timestamp) as last_seen, "
+                    f"GROUP_CONCAT(DISTINCT honeypot_type) as protocols "
+                    f"FROM events WHERE {where} "
+                    f"GROUP BY source_ip ORDER BY event_count DESC LIMIT ?",
+                    (*params, limit),
                 )
                 rows = cursor.fetchall()
 
             results = []
-            for source_ip, event_count, first_seen, last_seen in rows:
-                # Fetch distinct protocols for this IP
-                with self._db_lock:
-                    proto_cursor = self._conn.execute(
-                        "SELECT DISTINCT honeypot_type FROM events "
-                        "WHERE source_ip = ? AND honeypot_type != ''",
-                        (source_ip,),
-                    )
-                    protocols = sorted([r[0] for r in proto_cursor.fetchall()])
-
+            for source_ip, event_count, first_seen, last_seen, protocols_str in rows:
+                protocols = sorted([p for p in (protocols_str or "").split(",") if p]) if protocols_str else []
                 results.append({
                     "ip": source_ip,
                     "event_count": event_count,
@@ -533,7 +544,7 @@ class EventBus:
             self.logger.error(f"Failed to query sources from SQLite: {e}")
             return []
 
-    def query_sessions(self, limit: int = 50) -> list:
+    def query_sessions(self, limit: int = 50, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
         """Query events grouped by session_id and return recent sessions.
 
         Skips events with empty session_id. Returns session summaries ordered
@@ -541,6 +552,8 @@ class EventBus:
 
         Args:
             limit: Maximum number of sessions to return.
+            time_from: Optional ISO8601 lower-bound for timestamp filtering.
+            time_to: Optional ISO8601 upper-bound for timestamp filtering.
 
         Returns:
             List of dicts with keys: session_id, source_ip, honeypot_type,
@@ -551,20 +564,30 @@ class EventBus:
             return []
 
         try:
+            conditions = ["session_id != ''"]
+            params: list = []
+            if time_from:
+                conditions.append("timestamp >= ?")
+                params.append(time_from)
+            if time_to:
+                conditions.append("timestamp <= ?")
+                params.append(time_to)
+            where = " AND ".join(conditions)
             with self._db_lock:
                 cursor = self._conn.execute(
-                    "SELECT session_id, source_ip, honeypot_type, "
-                    "COUNT(*) as event_count, "
-                    "MIN(timestamp) as first_event, MAX(timestamp) as last_event "
-                    "FROM events WHERE session_id != '' "
-                    "GROUP BY session_id "
-                    "ORDER BY last_event DESC LIMIT ?",
-                    (limit,),
+                    f"SELECT session_id, source_ip, honeypot_type, "
+                    f"COUNT(*) as event_count, "
+                    f"MIN(timestamp) as first_event, MAX(timestamp) as last_event, "
+                    f"GROUP_CONCAT(DISTINCT event_type) as event_types_str "
+                    f"FROM events WHERE {where} "
+                    f"GROUP BY session_id "
+                    f"ORDER BY last_event DESC LIMIT ?",
+                    (*params, limit),
                 )
                 rows = cursor.fetchall()
 
             results = []
-            for session_id, source_ip, honeypot_type, event_count, first_event, last_event in rows:
+            for session_id, source_ip, honeypot_type, event_count, first_event, last_event, event_types_str in rows:
                 # Calculate duration
                 duration_seconds = 0.0
                 try:
@@ -574,14 +597,7 @@ class EventBus:
                 except (ValueError, AttributeError):
                     pass
 
-                # Fetch distinct event types for this session
-                with self._db_lock:
-                    types_cursor = self._conn.execute(
-                        "SELECT DISTINCT event_type FROM events "
-                        "WHERE session_id = ? AND event_type != ''",
-                        (session_id,),
-                    )
-                    event_types = sorted([r[0] for r in types_cursor.fetchall()])
+                event_types = sorted([t for t in (event_types_str or "").split(",") if t]) if event_types_str else []
 
                 results.append({
                     "session_id": session_id,

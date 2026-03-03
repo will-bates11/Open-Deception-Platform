@@ -469,6 +469,8 @@ async def alerts_stream(user: Optional[Dict] = Depends(get_current_user)):
 async def analytics_credentials(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of credential combos to return"),
+    time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
+    time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
     user: Optional[Dict] = Depends(get_current_user),
 ):
     """Get top username/password combinations from auth events."""
@@ -479,7 +481,7 @@ async def analytics_credentials(
                 "message": "Analytics require SQLite storage",
                 "data": {"credentials": []},
             }
-        credentials = orchestrator.event_bus.query_credentials(limit=limit)
+        credentials = orchestrator.event_bus.query_credentials(limit=limit, time_from=time_from, time_to=time_to)
         return {
             "success": True,
             "data": {"credentials": credentials},
@@ -494,6 +496,8 @@ async def analytics_credentials(
 async def analytics_sources(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of source IPs to return"),
+    time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
+    time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
     user: Optional[Dict] = Depends(get_current_user),
 ):
     """Get top source IPs by event count."""
@@ -504,7 +508,7 @@ async def analytics_sources(
                 "message": "Analytics require SQLite storage",
                 "data": {"sources": []},
             }
-        sources = orchestrator.event_bus.query_sources(limit=limit)
+        sources = orchestrator.event_bus.query_sources(limit=limit, time_from=time_from, time_to=time_to)
         return {
             "success": True,
             "data": {"sources": sources},
@@ -519,6 +523,8 @@ async def analytics_sources(
 async def analytics_sessions(
     request: Request,
     limit: int = Query(default=50, ge=1, le=200, description="Maximum number of sessions to return"),
+    time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
+    time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
     user: Optional[Dict] = Depends(get_current_user),
 ):
     """Get recent session summaries grouped by session_id."""
@@ -529,7 +535,7 @@ async def analytics_sessions(
                 "message": "Analytics require SQLite storage",
                 "data": {"sessions": []},
             }
-        sessions = orchestrator.event_bus.query_sessions(limit=limit)
+        sessions = orchestrator.event_bus.query_sessions(limit=limit, time_from=time_from, time_to=time_to)
         return {
             "success": True,
             "data": {"sessions": sessions},

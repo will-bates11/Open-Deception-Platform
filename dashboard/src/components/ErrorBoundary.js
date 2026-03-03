@@ -16,26 +16,41 @@ class ErrorBoundary extends React.Component {
 
   render() {
     if (this.state.hasError) {
+      const isDark = localStorage.getItem('theme') === 'dark';
       return (
-        <div style={styles.container}>
+        <div style={styles.container} className={isDark ? 'dark-theme' : ''}>
           <div style={styles.card}>
             <div style={styles.icon}>&#9888;</div>
             <h1 style={styles.heading}>Something went wrong</h1>
             <p style={styles.message}>
               {this.state.error?.message || 'An unexpected error occurred.'}
             </p>
-            <button
-              style={styles.button}
-              onClick={() => window.location.reload()}
-              onMouseOver={(e) => {
-                e.currentTarget.style.opacity = '0.9';
-              }}
-              onMouseOut={(e) => {
-                e.currentTarget.style.opacity = '1';
-              }}
-            >
-              Reload Page
-            </button>
+            <div style={styles.buttonGroup}>
+              <button
+                style={styles.tryAgainButton}
+                onClick={() => this.setState({ hasError: false, error: null })}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.opacity = '0.9';
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.opacity = '1';
+                }}
+              >
+                Try Again
+              </button>
+              <button
+                style={styles.button}
+                onClick={() => window.location.reload()}
+                onMouseOver={(e) => {
+                  e.currentTarget.style.opacity = '0.9';
+                }}
+                onMouseOut={(e) => {
+                  e.currentTarget.style.opacity = '1';
+                }}
+              >
+                Reload Page
+              </button>
+            </div>
           </div>
         </div>
       );
@@ -81,6 +96,22 @@ const styles = {
     fontSize: '0.95rem',
     color: 'var(--text-secondary)',
     lineHeight: '1.5',
+  },
+  buttonGroup: {
+    display: 'flex',
+    gap: '0.75rem',
+    justifyContent: 'center',
+  },
+  tryAgainButton: {
+    backgroundColor: 'var(--bg-card)',
+    color: 'var(--text-primary)',
+    border: '1px solid var(--border-color)',
+    borderRadius: '6px',
+    padding: '0.75rem 1.5rem',
+    fontSize: '0.95rem',
+    fontWeight: '500',
+    cursor: 'pointer',
+    transition: 'opacity 0.2s ease',
   },
   button: {
     backgroundColor: '#e74c3c',

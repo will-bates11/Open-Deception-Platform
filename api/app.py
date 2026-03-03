@@ -461,6 +461,84 @@ async def alerts_stream(user: Optional[Dict] = Depends(get_current_user)):
     )
 
 
+# ---- Analytics endpoints (auth required, rate limited) ----
+
+
+@app.get("/analytics/credentials")
+@limiter.limit("120/minute")
+async def analytics_credentials(
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=100, description="Maximum number of credential combos to return"),
+    user: Optional[Dict] = Depends(get_current_user),
+):
+    """Get top username/password combinations from auth events."""
+    try:
+        if orchestrator.event_bus._conn is None:
+            return {
+                "success": True,
+                "message": "Analytics require SQLite storage",
+                "data": {"credentials": []},
+            }
+        credentials = orchestrator.event_bus.query_credentials(limit=limit)
+        return {
+            "success": True,
+            "data": {"credentials": credentials},
+        }
+    except Exception as e:
+        logging.error(f"Error fetching credential analytics: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/analytics/sources")
+@limiter.limit("120/minute")
+async def analytics_sources(
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=100, description="Maximum number of source IPs to return"),
+    user: Optional[Dict] = Depends(get_current_user),
+):
+    """Get top source IPs by event count."""
+    try:
+        if orchestrator.event_bus._conn is None:
+            return {
+                "success": True,
+                "message": "Analytics require SQLite storage",
+                "data": {"sources": []},
+            }
+        sources = orchestrator.event_bus.query_sources(limit=limit)
+        return {
+            "success": True,
+            "data": {"sources": sources},
+        }
+    except Exception as e:
+        logging.error(f"Error fetching source analytics: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/analytics/sessions")
+@limiter.limit("120/minute")
+async def analytics_sessions(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200, description="Maximum number of sessions to return"),
+    user: Optional[Dict] = Depends(get_current_user),
+):
+    """Get recent session summaries grouped by session_id."""
+    try:
+        if orchestrator.event_bus._conn is None:
+            return {
+                "success": True,
+                "message": "Analytics require SQLite storage",
+                "data": {"sessions": []},
+            }
+        sessions = orchestrator.event_bus.query_sessions(limit=limit)
+        return {
+            "success": True,
+            "data": {"sessions": sessions},
+        }
+    except Exception as e:
+        logging.error(f"Error fetching session analytics: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 if __name__ == "__main__":
     import uvicorn
 

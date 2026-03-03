@@ -419,6 +419,185 @@ class EventBus:
                 self.logger.error(f"Failed to query total event count from SQLite: {e}")
         return self.event_count
 
+    # -- Analytics query methods ------------------------------------------
+
+    def query_credentials(self, limit: int = 20) -> list:
+        """Query auth/login events and return top username/password combos by frequency.
+
+        Parses the JSON ``data`` column in Python to extract username and password
+        fields. Groups by (username, password) and returns the most frequent combos.
+
+        Args:
+            limit: Maximum number of credential combos to return.
+
+        Returns:
+            List of dicts with keys: username, password, count, first_seen,
+            last_seen, protocols. Returns empty list when SQLite is unavailable.
+        """
+        if self._conn is None:
+            return []
+
+        try:
+            with self._db_lock:
+                cursor = self._conn.execute(
+                    "SELECT honeypot_type, timestamp, data FROM events "
+                    "WHERE event_type LIKE '%auth%' OR event_type LIKE '%login%'"
+                )
+                rows = cursor.fetchall()
+        except Exception as e:
+            self.logger.error(f"Failed to query credentials from SQLite: {e}")
+            return []
+
+        # Aggregate in Python
+        combos: Dict[tuple, Dict[str, Any]] = {}
+        for honeypot_type, timestamp, data_str in rows:
+            try:
+                data = json.loads(data_str) if data_str else {}
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+            username = data.get("username", "")
+            password = data.get("password", "")
+            if not username and not password:
+                continue
+
+            key = (username, password)
+            if key not in combos:
+                combos[key] = {
+                    "username": username,
+                    "password": password,
+                    "count": 0,
+                    "first_seen": timestamp,
+                    "last_seen": timestamp,
+                    "protocols": set(),
+                }
+            entry = combos[key]
+            entry["count"] += 1
+            if timestamp < entry["first_seen"]:
+                entry["first_seen"] = timestamp
+            if timestamp > entry["last_seen"]:
+                entry["last_seen"] = timestamp
+            if honeypot_type:
+                entry["protocols"].add(honeypot_type)
+
+        # Sort by frequency descending, convert sets to lists
+        result = sorted(combos.values(), key=lambda x: x["count"], reverse=True)[:limit]
+        for item in result:
+            item["protocols"] = sorted(item["protocols"])
+        return result
+
+    def query_sources(self, limit: int = 20) -> list:
+        """Query events grouped by source IP and return top IPs by event count.
+
+        Args:
+            limit: Maximum number of source IPs to return.
+
+        Returns:
+            List of dicts with keys: ip, event_count, protocols, first_seen,
+            last_seen. Returns empty list when SQLite is unavailable.
+        """
+        if self._conn is None:
+            return []
+
+        try:
+            with self._db_lock:
+                cursor = self._conn.execute(
+                    "SELECT source_ip, COUNT(*) as event_count, "
+                    "MIN(timestamp) as first_seen, MAX(timestamp) as last_seen "
+                    "FROM events WHERE source_ip != '' "
+                    "GROUP BY source_ip ORDER BY event_count DESC LIMIT ?",
+                    (limit,),
+                )
+                rows = cursor.fetchall()
+
+            results = []
+            for source_ip, event_count, first_seen, last_seen in rows:
+                # Fetch distinct protocols for this IP
+                with self._db_lock:
+                    proto_cursor = self._conn.execute(
+                        "SELECT DISTINCT honeypot_type FROM events "
+                        "WHERE source_ip = ? AND honeypot_type != ''",
+                        (source_ip,),
+                    )
+                    protocols = sorted([r[0] for r in proto_cursor.fetchall()])
+
+                results.append({
+                    "ip": source_ip,
+                    "event_count": event_count,
+                    "protocols": protocols,
+                    "first_seen": first_seen,
+                    "last_seen": last_seen,
+                })
+            return results
+        except Exception as e:
+            self.logger.error(f"Failed to query sources from SQLite: {e}")
+            return []
+
+    def query_sessions(self, limit: int = 50) -> list:
+        """Query events grouped by session_id and return recent sessions.
+
+        Skips events with empty session_id. Returns session summaries ordered
+        by most recent activity.
+
+        Args:
+            limit: Maximum number of sessions to return.
+
+        Returns:
+            List of dicts with keys: session_id, source_ip, honeypot_type,
+            event_count, first_event, last_event, duration_seconds, event_types.
+            Returns empty list when SQLite is unavailable.
+        """
+        if self._conn is None:
+            return []
+
+        try:
+            with self._db_lock:
+                cursor = self._conn.execute(
+                    "SELECT session_id, source_ip, honeypot_type, "
+                    "COUNT(*) as event_count, "
+                    "MIN(timestamp) as first_event, MAX(timestamp) as last_event "
+                    "FROM events WHERE session_id != '' "
+                    "GROUP BY session_id "
+                    "ORDER BY last_event DESC LIMIT ?",
+                    (limit,),
+                )
+                rows = cursor.fetchall()
+
+            results = []
+            for session_id, source_ip, honeypot_type, event_count, first_event, last_event in rows:
+                # Calculate duration
+                duration_seconds = 0.0
+                try:
+                    first_dt = datetime.fromisoformat(first_event.replace("Z", "+00:00"))
+                    last_dt = datetime.fromisoformat(last_event.replace("Z", "+00:00"))
+                    duration_seconds = (last_dt - first_dt).total_seconds()
+                except (ValueError, AttributeError):
+                    pass
+
+                # Fetch distinct event types for this session
+                with self._db_lock:
+                    types_cursor = self._conn.execute(
+                        "SELECT DISTINCT event_type FROM events "
+                        "WHERE session_id = ? AND event_type != ''",
+                        (session_id,),
+                    )
+                    event_types = sorted([r[0] for r in types_cursor.fetchall()])
+
+                results.append({
+                    "session_id": session_id,
+                    "source_ip": source_ip,
+                    "honeypot_type": honeypot_type,
+                    "event_count": event_count,
+                    "first_event": first_event,
+                    "last_event": last_event,
+                    "duration_seconds": duration_seconds,
+                    "event_types": event_types,
+                })
+            return results
+        except Exception as e:
+            self.logger.error(f"Failed to query sessions from SQLite: {e}")
+            return []
+
     def close(self) -> None:
         """Close the SQLite connection if open."""
         if self._conn is not None:

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -6,8 +6,25 @@ import {
 } from 'recharts';
 import './Dashboard.css';
 
-// Generate mock time-series data for the last 24 hours
-const generateConnectionData = () => {
+// Color palette for honeypot types in line chart
+const HONEYPOT_COLORS = {
+  ssh: '#667eea',
+  http: '#764ba2',
+  ftp: '#f093fb',
+  dns: '#4facfe',
+  smtp: '#43e97b',
+  telnet: '#fa709a',
+};
+
+// Color palette for attack type distribution in pie chart
+const ATTACK_TYPE_PALETTE = [
+  '#667eea', '#764ba2', '#f093fb', '#4facfe',
+  '#43e97b', '#fa709a', '#f5576c', '#fad0c4',
+  '#a18cd1', '#fbc2eb',
+];
+
+// Build empty 24-hour time-series skeleton
+const buildEmptyTimeSeries = () => {
   const data = [];
   const now = new Date();
   for (let i = 23; i >= 0; i--) {
@@ -15,22 +32,63 @@ const generateConnectionData = () => {
     time.setHours(now.getHours() - i, 0, 0, 0);
     data.push({
       time: time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      connections: Math.floor(Math.random() * 40) + 5 + (i < 12 ? 15 : 0),
-      ssh: Math.floor(Math.random() * 15) + 2,
-      http: Math.floor(Math.random() * 20) + 3,
-      ftp: Math.floor(Math.random() * 8) + 1,
+      hourKey: `${time.getFullYear()}-${time.getMonth()}-${time.getDate()}-${time.getHours()}`,
     });
   }
   return data;
 };
 
-// Mock attack type distribution data
-const attackTypeData = [
-  { name: 'SSH Brute Force', value: 45, color: '#667eea' },
-  { name: 'HTTP Scanning', value: 30, color: '#764ba2' },
-  { name: 'FTP Probes', value: 15, color: '#f093fb' },
-  { name: 'DNS Queries', value: 10, color: '#4facfe' },
-];
+// Process alerts into time-series data grouped by hour and honeypot_type
+const processTimeSeriesData = (alerts) => {
+  const timeSeries = buildEmptyTimeSeries();
+
+  // Build a lookup from hourKey to the data entry
+  const hourMap = {};
+  timeSeries.forEach(entry => {
+    hourMap[entry.hourKey] = entry;
+  });
+
+  // Tally alerts into the appropriate hour bucket
+  alerts.forEach(alert => {
+    const ts = new Date(alert.timestamp);
+    const hourKey = `${ts.getFullYear()}-${ts.getMonth()}-${ts.getDate()}-${ts.getHours()}`;
+    const bucket = hourMap[hourKey];
+    if (bucket) {
+      const htype = (alert.honeypot_type || 'other').toLowerCase();
+      bucket[htype] = (bucket[htype] || 0) + 1;
+    }
+  });
+
+  // Remove the hourKey helper before returning
+  return timeSeries.map(({ hourKey, ...rest }) => rest);
+};
+
+// Process alerts into attack-type distribution for pie chart
+const processAttackTypeData = (alerts) => {
+  const counts = {};
+  alerts.forEach(alert => {
+    const eventType = alert.event_type || 'unknown';
+    counts[eventType] = (counts[eventType] || 0) + 1;
+  });
+
+  return Object.entries(counts)
+    .map(([name, value], index) => ({
+      name: name.replace(/_/g, ' '),
+      value,
+      color: ATTACK_TYPE_PALETTE[index % ATTACK_TYPE_PALETTE.length],
+    }))
+    .sort((a, b) => b.value - a.value);
+};
+
+// Discover which honeypot types are present in alert data
+const discoverHoneypotTypes = (alerts) => {
+  const types = new Set();
+  alerts.forEach(alert => {
+    const htype = (alert.honeypot_type || 'other').toLowerCase();
+    types.add(htype);
+  });
+  return Array.from(types).sort();
+};
 
 const Dashboard = () => {
   const [stats, setStats] = useState({
@@ -41,7 +99,10 @@ const Dashboard = () => {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [connectionData] = useState(generateConnectionData);
+  const [connectionData, setConnectionData] = useState([]);
+  const [attackTypeData, setAttackTypeData] = useState([]);
+  const [honeypotTypes, setHoneypotTypes] = useState([]);
+  const [chartError, setChartError] = useState(null);
 
   const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
 
@@ -54,7 +115,37 @@ const Dashboard = () => {
     return headers;
   };
 
-  const fetchAssets = async () => {
+  const fetchAlerts = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE}/alerts?limit=200`, {
+        headers: getAuthHeaders(),
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const result = await response.json();
+      const alerts = (result.data && result.data.alerts) || [];
+
+      // Process into chart formats
+      const timeSeries = processTimeSeriesData(alerts);
+      const attackDist = processAttackTypeData(alerts);
+      const types = discoverHoneypotTypes(alerts);
+
+      setConnectionData(timeSeries);
+      setAttackTypeData(attackDist);
+      setHoneypotTypes(types);
+      setChartError(null);
+    } catch (err) {
+      console.error('Error fetching alerts:', err);
+      setChartError('No data available');
+      // Set empty chart data so charts render without errors
+      setConnectionData(buildEmptyTimeSeries().map(({ hourKey, ...rest }) => rest));
+      setAttackTypeData([]);
+      setHoneypotTypes([]);
+    }
+  }, [API_BASE]);
+
+  const fetchAssets = useCallback(async () => {
     try {
       const response = await fetch(`${API_BASE}/assets`, {
         headers: getAuthHeaders(),
@@ -82,20 +173,25 @@ const Dashboard = () => {
           recentAlerts: assetList.reduce((sum, asset) => sum + (asset.alerts || 0), 0)
         });
       }
-    } catch (error) {
-      console.error('Error fetching assets:', error);
-      setError(error.message);
+    } catch (err) {
+      console.error('Error fetching assets:', err);
+      setError(err.message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [API_BASE]);
 
   useEffect(() => {
     fetchAssets();
+    fetchAlerts();
 
-    const interval = setInterval(fetchAssets, 30000);
-    return () => clearInterval(interval);
-  }, []); // Run once on mount
+    const assetsInterval = setInterval(fetchAssets, 30000);
+    const alertsInterval = setInterval(fetchAlerts, 30000);
+    return () => {
+      clearInterval(assetsInterval);
+      clearInterval(alertsInterval);
+    };
+  }, [fetchAssets, fetchAlerts]);
 
   if (loading) {
     return (
@@ -145,79 +241,84 @@ const Dashboard = () => {
       <div className="charts-grid">
         <div className="chart-card">
           <h3 className="chart-title">Connections Over Time</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={connectionData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
-              <XAxis
-                dataKey="time"
-                tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
-                interval={3}
-              />
-              <YAxis tick={{ fill: 'var(--text-secondary)', fontSize: 12 }} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: 'var(--bg-card)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <Legend />
-              <Line
-                type="monotone"
-                dataKey="ssh"
-                stroke="#667eea"
-                strokeWidth={2}
-                dot={false}
-                name="SSH"
-              />
-              <Line
-                type="monotone"
-                dataKey="http"
-                stroke="#764ba2"
-                strokeWidth={2}
-                dot={false}
-                name="HTTP"
-              />
-              <Line
-                type="monotone"
-                dataKey="ftp"
-                stroke="#f093fb"
-                strokeWidth={2}
-                dot={false}
-                name="FTP"
-              />
-            </LineChart>
-          </ResponsiveContainer>
+          {chartError ? (
+            <div className="chart-no-data">{chartError}</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={300}>
+              <LineChart data={connectionData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
+                <XAxis
+                  dataKey="time"
+                  tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
+                  interval={3}
+                />
+                <YAxis tick={{ fill: 'var(--text-secondary)', fontSize: 12 }} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '8px',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <Legend />
+                {honeypotTypes.length > 0 ? (
+                  honeypotTypes.map(htype => (
+                    <Line
+                      key={htype}
+                      type="monotone"
+                      dataKey={htype}
+                      stroke={HONEYPOT_COLORS[htype] || ATTACK_TYPE_PALETTE[honeypotTypes.indexOf(htype) % ATTACK_TYPE_PALETTE.length]}
+                      strokeWidth={2}
+                      dot={false}
+                      name={htype.toUpperCase()}
+                    />
+                  ))
+                ) : (
+                  <>
+                    <Line type="monotone" dataKey="ssh" stroke="#667eea" strokeWidth={2} dot={false} name="SSH" />
+                    <Line type="monotone" dataKey="http" stroke="#764ba2" strokeWidth={2} dot={false} name="HTTP" />
+                    <Line type="monotone" dataKey="ftp" stroke="#f093fb" strokeWidth={2} dot={false} name="FTP" />
+                  </>
+                )}
+              </LineChart>
+            </ResponsiveContainer>
+          )}
         </div>
 
         <div className="chart-card">
           <h3 className="chart-title">Attack Types</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <PieChart>
-              <Pie
-                data={attackTypeData}
-                cx="50%"
-                cy="50%"
-                outerRadius={100}
-                dataKey="value"
-                label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-              >
-                {attackTypeData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: 'var(--bg-card)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <Legend />
-            </PieChart>
-          </ResponsiveContainer>
+          {chartError ? (
+            <div className="chart-no-data">{chartError}</div>
+          ) : attackTypeData.length === 0 ? (
+            <div className="chart-no-data">No attack data recorded yet</div>
+          ) : (
+            <ResponsiveContainer width="100%" height={300}>
+              <PieChart>
+                <Pie
+                  data={attackTypeData}
+                  cx="50%"
+                  cy="50%"
+                  outerRadius={100}
+                  dataKey="value"
+                  label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                >
+                  {attackTypeData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-card)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '8px',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <Legend />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
     </div>

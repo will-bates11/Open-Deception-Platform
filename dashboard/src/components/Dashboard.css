@@ -95,6 +95,16 @@
   color: var(--text-primary);
 }
 
+.chart-no-data {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 300px;
+  color: var(--text-secondary);
+  font-size: 1rem;
+  font-style: italic;
+}
+
 /* Page container shared styles */
 .page-container {
   padding: 2rem;

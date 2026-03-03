@@ -5,7 +5,9 @@ import threading
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
+
+from core.brute_force_detector import BruteForceDetector
 
 
 class EventBusError(Exception):
@@ -36,6 +38,10 @@ class EventBus:
         self._db_path = db_path
         self._conn: Optional[sqlite3.Connection] = None
         self._db_lock = threading.Lock()
+
+        # Brute force detection
+        self.brute_force_detector = BruteForceDetector()
+        self._brute_force_emitted: Set[str] = set()
 
         if db_path:
             self._init_db(db_path)
@@ -140,6 +146,9 @@ class EventBus:
 
         self.logger.debug(f"Event published: id={event_id} type={enriched['event_type']}")
 
+        # Brute force detection for auth events (guard against recursion)
+        self._check_brute_force(enriched)
+
         # Notify subscribers (for SSE streaming)
         self._notify_subscribers(enriched)
 
@@ -151,6 +160,70 @@ class EventBus:
                 self.logger.error(f"Error forwarding event to plugin manager: {e}")
 
         return enriched
+
+    # -- Auth event patterns that trigger brute force tracking ----------
+    _AUTH_EVENT_PATTERNS = ("auth_attempt", "login_attempt")
+
+    def _check_brute_force(self, event: Dict[str, Any]) -> None:
+        """Inspect *event* for auth attempts and track them in the detector.
+
+        If the brute force threshold is exceeded for the first time in the
+        current window, auto-publish a ``brute_force_detected`` event.
+
+        Skips ``brute_force_detected`` events to prevent infinite recursion.
+        """
+        event_type = event.get("event_type", "")
+
+        # Guard: never recurse on our own synthetic events
+        if event_type == "brute_force_detected":
+            return
+
+        # Only process auth-related events
+        if not any(pattern in event_type for pattern in self._AUTH_EVENT_PATTERNS):
+            return
+
+        source_ip = event.get("source_ip", "")
+        if not source_ip:
+            return
+
+        honeypot_type = event.get("honeypot_type", "")
+        success = event.get("data", {}).get("success", False) if isinstance(
+            event.get("data"), dict
+        ) else False
+
+        # Clean the emitted set BEFORE recording so that expired IPs can re-trigger
+        self._clean_brute_force_emitted()
+
+        threshold_just_exceeded = self.brute_force_detector.record_attempt(
+            source_ip, honeypot_type, success
+        )
+
+        if threshold_just_exceeded and source_ip not in self._brute_force_emitted:
+            self._brute_force_emitted.add(source_ip)
+            self.publish({
+                "honeypot_id": "",
+                "honeypot_type": "",
+                "event_type": "brute_force_detected",
+                "severity": "high",
+                "source_ip": source_ip,
+                "data": {
+                    "source_ip": source_ip,
+                    "attempt_count": self.brute_force_detector.get_attempt_count(source_ip),
+                    "protocols_targeted": self.brute_force_detector.get_protocols_targeted(
+                        source_ip
+                    ),
+                    "threshold": self.brute_force_detector.threshold,
+                    "window_seconds": self.brute_force_detector.window_seconds,
+                },
+            })
+
+    def _clean_brute_force_emitted(self) -> None:
+        """Remove IPs from the emitted set whose attempts have all expired."""
+        stale = set()
+        for ip in self._brute_force_emitted:
+            if self.brute_force_detector.get_attempt_count(ip) == 0:
+                stale.add(ip)
+        self._brute_force_emitted -= stale
 
     def get_events(
         self,

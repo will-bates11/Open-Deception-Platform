@@ -51,7 +51,11 @@ class Orchestrator:
         db_url = os.getenv("DATABASE_URL")
         self.asset_manager = AssetManager(db_url=db_url)
         self.plugin_manager = PluginManager()
-        self.event_bus = EventBus(plugin_manager=self.plugin_manager)
+
+        # Derive events db path from DATABASE_URL when it points to SQLite
+        events_db_path = self._resolve_events_db_path(db_url)
+        self.event_bus = EventBus(plugin_manager=self.plugin_manager, db_path=events_db_path)
+
         self.honeypot_factory = HoneypotFactory()
         self._setup_logging()
 
@@ -103,6 +107,19 @@ class Orchestrator:
         """Configure logging based on config."""
         log_level = getattr(logging, self.config["log_level"].upper())
         logging.basicConfig(level=log_level, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+
+    @staticmethod
+    def _resolve_events_db_path(db_url: Optional[str]) -> Optional[str]:
+        """Derive an events database path from DATABASE_URL.
+
+        When DATABASE_URL contains 'sqlite', use ``data/events.db`` as the
+        default events database path (separate from the asset manager DB).
+        When DATABASE_URL is not set or is not SQLite, return None so the
+        EventBus operates in memory-only mode.
+        """
+        if db_url and "sqlite" in db_url.lower():
+            return str(Path(__file__).parent.parent / "data" / "events.db")
+        return None
 
     def deploy_asset(self, asset_type: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """

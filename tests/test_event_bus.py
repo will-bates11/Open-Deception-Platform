@@ -360,6 +360,9 @@ class TestEventBusWithAlerts(unittest.TestCase):
             event_type="auth_attempt",
             honeypot_type="ssh",
             severity="high",
+            time_from=None,
+            time_to=None,
+            source_ip=None,
         )
 
     @patch("api.app.orchestrator")

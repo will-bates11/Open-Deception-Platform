@@ -1,7 +1,10 @@
+import json
 import logging
+import sqlite3
 import threading
 from collections import deque
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 
@@ -12,15 +15,17 @@ class EventBusError(Exception):
 
 
 class EventBus:
-    """Thread-safe in-memory event bus with ring buffer storage.
+    """Thread-safe event bus with ring buffer storage and optional SQLite persistence.
 
-    Stores events in a deque with a max size of 1000. Supports publishing,
-    querying with filters, and real-time subscriptions for SSE streaming.
+    Stores events in a deque with a max size of 1000. When a db_path is provided,
+    events are also persisted to a SQLite database for historical querying.
+    Supports publishing, querying with filters, and real-time subscriptions for
+    SSE streaming.
     """
 
     MAX_EVENTS = 1000
 
-    def __init__(self, plugin_manager: Optional[Any] = None):
+    def __init__(self, plugin_manager: Optional[Any] = None, db_path: Optional[str] = None):
         self.logger = logging.getLogger(__name__)
         self._events: deque = deque(maxlen=self.MAX_EVENTS)
         self._lock = threading.Lock()
@@ -28,12 +33,60 @@ class EventBus:
         self._subscribers: List[Callable[[Dict[str, Any]], None]] = []
         self._subscribers_lock = threading.Lock()
         self._plugin_manager = plugin_manager
+        self._db_path = db_path
+        self._conn: Optional[sqlite3.Connection] = None
+        self._db_lock = threading.Lock()
+
+        if db_path:
+            self._init_db(db_path)
+
+    def _init_db(self, db_path: str) -> None:
+        """Initialize the SQLite database for event persistence.
+
+        Creates parent directories, connects with WAL mode, and creates the
+        events table and indexes if they don't exist.
+        """
+        try:
+            # Create parent directories if needed
+            Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+
+            self._conn = sqlite3.connect(db_path, check_same_thread=False)
+            self._conn.execute("PRAGMA journal_mode=WAL")
+
+            self._conn.execute("""
+                CREATE TABLE IF NOT EXISTS events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    honeypot_id TEXT,
+                    honeypot_type TEXT,
+                    event_type TEXT,
+                    severity TEXT,
+                    source_ip TEXT,
+                    session_id TEXT,
+                    data TEXT
+                )
+            """)
+
+            # Create indexes for common query patterns
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events (timestamp)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_source_ip ON events (source_ip)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_event_type ON events (event_type)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_honeypot_type ON events (honeypot_type)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_severity ON events (severity)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_session_id ON events (session_id)")
+
+            self._conn.commit()
+            self.logger.info(f"SQLite event persistence initialized at {db_path}")
+        except Exception as e:
+            self.logger.error(f"Failed to initialize SQLite event persistence: {e}")
+            self._conn = None
 
     def publish(self, event: Dict[str, Any]) -> Dict[str, Any]:
         """Publish an event to the bus.
 
         Assigns an auto-incrementing ID and timestamp (if not present),
-        stores the event, notifies subscribers, and forwards to plugins.
+        stores the event in the in-memory deque and optionally in SQLite,
+        notifies subscribers, and forwards to plugins.
 
         Args:
             event: Event dict with keys like honeypot_id, honeypot_type,
@@ -54,11 +107,36 @@ class EventBus:
             "event_type": event.get("event_type", ""),
             "severity": event.get("severity", "low"),
             "source_ip": event.get("source_ip", event.get("data", {}).get("source_ip", "")),
+            "session_id": event.get("session_id", ""),
             "data": event.get("data", {}),
         }
 
         with self._lock:
             self._events.append(enriched)
+
+        # Persist to SQLite if available
+        if self._conn is not None:
+            try:
+                with self._db_lock:
+                    self._conn.execute(
+                        """INSERT INTO events
+                           (timestamp, honeypot_id, honeypot_type, event_type,
+                            severity, source_ip, session_id, data)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            enriched["timestamp"],
+                            enriched["honeypot_id"],
+                            enriched["honeypot_type"],
+                            enriched["event_type"],
+                            enriched["severity"],
+                            enriched["source_ip"],
+                            enriched["session_id"],
+                            json.dumps(enriched["data"]),
+                        ),
+                    )
+                    self._conn.commit()
+            except Exception as e:
+                self.logger.error(f"Failed to persist event to SQLite: {e}")
 
         self.logger.debug(f"Event published: id={event_id} type={enriched['event_type']}")
 
@@ -81,8 +159,15 @@ class EventBus:
         event_type: Optional[str] = None,
         honeypot_type: Optional[str] = None,
         severity: Optional[str] = None,
+        time_from: Optional[str] = None,
+        time_to: Optional[str] = None,
+        source_ip: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Retrieve events with optional filtering.
+
+        When time_from, time_to, or source_ip filters are provided and SQLite
+        is available, queries the database directly. Otherwise uses the fast
+        in-memory deque path.
 
         Args:
             limit: Maximum number of events to return (default 50).
@@ -90,10 +175,28 @@ class EventBus:
             event_type: Filter by event type (e.g. 'connection_started').
             honeypot_type: Filter by honeypot type (e.g. 'ssh').
             severity: Filter by severity level (e.g. 'high').
+            time_from: Filter events from this ISO8601 timestamp (inclusive).
+            time_to: Filter events up to this ISO8601 timestamp (inclusive).
+            source_ip: Filter by source IP address.
 
         Returns:
             List of event dicts, ordered newest-first.
         """
+        use_sqlite = (time_from or time_to or source_ip) and self._conn is not None
+
+        if use_sqlite:
+            return self._query_sqlite(
+                limit=limit,
+                offset=offset,
+                event_type=event_type,
+                honeypot_type=honeypot_type,
+                severity=severity,
+                time_from=time_from,
+                time_to=time_to,
+                source_ip=source_ip,
+            )
+
+        # Fast path: in-memory deque
         with self._lock:
             events = list(self._events)
 
@@ -110,6 +213,75 @@ class EventBus:
 
         # Apply pagination
         return events[offset : offset + limit]
+
+    def _query_sqlite(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        event_type: Optional[str] = None,
+        honeypot_type: Optional[str] = None,
+        severity: Optional[str] = None,
+        time_from: Optional[str] = None,
+        time_to: Optional[str] = None,
+        source_ip: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Query SQLite for events with dynamic WHERE clause.
+
+        Returns:
+            List of event dicts, ordered newest-first.
+        """
+        conditions = []
+        params: list = []
+
+        if event_type:
+            conditions.append("event_type = ?")
+            params.append(event_type)
+        if honeypot_type:
+            conditions.append("honeypot_type = ?")
+            params.append(honeypot_type)
+        if severity:
+            conditions.append("severity = ?")
+            params.append(severity)
+        if time_from:
+            conditions.append("timestamp >= ?")
+            params.append(time_from)
+        if time_to:
+            conditions.append("timestamp <= ?")
+            params.append(time_to)
+        if source_ip:
+            conditions.append("source_ip = ?")
+            params.append(source_ip)
+
+        where_clause = ""
+        if conditions:
+            where_clause = "WHERE " + " AND ".join(conditions)
+
+        query = f"SELECT * FROM events {where_clause} ORDER BY id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+
+        try:
+            with self._db_lock:
+                cursor = self._conn.execute(query, params)
+                rows = cursor.fetchall()
+                columns = [desc[0] for desc in cursor.description]
+
+            events = []
+            for row in rows:
+                event = dict(zip(columns, row))
+                # Deserialize JSON data
+                if event.get("data"):
+                    try:
+                        event["data"] = json.loads(event["data"])
+                    except (json.JSONDecodeError, TypeError):
+                        event["data"] = {}
+                else:
+                    event["data"] = {}
+                events.append(event)
+
+            return events
+        except Exception as e:
+            self.logger.error(f"Failed to query SQLite for events: {e}")
+            return []
 
     def subscribe(self, callback: Callable[[Dict[str, Any]], None]) -> None:
         """Register a callback for real-time event notifications.
@@ -147,6 +319,28 @@ class EventBus:
 
     @property
     def event_count(self) -> int:
-        """Return the current number of stored events."""
+        """Return the current number of stored events in the in-memory buffer."""
         with self._lock:
             return len(self._events)
+
+    @property
+    def total_events_all_time(self) -> int:
+        """Return total event count from SQLite if available, else in-memory count."""
+        if self._conn is not None:
+            try:
+                with self._db_lock:
+                    cursor = self._conn.execute("SELECT COUNT(*) FROM events")
+                    return cursor.fetchone()[0]
+            except Exception as e:
+                self.logger.error(f"Failed to query total event count from SQLite: {e}")
+        return self.event_count
+
+    def close(self) -> None:
+        """Close the SQLite connection if open."""
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception as e:
+                self.logger.error(f"Failed to close SQLite connection: {e}")
+            finally:
+                self._conn = None

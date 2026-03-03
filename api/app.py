@@ -394,6 +394,9 @@ async def get_alerts(
     event_type: Optional[str] = Query(default=None, description="Filter by event type"),
     honeypot_type: Optional[str] = Query(default=None, description="Filter by honeypot type"),
     severity: Optional[str] = Query(default=None, description="Filter by severity level"),
+    time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
+    time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
+    source_ip: Optional[str] = Query(default=None, description="Filter by source IP address"),
     user: Optional[Dict] = Depends(get_current_user),
 ):
     """Get recent alerts/events with optional filtering."""
@@ -404,6 +407,9 @@ async def get_alerts(
             event_type=event_type,
             honeypot_type=honeypot_type,
             severity=severity,
+            time_from=time_from,
+            time_to=time_to,
+            source_ip=source_ip,
         )
         return {
             "success": True,

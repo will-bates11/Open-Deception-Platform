@@ -44,16 +44,19 @@ class AssetManager:
 
     def _init_db_backend(self, db_url: str) -> None:
         """Initialise SQLAlchemy engine and session factory for database persistence."""
-        from sqlalchemy import create_engine
         from sqlalchemy.orm import sessionmaker
 
-        connect_args = {"check_same_thread": False} if db_url.startswith("sqlite") else {}
-        self._engine = create_engine(db_url, connect_args=connect_args)
+        from api.database import Base, get_engine
+
+        # Auto-create parent directory for SQLite databases
+        if db_url.startswith("sqlite"):
+            db_path = db_url.replace("sqlite:///", "", 1)
+            if db_path:
+                parent = Path(db_path).parent
+                parent.mkdir(parents=True, exist_ok=True)
+
+        self._engine = get_engine(url=db_url)
         self._SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=self._engine)
-
-        # Ensure tables exist
-        from api.database import Base
-
         Base.metadata.create_all(bind=self._engine)
 
     # ------------------------------------------------------------------
@@ -180,10 +183,10 @@ class AssetManager:
             if asset_id in self.assets:
                 raise AssetManagerError(f"Asset with ID {asset_id} already exists")
 
-            self.assets[asset_id] = asset
             if self._use_db:
                 self._save_to_db(asset)
-            else:
+            self.assets[asset_id] = asset
+            if not self._use_db:
                 self._save_assets()
             self.logger.info(f"Added asset {asset_id}")
             return asset
@@ -254,10 +257,10 @@ class AssetManager:
             if asset_id not in self.assets:
                 raise AssetNotFoundError(f"Asset {asset_id} not found")
 
-            self.assets[asset_id] = asset
             if self._use_db:
                 self._save_to_db(asset)
-            else:
+            self.assets[asset_id] = asset
+            if not self._use_db:
                 self._save_assets()
             self.logger.info(f"Updated asset {asset_id}")
             return asset

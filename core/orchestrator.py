@@ -1,4 +1,5 @@
 import logging
+import os
 import sys
 import threading
 import uuid
@@ -47,7 +48,8 @@ class Orchestrator:
     def __init__(self, config_path: Optional[str] = None):
         self.logger = logging.getLogger(__name__)
         self.config = self._load_config(config_path)
-        self.asset_manager = AssetManager()
+        db_url = os.getenv("DATABASE_URL")
+        self.asset_manager = AssetManager(db_url=db_url)
         self.plugin_manager = PluginManager()
         self.event_bus = EventBus(plugin_manager=self.plugin_manager)
         self.honeypot_factory = HoneypotFactory()

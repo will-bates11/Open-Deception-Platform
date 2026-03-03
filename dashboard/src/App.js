@@ -1,13 +1,14 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, NavLink } from 'react-router-dom';
+import React, { useState } from 'react';
+import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import { ThemeProvider, useTheme } from './ThemeContext';
 import DashboardPage from './pages/DashboardPage';
 import AssetsPage from './pages/AssetsPage';
 import AlertsPage from './pages/AlertsPage';
 import SettingsPage from './pages/SettingsPage';
+import LoginPage from './components/LoginPage';
 import './App.css';
 
-const AppLayout = () => {
+const AppLayout = ({ onLogout }) => {
   const { theme } = useTheme();
 
   return (
@@ -42,6 +43,12 @@ const AppLayout = () => {
             </NavLink>
           </li>
         </ul>
+        <div className="sidebar-footer">
+          <button className="logout-button" onClick={onLogout}>
+            <span className="nav-icon">&#10140;</span>
+            Logout
+          </button>
+        </div>
       </nav>
       <main className="main-content">
         <Routes>
@@ -56,10 +63,28 @@ const AppLayout = () => {
 };
 
 function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(!!localStorage.getItem('auth_token'));
+
+  const handleLogin = () => {
+    setIsAuthenticated(true);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('auth_token');
+    setIsAuthenticated(false);
+  };
+
   return (
     <ThemeProvider>
       <BrowserRouter>
-        <AppLayout />
+        <Routes>
+          <Route path="/login" element={
+            isAuthenticated ? <Navigate to="/" replace /> : <LoginPage onLogin={handleLogin} />
+          } />
+          <Route path="/*" element={
+            isAuthenticated ? <AppLayout onLogout={handleLogout} /> : <Navigate to="/login" replace />
+          } />
+        </Routes>
       </BrowserRouter>
     </ThemeProvider>
   );

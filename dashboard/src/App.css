@@ -126,6 +126,33 @@
   text-align: center;
 }
 
+/* ===== Sidebar Footer (Logout) ===== */
+.sidebar-footer {
+  margin-top: auto;
+  padding: 0.5rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.logout-button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0.85rem 1.25rem;
+  background: none;
+  border: none;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.95rem;
+  font-weight: 400;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-left: 3px solid transparent;
+}
+
+.logout-button:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
 /* ===== Main Content ===== */
 .main-content {
   flex: 1;
@@ -190,6 +217,17 @@
 
   .nav-icon {
     margin-right: 0.4rem;
+  }
+
+  .sidebar-footer {
+    border-top: none;
+    padding: 0;
+  }
+
+  .logout-button {
+    padding: 0.6rem 1rem;
+    font-size: 0.85rem;
+    border-left: none;
   }
 
   .main-content {

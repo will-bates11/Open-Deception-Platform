@@ -26,7 +26,11 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase }) => {
   const assetTypes = [
     { value: 'http', label: 'HTTP Honeypot', defaultPort: 8080 },
     { value: 'ftp', label: 'FTP Honeypot', defaultPort: 2121 },
-    { value: 'ssh', label: 'SSH Honeypot', defaultPort: 2222 }
+    { value: 'ssh', label: 'SSH Honeypot', defaultPort: 2222 },
+    { value: 'dns', label: 'DNS Honeypot', defaultPort: 5353 },
+    { value: 'smtp', label: 'SMTP Honeypot', defaultPort: 2525 },
+    { value: 'mysql', label: 'MySQL Honeypot', defaultPort: 3307 },
+    { value: 'telnet', label: 'Telnet Honeypot', defaultPort: 2323 },
   ];
 
   const handleDeployFormChange = (field, value) => {

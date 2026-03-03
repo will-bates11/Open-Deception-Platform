@@ -23,6 +23,9 @@ SEVERITY_MAP: Dict[str, str] = {
     "mysql_auth_success": "medium",
     "mysql_query": "medium",
     "mysql_attack_detected": "high",
+    "telnet_auth_success": "medium",
+    "telnet_command": "medium",
+    "telnet_suspicious_command": "high",
 }
 
 

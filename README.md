@@ -1,0 +1,374 @@
+# Open Deception Platform
+
+A self-hosted framework for deploying, managing, and monitoring honeypots. Capture attacker behaviour across 7 protocol types, stream real-time alerts, and visualise attack patterns through a built-in dashboard.
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Quick Start](#quick-start)
+  - [Local (Python)](#local-python)
+  - [Docker Compose](#docker-compose)
+- [Configuration](#configuration)
+- [CLI Usage](#cli-usage)
+- [API Reference](#api-reference)
+- [Dashboard](#dashboard)
+- [Monitoring and Alerting](#monitoring-and-alerting)
+- [Plugins](#plugins)
+- [Contributing](#contributing)
+- [Security](#security)
+- [License](#license)
+
+---
+
+## Overview
+
+Open Deception Platform lets you spin up realistic honeypot services, collect connection and credential data from attackers, and forward events to SIEM tools or Prometheus/Grafana. It is designed to be self-contained, easy to deploy with Docker Compose, and extensible via a plugin API.
+
+### Supported Honeypot Types
+
+| Type    | Protocol | Default Port | Notes                                    |
+|---------|----------|-------------|------------------------------------------|
+| HTTP    | TCP      | 8080        | Fake web server, captures request data  |
+| FTP     | TCP      | 2121        | Fake file server, logs credential attempts |
+| SSH     | TCP      | 2222        | Banner and auth simulation              |
+| DNS     | UDP      | 5353        | Logs query types and detects tunneling  |
+| SMTP    | TCP      | 2525        | Captures relay attempts                 |
+| MySQL   | TCP      | 3307        | Logs queries and credential probes      |
+| Telnet  | TCP      | 2323        | Shell simulation with command logging   |
+
+### Key Features
+
+- Deploy and remove honeypots via REST API or CLI
+- Real-time event streaming (Server-Sent Events)
+- SQLite-backed event persistence with time-range filtering
+- Credential and source IP analytics
+- Brute-force detection across protocols
+- JWT authentication with role-based access (admin / viewer)
+- Prometheus metrics endpoint
+- Grafana dashboards included
+- Plugin system for SIEM/webhook forwarding
+
+---
+
+## Architecture
+
+```
+Open-Deception-Platform/
+  api/              FastAPI REST API and authentication
+  core/             Orchestrator, asset manager, event bus, plugin manager
+  honeypots/        Honeypot implementations (7 types)
+  plugins/          Plugin system (SIEM integration example)
+  cli/              Command-line interface
+  dashboard/        React web dashboard
+  tests/            Test suite
+  config/           YAML configuration
+  monitoring/       Prometheus and Grafana configuration
+  kubernetes/       Kubernetes manifests
+```
+
+### Component Overview
+
+| Component | File | Role |
+|-----------|------|------|
+| Orchestrator | `core/orchestrator.py` | Honeypot lifecycle management |
+| AssetManager | `core/asset_manager.py` | Tracks deployed assets (JSON or database) |
+| EventBus | `core/event_bus.py` | In-process event routing, SQLite persistence |
+| PluginManager | `core/plugin_manager.py` | Dynamic plugin loading and fan-out |
+| ReactorManager | `core/reactor_manager.py` | Shared Twisted reactor for Twisted-based honeypots |
+| HoneypotFactory | `honeypots/factory.py` | Creates honeypot instances by type |
+| BruteForceDetector | `core/brute_force_detector.py` | Cross-protocol auth-failure tracking |
+
+---
+
+## Quick Start
+
+### Local (Python)
+
+**Prerequisites:** Python 3.9 or later, pip
+
+```bash
+# 1. Clone the repo
+git clone https://github.com/will-bates11/Open-Deception-Platform.git
+cd Open-Deception-Platform
+
+# 2. Create and activate a virtual environment
+python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Create your environment file
+cp .env.example .env
+# Edit .env: set JWT_SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD
+
+# 5. Start the API
+make run
+# Or: uvicorn api.app:app --host 0.0.0.0 --port 5000 --reload
+```
+
+Verify the API is running:
+
+```bash
+curl http://localhost:5000/health
+# {"status":"healthy","service":"Open Deception Platform API"}
+```
+
+### Docker Compose
+
+**Prerequisites:** Docker and Docker Compose
+
+```bash
+# 1. Clone the repo
+git clone https://github.com/will-bates11/Open-Deception-Platform.git
+cd Open-Deception-Platform
+
+# 2. Create your environment file
+cp .env.example .env
+# Edit .env: set JWT_SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD
+
+# 3. Start all services
+docker-compose up -d
+```
+
+| Service    | URL                         |
+|------------|-----------------------------|
+| API        | http://localhost:5000       |
+| Dashboard  | http://localhost:3000       |
+| Prometheus | http://localhost:9090       |
+| Grafana    | http://localhost:3001       |
+
+To stop all services:
+
+```bash
+docker-compose down
+```
+
+---
+
+## Configuration
+
+All runtime settings are controlled via environment variables. Copy `.env.example` to `.env` and edit before starting.
+
+### Core Variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `JWT_SECRET_KEY` | `CHANGE_ME_BEFORE_PRODUCTION` | Secret used to sign JWT tokens. Must be changed before production. |
+| `DEV_MODE` | `true` | Set to `false` to enforce authentication and warn on default passwords. |
+| `ADMIN_PASSWORD` | `admin123` | Password for the admin account (required in production). |
+| `VIEWER_PASSWORD` | `viewer123` | Password for the read-only viewer account (required in production). |
+| `DATABASE_URL` | SQLite (in-memory) | SQLite (`sqlite:///data/open_deception.db`) or PostgreSQL URL. |
+| `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of allowed CORS origins. |
+| `LOG_FORMAT` | plain text | Set to `json` for structured JSON logging. |
+| `CONFIG_PATH` | `config/config.yaml` | Path to the YAML honeypot configuration file. |
+
+### Production Checklist
+
+- [ ] Set `JWT_SECRET_KEY` to a random 32-byte secret (`python -c "import secrets; print(secrets.token_urlsafe(32))"`)
+- [ ] Set `DEV_MODE=false`
+- [ ] Set `ADMIN_PASSWORD` and `VIEWER_PASSWORD` to strong passwords
+- [ ] Set `DATABASE_URL` to a persistent SQLite path or a PostgreSQL connection string
+- [ ] Set `CORS_ORIGINS` to your actual dashboard domain
+
+---
+
+## CLI Usage
+
+The CLI communicates with the API over HTTP. Authenticate once and the token is saved to `~/.odp-token`.
+
+```bash
+# Authenticate
+python cli/cli.py login
+
+# Check API health
+python cli/cli.py status
+
+# List deployed assets
+python cli/cli.py list
+
+# Deploy a honeypot
+python cli/cli.py deploy http --port 8080
+python cli/cli.py deploy ssh --port 2222
+
+# Remove a honeypot
+python cli/cli.py remove <asset-id>
+
+# Tail recent alerts
+python cli/cli.py alerts --limit 20
+```
+
+Use `--api-url` to target a non-local API:
+
+```bash
+python cli/cli.py --api-url https://your-server:5000 status
+```
+
+Use `--token` to provide a token inline instead of reading from `~/.odp-token`:
+
+```bash
+python cli/cli.py --token <jwt> list
+```
+
+---
+
+## API Reference
+
+Interactive API documentation is available at runtime:
+
+- Swagger UI: http://localhost:5000/docs
+- ReDoc: http://localhost:5000/redoc
+
+### Authentication
+
+```bash
+# Get a token
+curl -X POST http://localhost:5000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "your-password"}'
+
+# Use the token
+curl http://localhost:5000/assets \
+  -H "Authorization: Bearer <token>"
+```
+
+### Key Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/auth/login` | Authenticate, returns JWT |
+| GET | `/assets` | List all deployed honeypots |
+| POST | `/assets/deploy` | Deploy a new honeypot |
+| POST | `/assets/remove` | Remove a honeypot by ID |
+| GET | `/alerts` | Query recorded events (supports filtering) |
+| GET | `/alerts/stream` | Server-Sent Events stream of live alerts |
+| GET | `/analytics/credentials` | Top username/password combinations |
+| GET | `/analytics/sources` | Top source IPs by event count |
+| GET | `/analytics/sessions` | Session summaries |
+| GET | `/metrics` | Prometheus metrics |
+| GET | `/health` | Health check |
+
+### Alert Filtering
+
+The `/alerts` endpoint accepts the following query parameters:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `limit` | int | Max results (default: 50, max: 500) |
+| `offset` | int | Pagination offset |
+| `event_type` | string | Filter by event type |
+| `honeypot_type` | string | Filter by honeypot type |
+| `severity` | string | Filter by severity |
+| `time_from` | ISO8601 | Events from this timestamp |
+| `time_to` | ISO8601 | Events up to this timestamp |
+| `source_ip` | string | Filter by attacker IP |
+| `session_id` | string | Filter by session |
+
+---
+
+## Dashboard
+
+The React dashboard (served on port 3000 with Docker Compose) provides:
+
+- **Overview:** total assets, running assets, total connections, recent alerts
+- **Connections over time:** line chart grouped by honeypot type, selectable time ranges (1h, 6h, 24h, 7d, 30d)
+- **Attack type distribution:** pie chart of event types
+- **Top source IPs:** table of most active attacker IPs with protocol breakdown
+- **Top credentials:** table of most frequently attempted username/password pairs
+- **Asset management:** deploy and remove honeypots from the browser
+
+The dashboard authenticates with the same JWT credentials as the CLI and API.
+
+---
+
+## Monitoring and Alerting
+
+### Prometheus
+
+Prometheus scrapes metrics from the API at `http://api:5000/metrics` every 15 seconds.
+
+Available metrics include connection counts per honeypot type, event totals, and error rates. See `monitoring/prometheus.yml` for the full scrape configuration.
+
+### Grafana
+
+Grafana is pre-provisioned at `http://localhost:3001` (default login: admin / value of `GF_ADMIN_PASSWORD`).
+
+Dashboards are loaded from `monitoring/grafana/dashboards/`. Alert rules can be configured in `monitoring/rules/`.
+
+### Alerting Rules
+
+Drop your Prometheus alerting rule files into `monitoring/rules/`. They are mounted read-only into the Prometheus container. Example rule to alert on high connection rate:
+
+```yaml
+groups:
+  - name: honeypot_alerts
+    rules:
+      - alert: HighConnectionRate
+        expr: rate(honeypot_connections_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: High connection rate on {{ $labels.honeypot_type }}
+```
+
+---
+
+## Plugins
+
+Plugins live in the `plugins/` directory and are loaded automatically at startup. Each plugin must implement the `BasePlugin` interface.
+
+The bundled `siem_integration` plugin forwards events to a webhook endpoint (Splunk HEC, Elastic, or any HTTP receiver). Configure it via environment variables:
+
+```bash
+SIEM_WEBHOOK_URL=https://your-siem/collector
+SIEM_WEBHOOK_TOKEN=your-token
+```
+
+Enable or disable plugins via the API:
+
+```bash
+curl -X POST http://localhost:5000/plugins/siem_integration/enable \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Development
+
+```bash
+# Run tests
+make test
+
+# Lint (ruff)
+make lint
+
+# Format code
+make format
+
+# Run lint and tests together
+make check
+```
+
+The test suite targets `core/`, `api/`, and `honeypots/` with a 60% minimum coverage threshold.
+
+---
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on how to submit issues and pull requests.
+
+---
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for security best practices and the process for reporting vulnerabilities.
+
+---
+
+## License
+
+This project is open source. See the [LICENSE](LICENSE) file for details.

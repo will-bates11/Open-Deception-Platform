@@ -30,7 +30,13 @@ class TestAnalyticsWithoutSQLite(unittest.TestCase):
     """Test analytics endpoints when SQLite is not configured."""
 
     def setUp(self):
-        self.client = TestClient(app)
+        self._client_ctx = TestClient(app)
+        self.client = self._client_ctx.__enter__()
+        login_resp = self.client.post("/auth/login", json={"username": "admin", "password": "admin123"})
+        self.auth_headers = {"Authorization": f"Bearer {login_resp.json().get('access_token', '')}"}
+
+    def tearDown(self):
+        self._client_ctx.__exit__(None, None, None)
 
     def test_credentials_without_sqlite(self):
         """Should return empty credentials with a message when no SQLite."""
@@ -38,7 +44,7 @@ class TestAnalyticsWithoutSQLite(unittest.TestCase):
         original_conn = orchestrator.event_bus._conn
         orchestrator.event_bus._conn = None
         try:
-            response = self.client.get("/analytics/credentials")
+            response = self.client.get("/analytics/credentials", headers=self.auth_headers)
             self.assertEqual(response.status_code, 200)
             data = response.json()
             self.assertTrue(data["success"])
@@ -52,7 +58,7 @@ class TestAnalyticsWithoutSQLite(unittest.TestCase):
         original_conn = orchestrator.event_bus._conn
         orchestrator.event_bus._conn = None
         try:
-            response = self.client.get("/analytics/sources")
+            response = self.client.get("/analytics/sources", headers=self.auth_headers)
             self.assertEqual(response.status_code, 200)
             data = response.json()
             self.assertTrue(data["success"])
@@ -66,7 +72,7 @@ class TestAnalyticsWithoutSQLite(unittest.TestCase):
         original_conn = orchestrator.event_bus._conn
         orchestrator.event_bus._conn = None
         try:
-            response = self.client.get("/analytics/sessions")
+            response = self.client.get("/analytics/sessions", headers=self.auth_headers)
             self.assertEqual(response.status_code, 200)
             data = response.json()
             self.assertTrue(data["success"])
@@ -81,7 +87,11 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
     """Test analytics endpoints with actual SQLite data."""
 
     def setUp(self):
-        self.client = TestClient(app)
+        self._client_ctx = TestClient(app)
+        self.client = self._client_ctx.__enter__()
+        login_resp = self.client.post("/auth/login", json={"username": "admin", "password": "admin123"})
+        self.auth_headers = {"Authorization": f"Bearer {login_resp.json().get('access_token', '')}"}
+
         # Store original state
         self._original_conn = orchestrator.event_bus._conn
         self._original_db_path = orchestrator.event_bus._db_path
@@ -109,6 +119,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
             Path(self._tmp.name).unlink(missing_ok=True)
         except Exception:
             pass
+        self._client_ctx.__exit__(None, None, None)
 
     def _seed_test_events(self):
         """Publish test events via the event bus to populate SQLite."""
@@ -166,7 +177,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_credentials_response_format(self):
         """Response should have the expected structure."""
-        response = self.client.get("/analytics/credentials")
+        response = self.client.get("/analytics/credentials", headers=self.auth_headers)
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertTrue(data["success"])
@@ -175,7 +186,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_credentials_top_combo(self):
         """The most frequent credential combo should be first."""
-        response = self.client.get("/analytics/credentials")
+        response = self.client.get("/analytics/credentials", headers=self.auth_headers)
         data = response.json()
         creds = data["data"]["credentials"]
         self.assertGreaterEqual(len(creds), 2)
@@ -188,7 +199,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_credentials_item_fields(self):
         """Each credential item should have all required fields."""
-        response = self.client.get("/analytics/credentials")
+        response = self.client.get("/analytics/credentials", headers=self.auth_headers)
         creds = response.json()["data"]["credentials"]
         self.assertGreaterEqual(len(creds), 1)
 
@@ -204,13 +215,13 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_credentials_limit_parameter(self):
         """The limit query parameter should cap results."""
-        response = self.client.get("/analytics/credentials?limit=1")
+        response = self.client.get("/analytics/credentials?limit=1", headers=self.auth_headers)
         creds = response.json()["data"]["credentials"]
         self.assertEqual(len(creds), 1)
 
     def test_credentials_protocols_populated(self):
         """The protocols field should contain the honeypot types that saw the credentials."""
-        response = self.client.get("/analytics/credentials")
+        response = self.client.get("/analytics/credentials", headers=self.auth_headers)
         creds = response.json()["data"]["credentials"]
 
         # root/toor was only from ssh
@@ -222,7 +233,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sources_response_format(self):
         """Response should have the expected structure."""
-        response = self.client.get("/analytics/sources")
+        response = self.client.get("/analytics/sources", headers=self.auth_headers)
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertTrue(data["success"])
@@ -231,7 +242,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sources_top_ip(self):
         """The IP with most events should be first."""
-        response = self.client.get("/analytics/sources")
+        response = self.client.get("/analytics/sources", headers=self.auth_headers)
         sources = response.json()["data"]["sources"]
         self.assertGreaterEqual(len(sources), 1)
 
@@ -242,7 +253,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sources_item_fields(self):
         """Each source item should have all required fields."""
-        response = self.client.get("/analytics/sources")
+        response = self.client.get("/analytics/sources", headers=self.auth_headers)
         sources = response.json()["data"]["sources"]
 
         for src in sources:
@@ -256,7 +267,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sources_limit_parameter(self):
         """The limit query parameter should cap results."""
-        response = self.client.get("/analytics/sources?limit=2")
+        response = self.client.get("/analytics/sources?limit=2", headers=self.auth_headers)
         sources = response.json()["data"]["sources"]
         self.assertLessEqual(len(sources), 2)
 
@@ -264,7 +275,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sessions_response_format(self):
         """Response should have the expected structure."""
-        response = self.client.get("/analytics/sessions")
+        response = self.client.get("/analytics/sessions", headers=self.auth_headers)
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertTrue(data["success"])
@@ -273,7 +284,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sessions_item_fields(self):
         """Each session item should have all required fields."""
-        response = self.client.get("/analytics/sessions")
+        response = self.client.get("/analytics/sessions", headers=self.auth_headers)
         sessions = response.json()["data"]["sessions"]
         self.assertGreaterEqual(len(sessions), 1)
 
@@ -291,7 +302,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sessions_includes_seeded_sessions(self):
         """The seeded sessions should appear in results."""
-        response = self.client.get("/analytics/sessions")
+        response = self.client.get("/analytics/sessions", headers=self.auth_headers)
         sessions = response.json()["data"]["sessions"]
         session_ids = [s["session_id"] for s in sessions]
 
@@ -302,7 +313,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sessions_event_count(self):
         """Session event counts should match the number of published events."""
-        response = self.client.get("/analytics/sessions")
+        response = self.client.get("/analytics/sessions", headers=self.auth_headers)
         sessions = response.json()["data"]["sessions"]
         session_map = {s["session_id"]: s for s in sessions}
 
@@ -313,7 +324,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
 
     def test_sessions_limit_parameter(self):
         """The limit query parameter should cap results."""
-        response = self.client.get("/analytics/sessions?limit=2")
+        response = self.client.get("/analytics/sessions?limit=2", headers=self.auth_headers)
         sessions = response.json()["data"]["sessions"]
         self.assertLessEqual(len(sessions), 2)
 
@@ -323,7 +334,11 @@ class TestAnalyticsAuth(unittest.TestCase):
     """Test that analytics endpoints respect authentication in non-dev mode."""
 
     def setUp(self):
-        self.client = TestClient(app)
+        self._client_ctx = TestClient(app)
+        self.client = self._client_ctx.__enter__()
+
+    def tearDown(self):
+        self._client_ctx.__exit__(None, None, None)
 
     def test_credentials_accessible_with_valid_token(self):
         """Analytics endpoints should accept valid JWT tokens."""

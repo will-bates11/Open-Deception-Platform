@@ -25,11 +25,15 @@ from core.orchestrator import DeploymentError, Orchestrator
 try:
     from fastapi.testclient import TestClient
 
-    from api.app import app
+    from api.app import app, get_current_user
 
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
+
+
+async def _mock_admin_user():
+    return {"username": "admin", "role": "admin", "_token": "mock-token"}
 
 
 # ---------------------------------------------------------------------------
@@ -136,7 +140,11 @@ class TestAPIDeployInvalidBody(unittest.TestCase):
     """Test API deploy endpoint with invalid request bodies."""
 
     def setUp(self):
+        app.dependency_overrides[get_current_user] = _mock_admin_user
         self.client = TestClient(app)
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
 
     def test_deploy_missing_type_field(self):
         """POST /assets/deploy with missing 'type' field should return 422."""
@@ -174,7 +182,11 @@ class TestAPIGetNonExistentAsset(unittest.TestCase):
     """Test getting status of a non-existent asset via API."""
 
     def setUp(self):
+        app.dependency_overrides[get_current_user] = _mock_admin_user
         self.client = TestClient(app)
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
 
     def test_get_nonexistent_asset_returns_error(self):
         """GET /assets/nonexistent-id should return a 500 (OrchestratorError)."""
@@ -235,6 +247,7 @@ class TestInvalidJWTTokenWhenDevModeOff(unittest.TestCase):
     """Test that invalid JWT tokens are rejected when DEV_MODE is false."""
 
     def setUp(self):
+        app.dependency_overrides.clear()
         self.client = TestClient(app)
 
     def test_invalid_token_rejected_when_dev_mode_off(self):

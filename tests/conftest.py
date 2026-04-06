@@ -1,6 +1,9 @@
 """Pytest configuration: set required environment variables before any module imports."""
 
 import os
+import tempfile
+
+import pytest
 
 # JWT_SECRET_KEY must be set to a non-default value; provide a test-only secret
 # so the startup validation in api/app.py passes during tests.
@@ -8,3 +11,58 @@ os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-do-not-use-in-producti
 
 # DEV_MODE=true (default) so production password checks are skipped during tests.
 os.environ.setdefault("DEV_MODE", "true")
+
+# Use a temp file SQLite so all connections share the same initialized database.
+_test_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+_test_db.close()
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{_test_db.name}")
+
+# Initialize DB tables and seed default users once before tests run.
+try:
+    from api.app import _seed_users
+    from api.database import get_session_factory, init_db
+
+    init_db()
+    _db_factory = get_session_factory()
+    if _db_factory:
+        _db = _db_factory()
+        try:
+            _seed_users(_db)
+        finally:
+            _db.close()
+except Exception:
+    pass
+
+
+# Classes that test real JWT validation and must NOT have get_current_user bypassed.
+_REAL_AUTH_CLASSES = frozenset(
+    {
+        "TestJWTAuth",
+        "TestTokenRevocation",
+        "TestInvalidJWTTokenWhenDevModeOff",
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _bypass_auth(request):
+    """Override get_current_user so protected endpoints return 200 in most tests.
+
+    Excluded for classes that test real auth rejection.
+    """
+    if request.cls and request.cls.__name__ in _REAL_AUTH_CLASSES:
+        yield
+        return
+
+    try:
+        from api.app import app, get_current_user
+
+        app.dependency_overrides[get_current_user] = lambda: {
+            "username": "test-admin",
+            "role": "admin",
+            "_token": "test-token",
+        }
+        yield
+        app.dependency_overrides.pop(get_current_user, None)
+    except ImportError:
+        yield

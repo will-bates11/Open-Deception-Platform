@@ -26,12 +26,14 @@ class TestAuthLogin(unittest.TestCase):
     """Test cases for the POST /auth/login endpoint."""
 
     def setUp(self):
-        self.client = TestClient(app)
+        self._client_ctx = TestClient(app)
+        self.client = self._client_ctx.__enter__()
         # Override auth dependency so non-login tests don't need a running DB
         app.dependency_overrides[get_current_user] = _mock_admin_user
 
     def tearDown(self):
         app.dependency_overrides.clear()
+        self._client_ctx.__exit__(None, None, None)
 
     def test_login_invalid_password(self):
         """Test login with wrong password returns 401."""
@@ -70,6 +72,7 @@ class TestJWTAuth(unittest.TestCase):
     """Test cases for JWT token validation in protected endpoints."""
 
     def setUp(self):
+        app.dependency_overrides.clear()
         self.client = TestClient(app)
 
     def test_invalid_jwt_token_rejected(self):
@@ -151,6 +154,7 @@ class TestTokenRevocation(unittest.TestCase):
     """Test that logout revokes the token via the blacklist."""
 
     def setUp(self):
+        app.dependency_overrides.clear()
         self.client = TestClient(app)
         # Clear blacklist between tests
         from api.app import _token_blacklist

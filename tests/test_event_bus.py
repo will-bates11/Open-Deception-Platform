@@ -11,6 +11,10 @@ from core.event_bus import EventBus
 from core.plugin_manager import Plugin, PluginManager
 
 
+async def _mock_admin_user():
+    return {"username": "admin", "role": "admin", "_token": "mock-token"}
+
+
 class TestEventBus(unittest.TestCase):
     """Test cases for the EventBus class."""
 
@@ -311,9 +315,15 @@ class TestEventBusWithAlerts(unittest.TestCase):
             self.skipTest("FastAPI not available")
         from fastapi.testclient import TestClient
 
-        from api.app import app
+        from api.app import app, get_current_user
 
+        app.dependency_overrides[get_current_user] = _mock_admin_user
         self.client = TestClient(app)
+        self._app = app
+        self._get_current_user = get_current_user
+
+    def tearDown(self):
+        self._app.dependency_overrides.clear()
 
     @patch("api.app.orchestrator")
     def test_get_alerts_endpoint(self, mock_orchestrator):
@@ -726,9 +736,15 @@ class TestAlertsSessionIdFilter(unittest.TestCase):
             self.skipTest("FastAPI not available")
         from fastapi.testclient import TestClient
 
-        from api.app import app
+        from api.app import app, get_current_user
 
+        app.dependency_overrides[get_current_user] = _mock_admin_user
         self.client = TestClient(app)
+        self._app = app
+        self._get_current_user = get_current_user
+
+    def tearDown(self):
+        self._app.dependency_overrides.clear()
 
     @patch("api.app.orchestrator")
     def test_get_alerts_with_session_id_filter(self, mock_orchestrator):

@@ -9,11 +9,15 @@ sys.path.append(str(Path(__file__).parent.parent))
 try:
     from fastapi.testclient import TestClient
 
-    from api.app import app
+    from api.app import app, get_current_user
 
     FASTAPI_AVAILABLE = True
 except ImportError:
     FASTAPI_AVAILABLE = False
+
+
+async def _mock_admin_user():
+    return {"username": "test-admin", "role": "admin", "_token": "mock-token"}
 
 
 @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
@@ -23,6 +27,10 @@ class TestAPI(unittest.TestCase):
     def setUp(self):
         """Set up test fixtures before each test method."""
         self.client = TestClient(app)
+        app.dependency_overrides[get_current_user] = _mock_admin_user
+
+    def tearDown(self):
+        app.dependency_overrides.clear()
 
     def test_root_endpoint(self):
         """Test the root endpoint."""
@@ -165,15 +173,18 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(schema["info"]["title"], "Open Deception Platform API")
 
 
+@unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
 class TestAPIValidation(unittest.TestCase):
     """Test cases for API request validation."""
 
-    @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
     def setUp(self):
         """Set up test fixtures before each test method."""
         self.client = TestClient(app)
+        app.dependency_overrides[get_current_user] = _mock_admin_user
 
-    @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
+    def tearDown(self):
+        app.dependency_overrides.clear()
+
     def test_deploy_asset_validation(self):
         """Test asset deployment request validation."""
         # Test with missing type
@@ -189,7 +200,6 @@ class TestAPIValidation(unittest.TestCase):
         # This might succeed or fail depending on orchestrator, but should not be a validation error
         self.assertNotIn(response.status_code, [422])
 
-    @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
     def test_remove_asset_validation(self):
         """Test asset removal request validation."""
         # Test with missing id

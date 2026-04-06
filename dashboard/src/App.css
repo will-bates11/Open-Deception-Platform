@@ -22,6 +22,38 @@
   --scrollbar-track: #f1f1f1;
   --scrollbar-thumb: #c1c1c1;
   --scrollbar-thumb-hover: #a8a8a8;
+
+  /* Accent / semantic colors */
+  --accent-primary: #667eea;
+  --accent-secondary: #764ba2;
+  --accent-danger: #e74c3c;
+  --accent-success: #4caf50;
+  --accent-warning: #ff9800;
+  --accent-info: #2196f3;
+
+  /* Skeleton loading */
+  --skeleton-base: #e8e8e8;
+  --skeleton-highlight: #f5f5f5;
+
+  /* Toast colors */
+  --toast-success-bg: #f0fdf4;
+  --toast-success-text: #166534;
+  --toast-error-bg: #fef2f2;
+  --toast-error-text: #991b1b;
+  --toast-warning-bg: #fffbeb;
+  --toast-warning-text: #92400e;
+  --toast-info-bg: #eff6ff;
+  --toast-info-text: #1e40af;
+
+  /* Badge semantic colors */
+  --badge-success-bg: rgba(76, 175, 80, 0.15);
+  --badge-success-text: #2e7d32;
+  --badge-warning-bg: rgba(255, 152, 0, 0.15);
+  --badge-warning-text: #e65100;
+  --badge-danger-bg: rgba(231, 76, 60, 0.15);
+  --badge-danger-text: #c0392b;
+  --badge-info-bg: rgba(33, 150, 243, 0.15);
+  --badge-info-text: #0d47a1;
 }
 
 /* ===== Dark Theme ===== */
@@ -47,6 +79,30 @@
   --scrollbar-track: #1a1a2e;
   --scrollbar-thumb: #2a2a4a;
   --scrollbar-thumb-hover: #3a3a5a;
+
+  /* Skeleton loading */
+  --skeleton-base: #2a2a4a;
+  --skeleton-highlight: #3a3a5a;
+
+  /* Toast colors */
+  --toast-success-bg: #052e16;
+  --toast-success-text: #86efac;
+  --toast-error-bg: #450a0a;
+  --toast-error-text: #fca5a5;
+  --toast-warning-bg: #451a03;
+  --toast-warning-text: #fdba74;
+  --toast-info-bg: #172554;
+  --toast-info-text: #93c5fd;
+
+  /* Badge semantic colors */
+  --badge-success-bg: rgba(76, 175, 80, 0.2);
+  --badge-success-text: #4caf50;
+  --badge-warning-bg: rgba(255, 152, 0, 0.2);
+  --badge-warning-text: #ff9800;
+  --badge-danger-bg: rgba(231, 76, 60, 0.2);
+  --badge-danger-text: #e74c3c;
+  --badge-info-bg: rgba(33, 150, 243, 0.2);
+  --badge-info-text: #2196f3;
 }
 
 /* ===== App Container Layout ===== */

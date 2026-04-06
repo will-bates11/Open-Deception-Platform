@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import { ThemeProvider, useTheme } from './ThemeContext';
+import { ToastProvider } from './components/ui/Toast';
 import ErrorBoundary from './components/ErrorBoundary';
 import DashboardPage from './pages/DashboardPage';
 import AssetsPage from './pages/AssetsPage';
@@ -77,18 +78,20 @@ function App() {
 
   return (
     <ThemeProvider>
-      <BrowserRouter>
-        <ErrorBoundary>
-          <Routes>
-            <Route path="/login" element={
-              isAuthenticated ? <Navigate to="/" replace /> : <LoginPage onLogin={handleLogin} />
-            } />
-            <Route path="/*" element={
-              isAuthenticated ? <AppLayout onLogout={handleLogout} /> : <Navigate to="/login" replace />
-            } />
-          </Routes>
-        </ErrorBoundary>
-      </BrowserRouter>
+      <ToastProvider>
+        <BrowserRouter>
+          <ErrorBoundary>
+            <Routes>
+              <Route path="/login" element={
+                isAuthenticated ? <Navigate to="/" replace /> : <LoginPage onLogin={handleLogin} />
+              } />
+              <Route path="/*" element={
+                isAuthenticated ? <AppLayout onLogout={handleLogout} /> : <Navigate to="/login" replace />
+              } />
+            </Routes>
+          </ErrorBoundary>
+        </BrowserRouter>
+      </ToastProvider>
     </ThemeProvider>
   );
 }

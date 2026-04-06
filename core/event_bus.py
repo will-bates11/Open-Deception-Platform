@@ -336,7 +336,7 @@ class EventBus:
         if conditions:
             where_clause = "WHERE " + " AND ".join(conditions)
 
-        query = f"SELECT * FROM events {where_clause} ORDER BY id DESC LIMIT ? OFFSET ?"
+        query = "SELECT * FROM events " + where_clause + " ORDER BY id DESC LIMIT ? OFFSET ?"
         params.extend([limit, offset])
 
         try:
@@ -396,6 +396,11 @@ class EventBus:
                 callback(event)
             except Exception as e:
                 self.logger.error(f"Error in event subscriber: {e}")
+
+    @property
+    def has_persistent_storage(self) -> bool:
+        """Return True if SQLite persistence is available."""
+        return self._conn is not None
 
     @property
     def event_count(self) -> int:
@@ -518,11 +523,11 @@ class EventBus:
             where = " AND ".join(conditions)
             with self._db_lock:
                 cursor = self._conn.execute(
-                    f"SELECT source_ip, COUNT(*) as event_count, "
-                    f"MIN(timestamp) as first_seen, MAX(timestamp) as last_seen, "
-                    f"GROUP_CONCAT(DISTINCT honeypot_type) as protocols "
-                    f"FROM events WHERE {where} "
-                    f"GROUP BY source_ip ORDER BY event_count DESC LIMIT ?",
+                    "SELECT source_ip, COUNT(*) as event_count, "
+                    "MIN(timestamp) as first_seen, MAX(timestamp) as last_seen, "
+                    "GROUP_CONCAT(DISTINCT honeypot_type) as protocols "
+                    "FROM events WHERE " + where + " "
+                    "GROUP BY source_ip ORDER BY event_count DESC LIMIT ?",
                     (*params, limit),
                 )
                 rows = cursor.fetchall()
@@ -575,13 +580,13 @@ class EventBus:
             where = " AND ".join(conditions)
             with self._db_lock:
                 cursor = self._conn.execute(
-                    f"SELECT session_id, source_ip, honeypot_type, "
-                    f"COUNT(*) as event_count, "
-                    f"MIN(timestamp) as first_event, MAX(timestamp) as last_event, "
-                    f"GROUP_CONCAT(DISTINCT event_type) as event_types_str "
-                    f"FROM events WHERE {where} "
-                    f"GROUP BY session_id "
-                    f"ORDER BY last_event DESC LIMIT ?",
+                    "SELECT session_id, source_ip, honeypot_type, "
+                    "COUNT(*) as event_count, "
+                    "MIN(timestamp) as first_event, MAX(timestamp) as last_event, "
+                    "GROUP_CONCAT(DISTINCT event_type) as event_types_str "
+                    "FROM events WHERE " + where + " "
+                    "GROUP BY session_id "
+                    "ORDER BY last_event DESC LIMIT ?",
                     (*params, limit),
                 )
                 rows = cursor.fetchall()

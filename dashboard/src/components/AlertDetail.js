@@ -1,6 +1,11 @@
 import React, { useEffect } from 'react';
 import './AlertDetail.css';
 
+// Render attacker-controlled values as plain text only, preventing any HTML
+// interpretation. JSX {} expressions already use textContent semantics; this
+// helper makes the intent explicit for fields that originate from external data.
+const safeText = (val) => (val == null ? 'N/A' : String(val));
+
 const AlertDetail = ({ alert, onClose }) => {
   useEffect(() => {
     if (!alert) return;
@@ -107,7 +112,7 @@ const AlertDetail = ({ alert, onClose }) => {
           <div className="alert-detail-field">
             <span className="alert-detail-label">Source IP</span>
             <span className="alert-detail-value alert-detail-mono">
-              {alert.source_ip || 'N/A'}
+              {safeText(alert.source_ip)}
             </span>
           </div>
 
@@ -136,7 +141,7 @@ const AlertDetail = ({ alert, onClose }) => {
             <div className="alert-detail-field">
               <span className="alert-detail-label">Message</span>
               <pre className="alert-detail-payload">
-                {alert.message || (alert.event_type || '').replace(/_/g, ' ')}
+                {safeText(alert.message || (alert.event_type || '').replace(/_/g, ' '))}
               </pre>
             </div>
           )}
@@ -145,9 +150,11 @@ const AlertDetail = ({ alert, onClose }) => {
             <div className="alert-detail-field">
               <span className="alert-detail-label">Raw Payload</span>
               <pre className="alert-detail-payload">
-                {typeof alert.data === 'object'
-                  ? JSON.stringify(alert.data, null, 2)
-                  : String(alert.data)}
+                {safeText(
+                  typeof alert.data === 'object'
+                    ? JSON.stringify(alert.data, null, 2)
+                    : alert.data
+                )}
               </pre>
             </div>
           )}

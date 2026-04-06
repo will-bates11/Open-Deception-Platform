@@ -3,12 +3,13 @@ import json
 import logging
 import os
 import sys
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from queue import Empty, Queue
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -18,17 +19,20 @@ from pydantic import BaseModel, Field, StrictStr
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from sqlalchemy.orm import Session
 
 # Add the parent directory to the path so we can import core modules
 sys.path.append(str(Path(__file__).parent.parent))
 
 from api.auth import (
+    ACCESS_TOKEN_EXPIRE_MINUTES,
     ALGORITHM,
     SECRET_KEY,
     create_access_token,
     get_password_hash,
     verify_password,
 )
+from api.database import User, get_db, init_db
 from core.logging_service import setup_logging
 from core.orchestrator import DeploymentError, Orchestrator
 
@@ -69,41 +73,9 @@ class LoginResponse(BaseModel):
     token_type: str
 
 
-# User store with bcrypt-hashed passwords.
-# Passwords are configurable via ADMIN_PASSWORD / VIEWER_PASSWORD env vars.
-# When DEV_MODE is true (the default), the classic dev passwords are used as
-# fallbacks so that local development keeps working without extra setup.
-_admin_password = os.getenv("ADMIN_PASSWORD") or "admin123"
-_viewer_password = os.getenv("VIEWER_PASSWORD") or "viewer123"
-
-if not DEV_MODE:
-    _using_defaults = []
-    if not os.getenv("ADMIN_PASSWORD"):
-        _using_defaults.append("ADMIN_PASSWORD")
-    if not os.getenv("VIEWER_PASSWORD"):
-        _using_defaults.append("VIEWER_PASSWORD")
-    if _using_defaults:
-        logger.warning(
-            "=" * 60
-            + "\n WARNING: Running in production mode with default passwords!"
-            + f"\n The following env vars are not set: {', '.join(_using_defaults)}"
-            + "\n Set them to secure values before exposing this service."
-            + "\n"
-            + "=" * 60
-        )
-
-USER_STORE: Dict[str, Dict[str, str]] = {
-    "admin": {
-        "username": "admin",
-        "password_hash": get_password_hash(_admin_password),
-        "role": "admin",
-    },
-    "viewer": {
-        "username": "viewer",
-        "password_hash": get_password_hash(_viewer_password),
-        "role": "viewer",
-    },
-}
+# In-memory token revocation blacklist
+_token_blacklist: set = set()
+_token_blacklist_lock = threading.Lock()
 
 # Rate limiter
 limiter = Limiter(key_func=get_remote_address)
@@ -117,19 +89,72 @@ except Exception as e:
     orchestrator = Orchestrator()  # Use default config
 
 
+def _seed_users(db: Session) -> None:
+    """Seed default users into the database if the users table is empty."""
+    try:
+        if db.query(User).count() == 0:
+            admin_pw = os.getenv("ADMIN_PASSWORD", "admin123")
+            viewer_pw = os.getenv("VIEWER_PASSWORD", "viewer123")
+            db.add(User(
+                username="admin",
+                password_hash=get_password_hash(admin_pw),
+                is_active=True,
+                permissions={"role": "admin"},
+            ))
+            db.add(User(
+                username="viewer",
+                password_hash=get_password_hash(viewer_pw),
+                is_active=True,
+                permissions={"role": "viewer"},
+            ))
+            db.commit()
+            logger.info("Default users seeded into database")
+    except Exception as e:
+        logger.warning(f"User seeding skipped: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage application startup and shutdown."""
+    # Startup security checks: refuse to start with insecure defaults.
+    jwt_secret = os.getenv("JWT_SECRET_KEY", "your-secret-key-here")
+    if jwt_secret == "your-secret-key-here":
+        raise RuntimeError(
+            "FATAL: JWT_SECRET_KEY is set to the insecure default 'your-secret-key-here'. "
+            "Set the JWT_SECRET_KEY environment variable to a strong random secret before starting."
+        )
+
+    if not DEV_MODE:
+        _bad_passwords: list = []
+        _admin_pw_env = os.getenv("ADMIN_PASSWORD", "")
+        _viewer_pw_env = os.getenv("VIEWER_PASSWORD", "")
+        if not _admin_pw_env or _admin_pw_env == "admin123":
+            _bad_passwords.append("ADMIN_PASSWORD")
+        if not _viewer_pw_env or _viewer_pw_env == "viewer123":
+            _bad_passwords.append("VIEWER_PASSWORD")
+        if _bad_passwords:
+            raise RuntimeError(
+                f"FATAL: Running in production mode with insecure default passwords. "
+                f"Set secure values for: {', '.join(_bad_passwords)}"
+            )
+
     # Startup: configure structured logging
     log_format = os.getenv("LOG_FORMAT", "")
     setup_logging(json_format=(log_format.lower() == "json"))
 
-    # Startup: auto-create database tables (SQLite / PostgreSQL)
+    # Startup: auto-create database tables and seed users
     try:
-        from api.database import init_db
+        from api.database import get_session_factory
 
         init_db()
         logger.info("Database tables initialised")
+        db_factory = get_session_factory()
+        if db_factory:
+            db = db_factory()
+            try:
+                _seed_users(db)
+            finally:
+                db.close()
     except Exception as e:
         logger.warning(f"Database initialisation skipped: {e}")
 
@@ -154,9 +179,10 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# CORS middleware
-# Configure allowed origins via CORS_ORIGINS env var (comma-separated).
-# Defaults to localhost:3000 for local development.
+# CORS middleware with explicit method and header whitelists.
+# SameSite=lax on the auth cookie mitigates CSRF for state-changing endpoints:
+# cross-site POST/PUT/DELETE requests will not carry the lax cookie, so no
+# separate CSRF token is required.
 _cors_origins_raw = os.getenv("CORS_ORIGINS", "http://localhost:3000")
 _cors_origins = [o.strip() for o in _cors_origins_raw.split(",") if o.strip()]
 
@@ -164,49 +190,42 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 # Security
 security = HTTPBearer(auto_error=False)
 
-# Startup validation (runs at import time)
-_jwt_secret = os.getenv("JWT_SECRET_KEY", "your-secret-key-here")
-if _jwt_secret == "your-secret-key-here" and not DEV_MODE:
-    logger.warning(
-        "=" * 60
-        + "\n WARNING: JWT_SECRET_KEY is set to the default value!"
-        + "\n This is insecure for production use."
-        + "\n Set the JWT_SECRET_KEY environment variable to a strong secret."
-        + "\n"
-        + "=" * 60
-    )
 
+async def get_current_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    access_token: Optional[str] = Cookie(default=None),
+) -> Dict:
+    """Authenticate the current user via httpOnly cookie (preferred) or Bearer token.
 
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    """Authenticate the current user via JWT token.
-
-    - If no credentials provided: allow access in dev mode, reject otherwise.
-    - If token is 'dev-token' and DEV_MODE is true: accept as dev-user.
-    - Otherwise: validate as a JWT token using api/auth.py's configuration.
+    Cookie takes priority over the Authorization header. Revoked tokens are
+    rejected via the in-memory blacklist.
     """
-    if not credentials:
-        if DEV_MODE:
-            return None
+    # Prefer httpOnly cookie; fall back to Authorization header
+    token = access_token or (credentials.credentials if credentials else None)
+
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    token = credentials.credentials
+    with _token_blacklist_lock:
+        if token in _token_blacklist:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token has been revoked",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
 
-    # Backward compatibility: accept "dev-token" in dev mode
-    if token == "dev-token" and DEV_MODE:
-        return {"username": "dev-user"}
-
-    # Validate JWT token
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         username: str = payload.get("sub")
@@ -216,7 +235,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
                 detail="Invalid token: missing subject",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return {"username": username, "role": payload.get("role")}
+        return {"username": username, "role": payload.get("role"), "_token": token}
     except JWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -225,23 +244,61 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         )
 
 
+def _internal_error(e: Exception, context: str) -> HTTPException:
+    """Return a safe 500 HTTPException, hiding exception details outside dev mode."""
+    logging.error(f"{context}: {e}")
+    detail = str(e) if DEV_MODE else "An internal error occurred"
+    return HTTPException(status_code=500, detail=detail)
+
+
 # ---- Auth endpoints ----
 
 
 @app.post("/auth/login", response_model=LoginResponse)
 @limiter.limit("30/minute")
-async def login(request: Request, body: LoginRequest):
-    """Authenticate a user and return a JWT access token."""
-    user = USER_STORE.get(body.username)
-    if not user or not verify_password(body.password, user["password_hash"]):
+async def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
+    """Authenticate a user, return a JWT access token, and set an httpOnly cookie."""
+    user = db.query(User).filter(
+        User.username == body.username,
+        User.is_active.is_(True),
+    ).first()
+
+    if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    access_token = create_access_token(data={"sub": user["username"], "role": user["role"]})
+    role = (user.permissions or {}).get("role", "viewer") if isinstance(user.permissions, dict) else "viewer"
+    access_token = create_access_token(data={"sub": user.username, "role": role})
+
+    # Set httpOnly cookie. SameSite=lax prevents CSRF on cross-site POST requests
+    # while still allowing same-site navigation. secure=True is enforced in production.
+    response.set_cookie(
+        key="access_token",
+        value=access_token,
+        httponly=True,
+        samesite="lax",
+        secure=not DEV_MODE,
+        max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path="/",
+    )
+
+    logger.info("audit login user=%s ip=%s", user.username, request.client.host if request.client else "unknown")
     return LoginResponse(access_token=access_token, token_type="bearer")
+
+
+@app.post("/auth/logout")
+async def logout(response: Response, user: Dict = Depends(get_current_user)):
+    """Revoke the current token and clear the auth cookie."""
+    token = user.get("_token")
+    if token:
+        with _token_blacklist_lock:
+            _token_blacklist.add(token)
+    response.delete_cookie(key="access_token", path="/")
+    logger.info("audit logout user=%s", user.get("username"))
+    return {"success": True, "message": "Logged out successfully"}
 
 
 # ---- Public endpoints (no auth, no rate limit) ----
@@ -274,7 +331,7 @@ async def metrics():
 
 @app.get("/assets", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def list_assets(request: Request, user: Optional[Dict] = Depends(get_current_user)):
+async def list_assets(request: Request, user: Dict = Depends(get_current_user)):
     """List all deployed assets"""
     try:
         assets_by_id = orchestrator.list_assets() or {}
@@ -286,68 +343,93 @@ async def list_assets(request: Request, user: Optional[Dict] = Depends(get_curre
         }
         return ApiResponse(success=True, message="Assets retrieved successfully", data=payload)
     except Exception as e:
-        logging.error(f"Error listing assets: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error listing assets")
 
 
-@app.post("/assets/deploy", response_model=ApiResponse)
-@limiter.limit("120/minute")
-async def deploy_asset(request: Request, body: AssetDeployRequest, user: Optional[Dict] = Depends(get_current_user)):
-    """Deploy a new asset"""
+async def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dict) -> ApiResponse:
+    """Shared deploy logic used by canonical and deprecated endpoints."""
     try:
         result = orchestrator.deploy_asset(body.type, body.config)
+        logger.info(
+            "audit deploy type=%s asset_id=%s user=%s",
+            body.type,
+            result.get("id"),
+            user.get("username"),
+        )
         return ApiResponse(success=True, message=f"Asset {body.type} deployed successfully", data=result)
     except DeploymentError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        logging.error(f"Error deploying asset: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error deploying asset")
 
 
-@app.post("/assets/remove", response_model=ApiResponse)
-@limiter.limit("120/minute")
-async def remove_asset(request: Request, body: AssetRemoveRequest, user: Optional[Dict] = Depends(get_current_user)):
-    """Remove an existing asset"""
+async def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiResponse:
+    """Shared remove logic used by canonical and deprecated endpoints."""
     try:
-        # Explicit validation to ensure tests expecting 400/422 on missing id pass consistently
-        if not body.id or not isinstance(body.id, str):
-            raise HTTPException(status_code=422, detail="Field 'id' is required")
-        result = orchestrator.remove_asset(body.id)
-        return ApiResponse(success=True, message=f"Asset {body.id} removed successfully", data=result)
+        result = orchestrator.remove_asset(asset_id)
+        logger.info("audit remove asset_id=%s user=%s", asset_id, user.get("username"))
+        return ApiResponse(success=True, message=f"Asset {asset_id} removed successfully", data=result)
     except Exception as e:
-        logging.error(f"Error removing asset: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error removing asset")
+
+
+@app.post("/assets", response_model=ApiResponse)
+@limiter.limit("120/minute")
+async def create_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(get_current_user)):
+    """Deploy a new asset."""
+    return await _do_deploy_asset(request, body, user)
+
+
+@app.delete("/assets/{asset_id}", response_model=ApiResponse)
+@limiter.limit("120/minute")
+async def delete_asset(request: Request, asset_id: str, user: Dict = Depends(get_current_user)):
+    """Remove an existing asset."""
+    return await _do_remove_asset(request, asset_id, user)
+
+
+@app.post("/assets/deploy", response_model=ApiResponse, deprecated=True)
+@limiter.limit("120/minute")
+async def deploy_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(get_current_user)):
+    """Deprecated: use POST /assets instead."""
+    return await _do_deploy_asset(request, body, user)
+
+
+@app.post("/assets/remove", response_model=ApiResponse, deprecated=True)
+@limiter.limit("120/minute")
+async def remove_asset(request: Request, body: AssetRemoveRequest, user: Dict = Depends(get_current_user)):
+    """Deprecated: use DELETE /assets/{id} instead."""
+    if not body.id or not isinstance(body.id, str):
+        raise HTTPException(status_code=422, detail="Field 'id' is required")
+    return await _do_remove_asset(request, body.id, user)
 
 
 @app.get("/assets/{asset_id}", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def get_asset_status(request: Request, asset_id: str, user: Optional[Dict] = Depends(get_current_user)):
+async def get_asset_status(request: Request, asset_id: str, user: Dict = Depends(get_current_user)):
     """Get the status of a specific asset"""
     try:
         result = orchestrator.get_asset_status(asset_id)
         return ApiResponse(success=True, message="Asset status retrieved successfully", data=result)
     except Exception as e:
-        logging.error(f"Error getting asset status: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error getting asset status")
 
 
 @app.put("/assets/{asset_id}/config", response_model=ApiResponse)
 @limiter.limit("120/minute")
 async def update_asset_config(
-    request: Request, asset_id: str, config: Dict[str, Any], user: Optional[Dict] = Depends(get_current_user)
+    request: Request, asset_id: str, config: Dict[str, Any], user: Dict = Depends(get_current_user)
 ):
     """Update the configuration of an existing asset"""
     try:
         result = orchestrator.update_asset_config(asset_id, config)
         return ApiResponse(success=True, message=f"Asset {asset_id} configuration updated successfully", data=result)
     except Exception as e:
-        logging.error(f"Error updating asset config: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error updating asset config")
 
 
 @app.get("/plugins", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def list_plugins(request: Request, user: Optional[Dict] = Depends(get_current_user)):
+async def list_plugins(request: Request, user: Dict = Depends(get_current_user)):
     """List all loaded plugins"""
     try:
         plugins = orchestrator.plugin_manager.get_plugins()
@@ -356,32 +438,29 @@ async def list_plugins(request: Request, user: Optional[Dict] = Depends(get_curr
         ]
         return ApiResponse(success=True, message="Plugins retrieved successfully", data={"plugins": plugin_data})
     except Exception as e:
-        logging.error(f"Error listing plugins: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error listing plugins")
 
 
 @app.post("/plugins/{plugin_name}/enable", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def enable_plugin(request: Request, plugin_name: str, user: Optional[Dict] = Depends(get_current_user)):
+async def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends(get_current_user)):
     """Enable a plugin"""
     try:
         orchestrator.plugin_manager.enable_plugin(plugin_name)
         return ApiResponse(success=True, message=f"Plugin {plugin_name} enabled successfully")
     except Exception as e:
-        logging.error(f"Error enabling plugin: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error enabling plugin")
 
 
 @app.post("/plugins/{plugin_name}/disable", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def disable_plugin(request: Request, plugin_name: str, user: Optional[Dict] = Depends(get_current_user)):
+async def disable_plugin(request: Request, plugin_name: str, user: Dict = Depends(get_current_user)):
     """Disable a plugin"""
     try:
         orchestrator.plugin_manager.disable_plugin(plugin_name)
         return ApiResponse(success=True, message=f"Plugin {plugin_name} disabled successfully")
     except Exception as e:
-        logging.error(f"Error disabling plugin: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error disabling plugin")
 
 
 @app.get("/alerts")
@@ -397,7 +476,7 @@ async def get_alerts(
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
     source_ip: Optional[str] = Query(default=None, description="Filter by source IP address"),
     session_id: Optional[str] = Query(default=None, description="Filter by session ID"),
-    user: Optional[Dict] = Depends(get_current_user),
+    user: Dict = Depends(get_current_user),
 ):
     """Get recent alerts/events with optional filtering."""
     try:
@@ -422,12 +501,11 @@ async def get_alerts(
             },
         }
     except Exception as e:
-        logging.error(f"Error fetching alerts: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error fetching alerts")
 
 
 @app.get("/alerts/stream")
-async def alerts_stream(user: Optional[Dict] = Depends(get_current_user)):
+async def alerts_stream(user: Dict = Depends(get_current_user)):
     """SSE endpoint that streams new events in real-time."""
 
     async def event_generator():
@@ -470,11 +548,11 @@ async def analytics_credentials(
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of credential combos to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
-    user: Optional[Dict] = Depends(get_current_user),
+    user: Dict = Depends(get_current_user),
 ):
     """Get top username/password combinations from auth events."""
     try:
-        if orchestrator.event_bus._conn is None:
+        if not orchestrator.event_bus.has_persistent_storage:
             return {
                 "success": True,
                 "message": "Analytics require SQLite storage",
@@ -486,8 +564,7 @@ async def analytics_credentials(
             "data": {"credentials": credentials},
         }
     except Exception as e:
-        logging.error(f"Error fetching credential analytics: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error fetching credential analytics")
 
 
 @app.get("/analytics/sources")
@@ -497,11 +574,11 @@ async def analytics_sources(
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of source IPs to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
-    user: Optional[Dict] = Depends(get_current_user),
+    user: Dict = Depends(get_current_user),
 ):
     """Get top source IPs by event count."""
     try:
-        if orchestrator.event_bus._conn is None:
+        if not orchestrator.event_bus.has_persistent_storage:
             return {
                 "success": True,
                 "message": "Analytics require SQLite storage",
@@ -513,8 +590,7 @@ async def analytics_sources(
             "data": {"sources": sources},
         }
     except Exception as e:
-        logging.error(f"Error fetching source analytics: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error fetching source analytics")
 
 
 @app.get("/analytics/sessions")
@@ -524,11 +600,11 @@ async def analytics_sessions(
     limit: int = Query(default=50, ge=1, le=200, description="Maximum number of sessions to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
-    user: Optional[Dict] = Depends(get_current_user),
+    user: Dict = Depends(get_current_user),
 ):
     """Get recent session summaries grouped by session_id."""
     try:
-        if orchestrator.event_bus._conn is None:
+        if not orchestrator.event_bus.has_persistent_storage:
             return {
                 "success": True,
                 "message": "Analytics require SQLite storage",
@@ -540,8 +616,7 @@ async def analytics_sessions(
             "data": {"sessions": sessions},
         }
     except Exception as e:
-        logging.error(f"Error fetching session analytics: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise _internal_error(e, "Error fetching session analytics")
 
 
 if __name__ == "__main__":

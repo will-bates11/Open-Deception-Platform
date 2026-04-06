@@ -193,17 +193,6 @@ class SSHHoneypot(BaseHoneypot):
         """Log a new connection."""
         self.logger.info(f"SSH connection from {client_info['ip']}:{client_info['port']}")
 
-    def _extract_credentials(self, raw_data: str):
-        """Extract username and password from newline-separated raw data.
-
-        Returns a (username, password) tuple. Returns empty strings if
-        the data is empty or does not contain a newline separator.
-        """
-        parts = raw_data.split("\n")
-        username = parts[0] if len(parts) > 0 else ""
-        password = parts[1] if len(parts) > 1 else ""
-        return username, password
-
 
 # Standalone server for testing
 if __name__ == "__main__":

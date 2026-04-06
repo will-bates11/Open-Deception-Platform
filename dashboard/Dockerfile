@@ -13,8 +13,20 @@ RUN npm run build
 FROM node:18-slim
 
 RUN npm install -g serve
+
+# Create non-root user
+RUN useradd --no-create-home --shell /bin/false appuser
+
 WORKDIR /app
 COPY --from=build /app/build ./build
+RUN chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 3000
+
+# Node.js-based health check (no curl/wget needed)
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=20s \
+    CMD node -e "require('http').get('http://localhost:3000', (r) => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"
+
 CMD ["serve", "-s", "build", "-l", "3000"]

@@ -1,3 +1,11 @@
+networks:
+  odp-net:
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
 services:
   api:
     build:
@@ -11,6 +19,8 @@ services:
       - ./config:/app/config:ro
       - ./plugins:/app/plugins:ro
       - ./data:/app/data
+    networks:
+      - odp-net
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
@@ -34,9 +44,11 @@ services:
       - "3000:3000"
     depends_on:
       - api
+    networks:
+      - odp-net
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:3000"]
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000', (r) => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -54,8 +66,11 @@ services:
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
     depends_on:
       - api
+    networks:
+      - odp-net
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:9090/-/healthy"]
@@ -76,8 +91,11 @@ services:
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
     depends_on:
       - prometheus
+    networks:
+      - odp-net
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://localhost:3000/api/health"]

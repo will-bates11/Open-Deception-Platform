@@ -2,62 +2,105 @@
 
 All notable changes to the Open Deception Platform project.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-03-01
+## [1.0.0] - 2026-04-05
 
 ### Added
-- Full-stack dashboard with React frontend and analytics panel
-- Time-range selector for the analytics dashboard (1 hour, 6 hours, 24 hours, 7 days, 30 days)
-- Source IP table on the dashboard showing top attacker addresses
-- Credential table showing the most commonly attempted usernames and passwords
+- SQLite-backed event persistence in the EventBus with time-range and source IP filtering
+- Per-connection session ID generation and session tracking across all honeypot types
+- Brute force detection module: cross-protocol auth failure tracking with configurable thresholds and alerting
 - Analytics API endpoints: `/analytics/credentials`, `/analytics/sources`, `/analytics/sessions`
-- `time_from` query parameter support on all analytics endpoints
-- Brute force detection module (`core/brute_force_detector.py`)
-- EventBus with SQLite persistence for durable event storage
-- ReactorManager for sharing a single Twisted reactor across honeypot instances
-- SIEM integration plugin (`plugins/siem_integration/`)
-- Prometheus metrics endpoint and Grafana dashboard provisioning
-- Docker Compose stack with API, dashboard, Prometheus, and Grafana services
-- Kubernetes manifests for API deployment and service
-- JWT authentication with role-based access (admin and viewer roles)
-- Rate limiting on all API endpoints via slowapi
-- Alembic database migrations
+- `time_from` query parameter on all analytics endpoints for time-range filtering
+- Full-stack dashboard analytics panel with time-range selector (1 h, 6 h, 24 h, 7 d, 30 d)
+- Source IP and credential attempt tables on the dashboard
+- Comprehensive project documentation: README, SETUP, architecture reference, CHANGELOG, and design notes
 
 ### Changed
-- SSH honeypot rewritten using Paramiko for proper SSH protocol support
-- MySQL honeypot now logs full query text and correctly frames the MySQL handshake
-- Default database changed to SQLite (`sqlite:///data/open_deception.db`); PostgreSQL remains supported
-- Asset storage unified: SQLAlchemy ORM primary, JSON file fallback for environments without a database
-- Dashboard analytics queries optimised to eliminate N+1 query patterns
-- FastAPI updated from 0.95.0 to 0.109.1 (ReDoS fix in Content-Type header parsing)
-- Twisted updated from 21.7.0 to 22.4.0 (SSH handshake DoS and HTTP request parsing fixes)
+- Analytics queries optimised to eliminate N+1 database round trips
 
-### Fixed
-- Duplicate unreachable code block removed from `core/orchestrator.py`
-- Missing `httpx` and `aiohttp` dependencies added to `requirements.txt`
-- Invalid `react-scripts` version corrected in `dashboard/package.json`
-- Broken symlink in `api/plugins/plugins/` removed
-- Deprecated `datetime.utcnow()` replaced with `datetime.now(timezone.utc)` throughout
-
-### Security
-- FastAPI >= 0.109.1 addresses a ReDoS vulnerability in Content-Type parsing
-- Twisted >= 22.4.0 addresses an SSH handshake denial-of-service vulnerability
-- Input validation tightened with Pydantic pattern matching and length constraints
-- JWT secret generation automated via `make setup`
-
-## [0.1.0] - 2025-01-01
+## [0.9.0] - 2026-03-01
 
 ### Added
-- Initial honeypot framework with HTTP and FTP implementations
-- Core orchestrator for honeypot lifecycle management
-- REST API built with FastAPI
-- CLI for deploy, remove, and list operations
-- Plugin system with dynamic loading
-- Base honeypot class with standardised event callbacks and session tracking
-- DNS, SMTP, MySQL, and Telnet honeypot implementations (Twisted-based)
+- GitHub Actions CI pipeline: lint (ruff), test (pytest), coverage reporting, and pre-commit hook validation
+- Parametrized honeypot tests covering all 7 types with a shared fixture
+- Integration tests for the full API request/response cycle
+- Negative-case tests for invalid inputs, missing assets, and auth failures
+- Coverage reporting with a minimum threshold enforced in CI
+
+## [0.8.0] - 2026-02-10
+
+### Added
+- Prometheus metrics endpoint (`/metrics`) with counters for requests, events, and errors
+- Alert rules for honeypot event rate spikes and API error rate anomalies
+- Grafana dashboard provisioned automatically via Docker Compose
+- Prometheus scrape configuration targeting the API metrics endpoint
+
+## [0.7.0] - 2025-11-12
+
+### Added
+- Multi-stage Dockerfiles for the API and dashboard to minimise image size
+- Docker Compose stack: API, dashboard, Prometheus, and Grafana services with health checks
+- Kubernetes deployment manifest and ClusterIP service for the API
+- Volume mounts for persistent SQLite storage and plugin configuration in Docker Compose
+
+## [0.6.0] - 2025-10-22
+
+### Added
+- React dashboard with login UI, route-level authentication gating, and logout
+- Asset manager view: deploy and remove honeypots from the browser
+- Alert list with live polling and event detail display
+- Chart components for event volume over time
+- Dark mode support and responsive layout
+- CLI interface with `login`, `status`, `list`, `deploy`, `remove`, and `alerts` commands
+- CLI token persistence to `~/.odp-token` for session reuse
+- `--api-url` and `--token` flags for targeting remote or headless deployments
+
+## [0.5.0] - 2025-07-29
+
+### Added
+- FastAPI REST API with JWT authentication (HS256, admin and viewer roles)
+- Rate limiting on all endpoints via slowapi
+- Asset endpoints: deploy, remove, list, and status
+- Alerts endpoint with time-range and source IP filtering
+- SIEM integration plugin: webhook forwarding with retry logic, batching, and configurable timeout
+- Interactive API docs at `/docs` (Swagger UI) and `/redoc`
+
+## [0.4.0] - 2025-05-24
+
+### Added
+- SSH honeypot: Paramiko-based server with proper SSH handshake, banner grabbing, and credential extraction
+- DNS honeypot: query type logging, domain tracking, and tunneling pattern detection (Twisted-based)
+- SMTP honeypot: auth capture, MAIL/RCPT envelope logging, and message body recording (Twisted-based)
+- MySQL honeypot: full MySQL handshake framing, auth capture, query logging, and attack pattern detection (Twisted-based)
+- Telnet honeypot: fake interactive shell with command logging and suspicious command detection (Twisted-based)
+- ReactorManager for sharing a single Twisted reactor across all Twisted-based honeypot instances
+
+## [0.3.0] - 2025-05-03
+
+### Added
+- HTTP honeypot: request logging, POST body capture, scanner detection (Nmap, Nikto, sqlmap, Burp), and attack pattern detection (SQL injection, XSS, path traversal, command injection)
+- FTP honeypot: credential capture, fake filesystem with directory operations, and session tracking
+
+## [0.2.0] - 2025-02-15
+
+### Added
+- Orchestrator: central honeypot lifecycle manager handling deploy, start, stop, and remove operations
+- AssetManager: asset inventory with JSON file persistence
+- EventBus: in-process event routing from honeypots to subscribers
+- PluginManager: dynamic plugin discovery and loading from a configurable directory
+- BaseHoneypot abstract class with standardised event callbacks, connection tracking, and session ID generation
+- HoneypotFactory for creating honeypot instances by type string
 - Structured JSON logging via structlog
-- Configuration system using YAML and environment variables
-- Test suite covering orchestrator, asset manager, and honeypot behaviour
+
+## [0.1.0] - 2025-02-15
+
+### Added
+- Initial project scaffold: directory layout, Python packaging, and base configuration
+- YAML configuration system with environment variable overrides via python-dotenv
+- SQLAlchemy ORM setup with Alembic migration support
+- Root `requirements.txt` and per-service dependency files
+- `.env.example` template with documented configuration options

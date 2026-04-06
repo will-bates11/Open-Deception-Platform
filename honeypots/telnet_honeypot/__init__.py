@@ -1,3 +1,3 @@
-from .app import TelnetHoneypot
+from .app import CustomTelnetProtocol, TelnetHoneypot
 
-__all__ = ["TelnetHoneypot"]
+__all__ = ["TelnetHoneypot", "CustomTelnetProtocol"]

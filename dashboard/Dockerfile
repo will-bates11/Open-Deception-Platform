@@ -1,5 +1,5 @@
 # Stage 1: Build the React application
-FROM node:18-slim AS build
+FROM node:20-slim AS build
 
 WORKDIR /app
 COPY package.json package-lock.json* ./
@@ -10,7 +10,7 @@ ENV REACT_APP_API_URL=$REACT_APP_API_URL
 RUN npm run build
 
 # Stage 2: Serve the built static files
-FROM node:18-slim
+FROM node:20-slim
 
 RUN npm install -g serve
 

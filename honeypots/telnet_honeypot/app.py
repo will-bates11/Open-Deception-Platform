@@ -114,6 +114,7 @@ def _strip_iac(data: bytes) -> bytes:
             i += 1
     return bytes(result)
 
+
 # Fake w/who output
 _FAKE_W_OUTPUT = (
     " 08:31:42 up 2 days,  4:31,  1 user,  load average: 0.08, 0.03, 0.01\n"

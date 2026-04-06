@@ -76,6 +76,15 @@ class BaseHoneypot(ABC):
         """Generate a unique session ID for a connection."""
         return str(uuid.uuid4())
 
+    @property
+    def _current_session_id(self) -> str:
+        """Current session ID for this thread (empty string if unset)."""
+        return getattr(self._session_local, "session_id", None) or ""
+
+    @_current_session_id.setter
+    def _current_session_id(self, value: str) -> None:
+        self._session_local.session_id = value
+
     @abstractmethod
     def start(self) -> None:
         """Start the honeypot service."""

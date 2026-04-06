@@ -1,4 +1,5 @@
 """Pytest configuration: set required environment variables before any module imports."""
+
 import os
 
 # JWT_SECRET_KEY must be set to a non-default value; provide a test-only secret

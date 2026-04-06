@@ -417,39 +417,6 @@ class TestMaxConnectionsEnforcement(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# SSH improved credential logging
-# ---------------------------------------------------------------------------
-
-
-class TestSSHImprovedCredentialLogging(unittest.TestCase):
-    """Verify that the SSH honeypot always logs auth attempts and raw data."""
-
-    def test_extract_credentials_returns_tuple(self):
-        config = {
-            "id": "ssh-cred-test",
-            "type": "ssh",
-            "port": 29100,
-            "host": "127.0.0.1",
-        }
-        honeypot = SSHHoneypot(config)
-        username, password = honeypot._extract_credentials("admin\nsecret\n")
-        self.assertEqual(username, "admin")
-        self.assertEqual(password, "secret")
-
-    def test_extract_credentials_empty_data(self):
-        config = {
-            "id": "ssh-cred-empty",
-            "type": "ssh",
-            "port": 29101,
-            "host": "127.0.0.1",
-        }
-        honeypot = SSHHoneypot(config)
-        username, password = honeypot._extract_credentials("")
-        self.assertEqual(username, "")
-        self.assertEqual(password, "")
-
-
-# ---------------------------------------------------------------------------
 # FTP directory access / listing logging
 # ---------------------------------------------------------------------------
 

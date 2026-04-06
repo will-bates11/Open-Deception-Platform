@@ -154,6 +154,7 @@ class TestTokenRevocation(unittest.TestCase):
         self.client = TestClient(app)
         # Clear blacklist between tests
         from api.app import _token_blacklist
+
         _token_blacklist.clear()
 
     def test_logout_revokes_token(self):

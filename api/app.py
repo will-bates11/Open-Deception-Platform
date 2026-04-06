@@ -95,18 +95,22 @@ def _seed_users(db: Session) -> None:
         if db.query(User).count() == 0:
             admin_pw = os.getenv("ADMIN_PASSWORD", "admin123")
             viewer_pw = os.getenv("VIEWER_PASSWORD", "viewer123")
-            db.add(User(
-                username="admin",
-                password_hash=get_password_hash(admin_pw),
-                is_active=True,
-                permissions={"role": "admin"},
-            ))
-            db.add(User(
-                username="viewer",
-                password_hash=get_password_hash(viewer_pw),
-                is_active=True,
-                permissions={"role": "viewer"},
-            ))
+            db.add(
+                User(
+                    username="admin",
+                    password_hash=get_password_hash(admin_pw),
+                    is_active=True,
+                    permissions={"role": "admin"},
+                )
+            )
+            db.add(
+                User(
+                    username="viewer",
+                    password_hash=get_password_hash(viewer_pw),
+                    is_active=True,
+                    permissions={"role": "viewer"},
+                )
+            )
             db.commit()
             logger.info("Default users seeded into database")
     except Exception as e:
@@ -258,10 +262,14 @@ def _internal_error(e: Exception, context: str) -> HTTPException:
 @limiter.limit("30/minute")
 async def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
     """Authenticate a user, return a JWT access token, and set an httpOnly cookie."""
-    user = db.query(User).filter(
-        User.username == body.username,
-        User.is_active.is_(True),
-    ).first()
+    user = (
+        db.query(User)
+        .filter(
+            User.username == body.username,
+            User.is_active.is_(True),
+        )
+        .first()
+    )
 
     if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(

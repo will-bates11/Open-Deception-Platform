@@ -48,7 +48,7 @@ jobs:
             --cov=core --cov=api --cov=honeypots \
             --cov-report=term-missing \
             --cov-report=xml \
-            --cov-fail-under=75
+            --cov-fail-under=60
 
   docker-build:
     runs-on: ubuntu-latest

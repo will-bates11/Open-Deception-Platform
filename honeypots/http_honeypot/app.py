@@ -105,8 +105,7 @@ class HTTPHoneypot(BaseHoneypot):
             f"Server: {server}\r\n"
             f"{extra_header}"
             "Connection: close\r\n"
-            "\r\n"
-            + body
+            "\r\n" + body
         )
 
     def _get_default_response(self) -> str:
@@ -131,14 +130,17 @@ class HTTPHoneypot(BaseHoneypot):
             "<head><title>WordPress Site</title></head>\n"
             "<body>\n"
             "<h1>Just another WordPress site</h1>\n"
-            "<div class=\"wp-content\">\n"
+            '<div class="wp-content">\n'
             "<p>Coming soon...</p>\n"
             "</div>\n"
             "</body>\n"
             "</html>"
         )
         return self._build_http_response(
-            "200 OK", "text/html", "Apache/2.4.41", body,
+            "200 OK",
+            "text/html",
+            "Apache/2.4.41",
+            body,
             extra_header="X-Powered-By: PHP/7.4.3\r\n",
         )
 

@@ -96,10 +96,16 @@ def _build_com_quit_packet(sequence: int = 0) -> bytes:
 def _build_login_packet(username: str = "admin", password: str = "secret") -> bytes:
     """Build a minimal fake login packet.
 
-    The MySQLProtocol expects bytes[36:] to contain username\\x00password\\x00.
+    The MySQLProtocol expects bytes[36:] to contain:
+      username\\x00 + <1-byte auth-response length> + <auth-response bytes>
+
+    We send the password as a length-encoded clear-text value (as a
+    mysql_clear_password client would), so the length byte precedes the
+    password bytes with no trailing null.
     """
     prefix = b"\x00" * 36
-    return prefix + username.encode() + b"\x00" + password.encode() + b"\x00"
+    pw_bytes = password.encode()
+    return prefix + username.encode() + b"\x00" + bytes([len(pw_bytes)]) + pw_bytes
 
 
 # ---------------------------------------------------------------------------

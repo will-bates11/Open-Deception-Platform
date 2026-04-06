@@ -3,7 +3,7 @@ import re
 import struct
 from typing import Any, Dict, List, Tuple
 
-from twisted.internet import endpoints, reactor
+from twisted.internet import reactor
 from twisted.internet.protocol import Factory, Protocol
 
 from core.reactor_manager import ensure_reactor_running
@@ -59,7 +59,7 @@ def _build_handshake_v10() -> bytes:
         + bytes([len(auth_data) + 1])  # auth-plugin-data length (21)
         + b"\x00" * 10  # reserved
         + part2  # auth-plugin-data part 2 (13 bytes)
-        + b"mysql_native_password\x00"  # auth plugin name
+        + b"mysql_clear_password\x00"  # auth plugin name
     )
     return _make_packet(payload, sequence=0)
 
@@ -124,8 +124,14 @@ class MySQLProtocol(Protocol):
          23 bytes  filler (zeros)
           n bytes  username, null-terminated
           1 byte   auth-response length
-          n bytes  auth-response (scrambled, not plaintext)
+          n bytes  auth-response (20-byte scramble for mysql_native_password,
+                   plaintext for mysql_clear_password)
           n bytes  database name, null-terminated (optional)
+
+        We advertise mysql_clear_password so clients that support it will send
+        the password as plaintext. If a client still sends the 20-byte
+        mysql_native_password scramble we log it as hex since the plaintext is
+        not recoverable from the hash.
         """
         try:
             # data includes the 4-byte MySQL packet header; payload starts at offset 4
@@ -142,13 +148,23 @@ class MySQLProtocol(Protocol):
             self.username = data[offset:null_pos].decode("utf-8", errors="replace")
             offset = null_pos + 1
 
-            # Extract password as null-terminated plaintext
-            try:
-                null_pos2 = data.index(b"\x00", offset)
-                self.password = data[offset:null_pos2].decode("utf-8", errors="replace")
-            except (ValueError, IndexError):
+            # auth-response is length-encoded: 1 byte length + N bytes of data
+            if offset < len(data):
+                auth_len = data[offset]
+                offset += 1
+                auth_bytes = data[offset : offset + auth_len]
+                if auth_len == 20:
+                    # 20-byte value is a mysql_native_password scrambled hash;
+                    # plaintext is not recoverable, log as hex only.
+                    self.password = ""
+                    auth_data_hex = auth_bytes.hex()
+                else:
+                    # mysql_clear_password or empty: decode as plaintext
+                    self.password = auth_bytes.decode("utf-8", errors="replace")
+                    auth_data_hex = auth_bytes.hex()
+            else:
                 self.password = ""
-            auth_data_hex = self.password.encode().hex() if self.password else ""
+                auth_data_hex = ""
 
         except Exception:
             self.username = ""
@@ -288,6 +304,7 @@ class MySQLHoneypot(BaseHoneypot):
         super().__init__(config, **kwargs)
         self.port = config.get("port", 3306)
         self.factory = None
+        self._listening_port = None
 
         # Compiled attack detection patterns for SQL queries (case-insensitive)
         self._attack_patterns: List[Tuple[str, re.Pattern]] = [
@@ -322,12 +339,9 @@ class MySQLHoneypot(BaseHoneypot):
             if not self.validate_config():
                 raise HoneypotStartError("Invalid configuration")
 
-            # Create factory
+            # Create factory and start listening
             self.factory = MySQLFactory(self)
-
-            # Create endpoint
-            endpoint = endpoints.TCP4ServerEndpoint(reactor, self.port)
-            endpoint.listen(self.factory)
+            self._listening_port = reactor.listenTCP(self.port, self.factory)
 
             ensure_reactor_running()
 
@@ -342,6 +356,12 @@ class MySQLHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the MySQL honeypot."""
         try:
+            if self._listening_port is not None:
+                try:
+                    reactor.callFromThread(self._listening_port.stopListening)
+                except Exception:
+                    pass
+                self._listening_port = None
             self.status = "stopped"
             self.logger.info("MySQL honeypot stopped")
 

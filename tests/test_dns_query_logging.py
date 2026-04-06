@@ -419,7 +419,8 @@ class TestCustomDNSResolverQuery:
         mock_query.name.name = b"example.com"
         mock_query.type = tdns.AAAA
 
-        answers, authority, additional = resolver.query(mock_query)
+        # query() now returns a Deferred; .result holds the already-resolved value
+        answers, authority, additional = resolver.query(mock_query).result
         assert len(answers) == 1
         assert answers[0].type == tdns.AAAA
 
@@ -477,6 +478,7 @@ class TestCustomDNSResolverQuery:
         mock_query.name.name = b"example.com"
         mock_query.type = tdns.MX
 
-        answers, _, _ = resolver.query(mock_query)
+        # query() now returns a Deferred; .result holds the already-resolved value
+        answers, _, _ = resolver.query(mock_query).result
         assert len(answers) == 1
         assert answers[0].type == tdns.MX

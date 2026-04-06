@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
 from twisted.conch.telnet import TelnetProtocol, TelnetTransport
-from twisted.internet import endpoints, reactor
+from twisted.internet import reactor
 from twisted.internet.protocol import Factory
 
 from core.reactor_manager import ensure_reactor_running
@@ -70,6 +70,50 @@ _FAKE_NETSTAT_OUTPUT = (
 # Fake uptime output
 _FAKE_UPTIME = " 08:31:42 up 2 days,  4:31,  1 user,  load average: 0.08, 0.03, 0.01\n"
 
+# Telnet IAC byte values
+_IAC = 0xFF
+_WILL = 0xFB
+_WONT = 0xFC
+_DO = 0xFD
+_DONT = 0xFE
+_SB = 0xFA
+_SE = 0xF0
+
+
+def _strip_iac(data: bytes) -> bytes:
+    """Remove IAC option-negotiation sequences from raw Telnet input.
+
+    Filters:
+    - IAC WILL/WONT/DO/DONT <option>  (3 bytes)
+    - IAC SB ... IAC SE               (subnegotiation, variable length)
+    - IAC <other>                     (2-byte command)
+    - IAC IAC                         (escaped 0xFF literal, kept as 0xFF)
+    """
+    result = bytearray()
+    i = 0
+    while i < len(data):
+        b = data[i]
+        if b == _IAC and i + 1 < len(data):
+            nxt = data[i + 1]
+            if nxt == _IAC:
+                # Escaped IAC: keep as literal 0xFF
+                result.append(_IAC)
+                i += 2
+            elif nxt in (_WILL, _WONT, _DO, _DONT):
+                # 3-byte option negotiation: skip entirely
+                i += 3
+            elif nxt == _SB:
+                # Subnegotiation: skip until IAC SE
+                end = data.find(bytes([_IAC, _SE]), i + 2)
+                i = (end + 2) if end != -1 else len(data)
+            else:
+                # Other 2-byte IAC command: skip
+                i += 2
+        else:
+            result.append(b)
+            i += 1
+    return bytes(result)
+
 # Fake w/who output
 _FAKE_W_OUTPUT = (
     " 08:31:42 up 2 days,  4:31,  1 user,  load average: 0.08, 0.03, 0.01\n"
@@ -102,6 +146,9 @@ class CustomTelnetProtocol(TelnetProtocol):
 
     def dataReceived(self, data):
         """Handle received data based on current protocol state."""
+        data = _strip_iac(data)
+        if not data:
+            return
         if self.username is None:
             # Waiting for username
             self.username = data.strip()
@@ -293,6 +340,7 @@ class TelnetHoneypot(BaseHoneypot):
         super().__init__(config, **kwargs)
         self.port = config.get("port", 2323)
         self.factory = None
+        self._listening_port = None
 
         # Compiled suspicious command patterns (case-insensitive)
         self._suspicious_patterns: List[Tuple[str, re.Pattern]] = [
@@ -327,12 +375,9 @@ class TelnetHoneypot(BaseHoneypot):
             if not self.validate_config():
                 raise HoneypotStartError("Invalid configuration")
 
-            # Create factory
+            # Create factory and start listening
             self.factory = CustomTelnetFactory(self)
-
-            # Create endpoint
-            endpoint = endpoints.TCP4ServerEndpoint(reactor, self.port)
-            endpoint.listen(self.factory)
+            self._listening_port = reactor.listenTCP(self.port, self.factory)
 
             ensure_reactor_running()
 
@@ -347,6 +392,12 @@ class TelnetHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the Telnet honeypot."""
         try:
+            if self._listening_port is not None:
+                try:
+                    reactor.callFromThread(self._listening_port.stopListening)
+                except Exception:
+                    pass
+                self._listening_port = None
             self.status = "stopped"
             self.logger.info("Telnet honeypot stopped")
 

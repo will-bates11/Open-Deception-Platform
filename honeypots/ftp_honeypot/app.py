@@ -242,13 +242,12 @@ class FTPHoneypot(BaseHoneypot):
                     self._send_response(client_socket, "200 Switching to Binary mode.")
 
                 elif command == "PASV":
-                    # Fake passive mode response
-                    self._send_response(client_socket, "227 Entering Passive Mode (127,0,0,1,20,21).")
+                    self._send_response(client_socket, "502 Command not implemented.")
 
                 elif command == "RETR":
                     filename = args
                     self.log_event("ftp_file_download", {**client_info, "filename": filename, "directory": current_dir})
-                    self._send_response(client_socket, "550 Failed to open file.")
+                    self._send_response(client_socket, "425 Can't open data connection.")
 
                 elif command == "STOR":
                     filename = args

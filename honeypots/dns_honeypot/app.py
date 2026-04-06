@@ -2,8 +2,8 @@ import math
 from collections import Counter
 from typing import Any, Dict
 
-from twisted.internet import reactor
-from twisted.names import client, dns, server
+from twisted.internet import defer, reactor
+from twisted.names import common, dns, server
 
 from core.reactor_manager import ensure_reactor_running
 from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
@@ -139,15 +139,24 @@ def _build_response(query_name, query_type_id):
         ]
 
 
-class CustomDNSResolver(client.Resolver):
-    """Custom DNS resolver for the honeypot."""
+class CustomDNSResolver(common.ResolverBase):
+    """Server-side DNS resolver for the honeypot.
+
+    Inherits from common.ResolverBase (the correct server-side interface) rather
+    than client.Resolver (which is for making outbound queries and sets up an
+    unwanted UDP client socket on initialisation).
+    """
 
     def __init__(self, honeypot: "DNSHoneypot"):
-        super().__init__(servers=[("127.0.0.1", 53)])
+        super().__init__()
         self.honeypot = honeypot
 
     def query(self, query, timeout=None):
-        """Handle DNS query with enriched logging and tunneling detection."""
+        """Handle DNS query with enriched logging and tunneling detection.
+
+        Returns a Deferred that resolves to (answers, authority, additional)
+        as required by the server.DNSServerFactory resolver interface.
+        """
         # Extract domain name (query.name.name is bytes in Twisted)
         domain = _decode_domain(query.name.name)
 
@@ -191,18 +200,18 @@ class CustomDNSResolver(client.Resolver):
                 tunnel_data["entropy_score"] = indicator["entropy_score"]
             self.honeypot.log_event("dns_tunnel_suspected", tunnel_data)
 
-        # Return a type-appropriate fake response
+        # Return a type-appropriate fake response wrapped in a Deferred
         answers = _build_response(query.name.name, query_type_id)
-        return answers, [], []
+        return defer.succeed((answers, [], []))
 
 
 class CustomDNSServerFactory(server.DNSServerFactory):
     """Custom DNS server factory for the honeypot."""
 
     def __init__(self, honeypot: "DNSHoneypot"):
-        super().__init__()
+        resolver = CustomDNSResolver(honeypot)
+        super().__init__(clients=[resolver])
         self.honeypot = honeypot
-        self.resolver = CustomDNSResolver(honeypot)
 
 
 class DNSHoneypot(BaseHoneypot):
@@ -238,6 +247,12 @@ class DNSHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the DNS honeypot."""
         try:
+            if self._udp_port is not None:
+                try:
+                    reactor.callFromThread(self._udp_port.stopListening)
+                except Exception:
+                    pass
+                self._udp_port = None
             self.status = "stopped"
             self.logger.info("DNS honeypot stopped")
 

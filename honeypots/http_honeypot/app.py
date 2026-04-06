@@ -94,76 +94,81 @@ class HTTPHoneypot(BaseHoneypot):
                 detected.append({"scanner_name": scanner_name})
         return detected
 
+    @staticmethod
+    def _build_http_response(status: str, content_type: str, server: str, body: str, extra_header: str = "") -> str:
+        """Build an HTTP response with a Content-Length that matches the actual body."""
+        body_bytes = body.encode("utf-8")
+        return (
+            f"HTTP/1.1 {status}\r\n"
+            f"Content-Type: {content_type}\r\n"
+            f"Content-Length: {len(body_bytes)}\r\n"
+            f"Server: {server}\r\n"
+            f"{extra_header}"
+            "Connection: close\r\n"
+            "\r\n"
+            + body
+        )
+
     def _get_default_response(self) -> str:
         """Get default HTTP response."""
-        return """HTTP/1.1 200 OK
-Content-Type: text/html
-Content-Length: 200
-Server: Apache/2.4.41
-Connection: close
-
-<!DOCTYPE html>
-<html>
-<head><title>Welcome</title></head>
-<body>
-<h1>Welcome to our website</h1>
-<p>This site is under construction.</p>
-</body>
-</html>"""
+        body = (
+            "<!DOCTYPE html>\n"
+            "<html>\n"
+            "<head><title>Welcome</title></head>\n"
+            "<body>\n"
+            "<h1>Welcome to our website</h1>\n"
+            "<p>This site is under construction.</p>\n"
+            "</body>\n"
+            "</html>"
+        )
+        return self._build_http_response("200 OK", "text/html", "Apache/2.4.41", body)
 
     def _get_wordpress_response(self) -> str:
         """Get WordPress-like HTTP response."""
-        return """HTTP/1.1 200 OK
-Content-Type: text/html
-Content-Length: 300
-Server: Apache/2.4.41
-X-Powered-By: PHP/7.4.3
-Connection: close
-
-<!DOCTYPE html>
-<html>
-<head><title>WordPress Site</title></head>
-<body>
-<h1>Just another WordPress site</h1>
-<div class="wp-content">
-<p>Coming soon...</p>
-</div>
-</body>
-</html>"""
+        body = (
+            "<!DOCTYPE html>\n"
+            "<html>\n"
+            "<head><title>WordPress Site</title></head>\n"
+            "<body>\n"
+            "<h1>Just another WordPress site</h1>\n"
+            "<div class=\"wp-content\">\n"
+            "<p>Coming soon...</p>\n"
+            "</div>\n"
+            "</body>\n"
+            "</html>"
+        )
+        return self._build_http_response(
+            "200 OK", "text/html", "Apache/2.4.41", body,
+            extra_header="X-Powered-By: PHP/7.4.3\r\n",
+        )
 
     def _get_apache_response(self) -> str:
         """Get Apache default page response."""
-        return """HTTP/1.1 200 OK
-Content-Type: text/html
-Content-Length: 250
-Server: Apache/2.4.41 (Ubuntu)
-Connection: close
-
-<!DOCTYPE html>
-<html>
-<head><title>Apache2 Ubuntu Default Page</title></head>
-<body>
-<h1>Apache2 Ubuntu Default Page</h1>
-<p>It works!</p>
-</body>
-</html>"""
+        body = (
+            "<!DOCTYPE html>\n"
+            "<html>\n"
+            "<head><title>Apache2 Ubuntu Default Page</title></head>\n"
+            "<body>\n"
+            "<h1>Apache2 Ubuntu Default Page</h1>\n"
+            "<p>It works!</p>\n"
+            "</body>\n"
+            "</html>"
+        )
+        return self._build_http_response("200 OK", "text/html", "Apache/2.4.41 (Ubuntu)", body)
 
     def _get_nginx_response(self) -> str:
         """Get Nginx default page response."""
-        return """HTTP/1.1 200 OK
-Content-Type: text/html
-Content-Length: 220
-Server: nginx/1.18.0
-Connection: close
-
-<!DOCTYPE html>
-<html>
-<head><title>Welcome to nginx!</title></head>
-<body>
-<h1>Welcome to nginx!</h1>
-<p>Thank you for using nginx.</p>
-</body>
-</html>"""
+        body = (
+            "<!DOCTYPE html>\n"
+            "<html>\n"
+            "<head><title>Welcome to nginx!</title></head>\n"
+            "<body>\n"
+            "<h1>Welcome to nginx!</h1>\n"
+            "<p>Thank you for using nginx.</p>\n"
+            "</body>\n"
+            "</html>"
+        )
+        return self._build_http_response("200 OK", "text/html", "nginx/1.18.0", body)
 
     def start(self) -> None:
         """Start the HTTP honeypot server."""
@@ -262,8 +267,8 @@ Connection: close
             self.add_connection(client_info)
             self.handle_connection(client_info)
 
-            # Receive HTTP request
-            request_data = client_socket.recv(4096).decode("utf-8", errors="ignore")
+            # Read the full HTTP request: headers until \r\n\r\n, then body by Content-Length
+            request_data = self._read_http_request(client_socket)
 
             if request_data:
                 # Parse HTTP request
@@ -277,7 +282,7 @@ Connection: close
                         path = parts[1]
                         version = parts[2]
 
-                        # Extract headers
+                        # Extract headers and body
                         headers = {}
                         body = ""
                         header_section = True
@@ -293,22 +298,10 @@ Connection: close
                             else:
                                 body += line
 
-                        # Read more data if Content-Length indicates a larger body
-                        content_length_str = headers.get("Content-Length", "0")
                         try:
-                            content_length = int(content_length_str)
+                            content_length = int(headers.get("Content-Length", "0"))
                         except (ValueError, TypeError):
                             content_length = 0
-
-                        if content_length > len(body) and len(request_data) < 8192:
-                            remaining = min(content_length - len(body), 8192 - len(request_data))
-                            if remaining > 0:
-                                try:
-                                    client_socket.settimeout(2.0)
-                                    extra_data = client_socket.recv(remaining).decode("utf-8", errors="ignore")
-                                    body += extra_data
-                                except (socket.timeout, OSError):
-                                    pass
 
                         content_type = headers.get("Content-Type", "")
 
@@ -383,6 +376,51 @@ Connection: close
                 client_socket.close()
             except Exception:
                 pass
+
+    def _read_http_request(self, sock: socket.socket) -> str:
+        """Read a complete HTTP request: headers until \\r\\n\\r\\n, then body by Content-Length."""
+        buf = b""
+        sock.settimeout(10.0)
+        try:
+            while b"\r\n\r\n" not in buf:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+                if len(buf) > 65536:
+                    break
+        except socket.timeout:
+            pass
+
+        sep = b"\r\n\r\n"
+        idx = buf.find(sep)
+        if idx == -1:
+            return buf.decode("utf-8", errors="ignore")
+
+        headers_raw = buf[: idx + len(sep)]
+        body_bytes = buf[idx + len(sep) :]
+
+        # Parse Content-Length from the header block
+        content_length = 0
+        for line in headers_raw.decode("utf-8", errors="ignore").split("\r\n"):
+            if line.lower().startswith("content-length:"):
+                try:
+                    content_length = int(line.split(":", 1)[1].strip())
+                except ValueError:
+                    pass
+                break
+
+        # Read any remaining body bytes
+        try:
+            while len(body_bytes) < content_length:
+                chunk = sock.recv(min(4096, content_length - len(body_bytes)))
+                if not chunk:
+                    break
+                body_bytes += chunk
+        except socket.timeout:
+            pass
+
+        return (headers_raw + body_bytes).decode("utf-8", errors="ignore")
 
     def handle_connection(self, client_info: Dict[str, Any]) -> None:
         """Handle a new connection to the honeypot."""

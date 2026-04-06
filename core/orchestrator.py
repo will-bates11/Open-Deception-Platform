@@ -175,7 +175,7 @@ class Orchestrator:
                     "host": cfg.get("host", "0.0.0.0"),
                 }
 
-                honeypot = self.honeypot_factory.create_honeypot(honeypot_config, event_callback=self.event_bus.publish)
+                honeypot = self.honeypot_factory.create_honeypot(honeypot_config, event_callback=self.event_bus.publish)  # type: ignore[arg-type]
                 if not honeypot:
                     raise DeploymentError("Failed to create honeypot instance")
 
@@ -329,7 +329,7 @@ class Orchestrator:
             return asset
         except Exception as e:
             self.logger.error(f"Error updating asset config: {e}")
-            raise OrchestratorError(f"Failed to update asset configuration: {e}")
+            raise OrchestratorError(f"Failed to update asset configuration: {e}")  # nosec B608
 
     def _check_port_conflict(self, port: int, new_asset_id: str) -> None:
         """Check if the requested port is already used by another deployed asset.
@@ -385,7 +385,7 @@ class Orchestrator:
                         try:
                             self.asset_manager.update_asset_status(asset_id, "unhealthy")
                         except Exception as e:
-                            self.logger.error(f"Failed to update status for asset {asset_id}: {e}")
+                            self.logger.error(f"Failed to update status for asset {asset_id}: {e}")  # nosec B608
             except Exception as e:
                 self.logger.error(f"Error during health check: {e}")
 

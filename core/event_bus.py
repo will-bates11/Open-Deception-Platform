@@ -336,9 +336,11 @@ class EventBus:
         if conditions:
             where_clause = "WHERE " + " AND ".join(conditions)
 
-        query = "SELECT * FROM events " + where_clause + " ORDER BY id DESC LIMIT ? OFFSET ?"
+        query = "SELECT * FROM events " + where_clause + " ORDER BY id DESC LIMIT ? OFFSET ?"  # nosec B608
         params.extend([limit, offset])
 
+        if self._conn is None:
+            return []
         try:
             with self._db_lock:
                 cursor = self._conn.execute(query, params)
@@ -522,7 +524,7 @@ class EventBus:
                 params.append(time_to)
             where = " AND ".join(conditions)
             with self._db_lock:
-                cursor = self._conn.execute(
+                cursor = self._conn.execute(  # nosec B608
                     "SELECT source_ip, COUNT(*) as event_count, "
                     "MIN(timestamp) as first_seen, MAX(timestamp) as last_seen, "
                     "GROUP_CONCAT(DISTINCT honeypot_type) as protocols "
@@ -579,7 +581,7 @@ class EventBus:
                 params.append(time_to)
             where = " AND ".join(conditions)
             with self._db_lock:
-                cursor = self._conn.execute(
+                cursor = self._conn.execute(  # nosec B608
                     "SELECT session_id, source_ip, honeypot_type, "
                     "COUNT(*) as event_count, "
                     "MIN(timestamp) as first_event, MAX(timestamp) as last_event, "

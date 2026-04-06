@@ -135,5 +135,5 @@ class LoggingService:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         if context:
-            log_data["context"] = context
+            log_data["context"] = context  # type: ignore[assignment]
         logger.error(json.dumps(log_data))

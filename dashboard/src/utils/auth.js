@@ -15,3 +15,10 @@ export const setLoggedIn = () => localStorage.setItem('auth_logged_in', '1');
  * Clear the login flag (call on logout).
  */
 export const clearLoggedIn = () => localStorage.removeItem('auth_logged_in');
+
+/**
+ * Returns auth headers for API requests.
+ * With httpOnly cookie auth the JWT is sent automatically by the browser,
+ * so no Authorization header is needed from JS.
+ */
+export const getAuthHeaders = () => ({});

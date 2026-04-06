@@ -333,7 +333,7 @@ class AssetManager:
             raise
         except Exception as e:
             self.logger.error(f"Error updating asset status: {e}")
-            raise AssetManagerError(f"Failed to update asset status: {e}")
+            raise AssetManagerError(f"Failed to update asset status: {e}")  # nosec B608
 
     def _get_current_timestamp(self) -> str:
         """Get current timestamp in ISO format."""

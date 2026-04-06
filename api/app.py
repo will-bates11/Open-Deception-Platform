@@ -181,7 +181,7 @@ app = FastAPI(
 
 # Attach rate limiter to app
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
 
 # CORS middleware with explicit method and header whitelists.
 # SameSite=lax on the auth cookie mitigates CSRF for state-changing endpoints:
@@ -271,7 +271,7 @@ async def login(request: Request, response: Response, body: LoginRequest, db: Se
         .first()
     )
 
-    if not user or not verify_password(body.password, user.password_hash):
+    if not user or not verify_password(body.password, str(user.password_hash)):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",

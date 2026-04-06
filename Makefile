@@ -1,13 +1,19 @@
-.PHONY: install run test lint format check clean setup
+.PHONY: install dev-install run test lint format check clean setup
 
 install:
 	pip install -r requirements.txt
+
+dev-install: install
+	pip install -r dev-requirements.txt
 
 run:
 	uvicorn api.app:app --host 0.0.0.0 --port 5000 --reload
 
 test:
-	python -m pytest tests/ -v
+	python -m pytest tests/ -v --tb=short \
+		--cov=core --cov=api --cov=honeypots \
+		--cov-report=term-missing \
+		--cov-fail-under=75
 
 lint:
 	ruff check .
@@ -30,5 +36,9 @@ setup:
 		echo ".env already exists, skipping copy"; \
 	fi
 	@JWT_SECRET=$$(python -c "import secrets; print(secrets.token_urlsafe(32))"); \
-	sed -i "s|^JWT_SECRET_KEY=.*|JWT_SECRET_KEY=$$JWT_SECRET|" .env; \
+	if sed --version 2>/dev/null | grep -q GNU; then \
+		sed -i "s|^JWT_SECRET_KEY=.*|JWT_SECRET_KEY=$$JWT_SECRET|" .env; \
+	else \
+		sed -i '' "s|^JWT_SECRET_KEY=.*|JWT_SECRET_KEY=$$JWT_SECRET|" .env; \
+	fi; \
 	echo "Generated random JWT_SECRET_KEY in .env"

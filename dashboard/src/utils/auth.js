@@ -1,12 +1,17 @@
 /**
- * Returns HTTP headers with a Bearer token if the user is authenticated.
- * Reads the JWT from localStorage under the key 'auth_token'.
+ * Returns true if the user has an active login session.
+ * The JWT itself is stored in an httpOnly cookie (set by the server) and is
+ * not accessible from JavaScript. This flag is a lightweight indicator used
+ * only for client-side routing decisions.
  */
-export const getAuthHeaders = () => {
-  const headers = {};
-  const token = localStorage.getItem('auth_token');
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  return headers;
-};
+export const isLoggedIn = () => !!localStorage.getItem('auth_logged_in');
+
+/**
+ * Mark the user as logged in (call after a successful /auth/login response).
+ */
+export const setLoggedIn = () => localStorage.setItem('auth_logged_in', '1');
+
+/**
+ * Clear the login flag (call on logout).
+ */
+export const clearLoggedIn = () => localStorage.removeItem('auth_logged_in');

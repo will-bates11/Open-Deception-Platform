@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useTheme } from '../ThemeContext';
+import { setLoggedIn } from '../utils/auth';
 import './LoginPage.css';
 
 const LoginPage = ({ onLogin }) => {
@@ -19,6 +20,7 @@ const LoginPage = ({ onLogin }) => {
     try {
       const response = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       });
@@ -34,7 +36,9 @@ const LoginPage = ({ onLogin }) => {
         throw new Error(data.detail || data.message || 'Login failed');
       }
 
-      localStorage.setItem('auth_token', data.access_token);
+      // JWT is stored in the httpOnly cookie set by the server.
+      // Only set a client-side flag for routing; do not store the token here.
+      setLoggedIn();
       onLogin();
     } catch (err) {
       if (err.name === 'TypeError') {

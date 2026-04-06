@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import { ThemeProvider, useTheme } from './ThemeContext';
+import { isLoggedIn, clearLoggedIn } from './utils/auth';
+import { API_BASE_URL } from './utils/config';
 import ErrorBoundary from './components/ErrorBoundary';
 import DashboardPage from './pages/DashboardPage';
 import AssetsPage from './pages/AssetsPage';
@@ -176,14 +178,14 @@ const AppLayout = ({ onLogout }) => {
 };
 
 function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(
-    !!localStorage.getItem('auth_token')
-  );
+  const [isAuthenticated, setIsAuthenticated] = useState(isLoggedIn());
 
   const handleLogin = () => setIsAuthenticated(true);
 
   const handleLogout = () => {
-    localStorage.removeItem('auth_token');
+    clearLoggedIn();
+    // Revoke the httpOnly cookie server-side
+    fetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
     setIsAuthenticated(false);
   };
 

@@ -2,74 +2,62 @@
 
 All notable changes to the Open Deception Platform project.
 
-## [Unreleased] - 2024-10-22
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-### Security Fixes
-- **CRITICAL**: Updated FastAPI from 0.95.0 to 0.109.1 to fix ReDoS vulnerability in Content-Type header parsing
-- **HIGH**: Updated Twisted from 21.7.0 to 22.4.0 to fix SSH handshake denial of service vulnerability
-- **HIGH**: Updated Twisted to fix HTTP request parsing vulnerability
-- Added comprehensive security documentation in SECURITY.md
-- Enhanced input validation with pattern matching and length constraints
+## [Unreleased]
 
-### Bug Fixes
-- Fixed duplicate code in `core/orchestrator.py` (lines 88-118) - removed unreachable code block after return statement
-- Fixed missing dependencies (`httpx` and `aiohttp`) in requirements.txt
-- Fixed invalid react-scripts version in dashboard/package.json (changed from ^0.0.0 to ^5.0.1)
-- Removed broken symlink in `api/plugins/plugins` that was causing build failures
-- Fixed deprecated `datetime.utcnow()` usage throughout codebase (replaced with `datetime.now(timezone.utc)`)
+## [1.0.0] - 2026-03-01
 
-### Code Quality Improvements
-- Formatted all Python code with black (23 files reformatted)
-- Fixed PEP8 violations across the entire codebase:
-  - Removed unused imports
-  - Fixed missing blank lines between functions/classes
-  - Removed trailing whitespace
-  - Added missing newlines at end of files
-- Standardized code formatting for consistency
-- Reduced flake8 errors significantly
+### Added
+- Full-stack dashboard with React frontend and analytics panel
+- Time-range selector for the analytics dashboard (1 hour, 6 hours, 24 hours, 7 days, 30 days)
+- Source IP table on the dashboard showing top attacker addresses
+- Credential table showing the most commonly attempted usernames and passwords
+- Analytics API endpoints: `/analytics/credentials`, `/analytics/sources`, `/analytics/sessions`
+- `time_from` query parameter support on all analytics endpoints
+- Brute force detection module (`core/brute_force_detector.py`)
+- EventBus with SQLite persistence for durable event storage
+- ReactorManager for sharing a single Twisted reactor across honeypot instances
+- SIEM integration plugin (`plugins/siem_integration/`)
+- Prometheus metrics endpoint and Grafana dashboard provisioning
+- Docker Compose stack with API, dashboard, Prometheus, and Grafana services
+- Kubernetes manifests for API deployment and service
+- JWT authentication with role-based access (admin and viewer roles)
+- Rate limiting on all API endpoints via slowapi
+- Alembic database migrations
 
-### Documentation
-- Added SECURITY.md with comprehensive security guidelines and best practices
-- Added CONTRIBUTING.md with development guidelines and contribution workflow
-- Enhanced README.md with:
-  - Troubleshooting section with common issues and solutions
-  - Contributing section
-  - Security section
-  - Support information
-- Improved .gitignore to prevent accidental commits of:
-  - Local data files (assets.json, *.db, *.sqlite)
-  - IDE configuration files
-  - OS-specific files
-  - Secrets and environment files
+### Changed
+- SSH honeypot rewritten using Paramiko for proper SSH protocol support
+- MySQL honeypot now logs full query text and correctly frames the MySQL handshake
+- Default database changed to SQLite (`sqlite:///data/open_deception.db`); PostgreSQL remains supported
+- Asset storage unified: SQLAlchemy ORM primary, JSON file fallback for environments without a database
+- Dashboard analytics queries optimised to eliminate N+1 query patterns
+- FastAPI updated from 0.95.0 to 0.109.1 (ReDoS fix in Content-Type header parsing)
+- Twisted updated from 21.7.0 to 22.4.0 (SSH handshake DoS and HTTP request parsing fixes)
 
-### Testing
-- Fixed test dependencies to allow tests to run successfully
-- Test pass rate: 94.7% (36 out of 38 tests passing)
-- Reduced deprecation warnings from 10 to 4
-- CodeQL security scan: 0 vulnerabilities found
+### Fixed
+- Duplicate unreachable code block removed from `core/orchestrator.py`
+- Missing `httpx` and `aiohttp` dependencies added to `requirements.txt`
+- Invalid `react-scripts` version corrected in `dashboard/package.json`
+- Broken symlink in `api/plugins/plugins/` removed
+- Deprecated `datetime.utcnow()` replaced with `datetime.now(timezone.utc)` throughout
 
-### Known Issues
-- 2 tests failing due to API design changes (not bugs):
-  - `test_get_asset_status_nonexistent`: API returns structured error instead of exception
-  - `test_list_assets_empty`: API returns structured response with count and assets fields
-- These represent improved API design but need test updates to match new behavior
+### Security
+- FastAPI >= 0.109.1 addresses a ReDoS vulnerability in Content-Type parsing
+- Twisted >= 22.4.0 addresses an SSH handshake denial-of-service vulnerability
+- Input validation tightened with Pydantic pattern matching and length constraints
+- JWT secret generation automated via `make setup`
 
-### Breaking Changes
-None
+## [0.1.0] - 2025-01-01
 
-### Migration Guide
-1. Update dependencies: `pip install -r requirements.txt`
-2. Review SECURITY.md for new security best practices
-3. Check .env.template for any new configuration options
-
-## Summary Statistics
-- **Files changed**: 29
-- **Lines added**: ~1,500
-- **Lines removed**: ~1,200
-- **Security vulnerabilities fixed**: 3
-- **Code quality violations fixed**: 500+
-- **New documentation pages**: 2 (SECURITY.md, CONTRIBUTING.md)
-- **Test improvements**: Tests now run successfully, 94.7% pass rate
-
-## Contributors
-- will-bates11 (project maintainer)
+### Added
+- Initial honeypot framework with HTTP and FTP implementations
+- Core orchestrator for honeypot lifecycle management
+- REST API built with FastAPI
+- CLI for deploy, remove, and list operations
+- Plugin system with dynamic loading
+- Base honeypot class with standardised event callbacks and session tracking
+- DNS, SMTP, MySQL, and Telnet honeypot implementations (Twisted-based)
+- Structured JSON logging via structlog
+- Configuration system using YAML and environment variables
+- Test suite covering orchestrator, asset manager, and honeypot behaviour

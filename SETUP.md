@@ -1,162 +1,165 @@
 # Open Deception Platform - Setup Guide
 
-This guide will help you set up and run the Open Deception Platform quickly.
+This guide covers installation and initial configuration for development and production use.
 
 ## Prerequisites
 
-- Python 3.8 or higher
-- Node.js 14 or higher
-- pip and npm
+- Python 3.9 or higher
+- pip
+- Node.js 16 or higher (only needed to run the dashboard)
+- Docker and Docker Compose (optional, recommended for production)
 
-## Quick Setup
+## Quick Start
 
-### Windows (recommended)
-
-On Windows with Python 3.13, use a short-path virtual environment to avoid long path issues from the Microsoft Store installation:
-
-```powershell
-# Create a short-path venv and upgrade tooling
-python -m venv C:\odp-venv
-C:\odp-venv\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
-
-# Install API dependencies (quoted path handles spaces)
-C:\odp-venv\Scripts\python.exe -m pip install --no-cache-dir -r "C:\Users\William Bates\Desktop\Open-Deception-Platform\api\requirements.txt"
-
-# Optional: dashboard dependencies
-cd "C:\Users\William Bates\Desktop\Open-Deception-Platform\dashboard"
-npm install
-cd ..\..
-```
-
-You can run without activating PowerShell scripts by calling the venv Python directly:
-
-```powershell
-cd "C:\Users\William Bates\Desktop\Open-Deception-Platform\api"
-C:\odp-venv\Scripts\python.exe app.py
-```
-
-If you prefer activation and see an execution policy error, either start a non-restricted PowerShell session or use the direct python.exe path as shown above.
-
-### 1. Install Dependencies
+### 1. Clone and install
 
 ```bash
-# Install Python dependencies
+git clone https://github.com/will-bates11/Open-Deception-Platform.git
+cd Open-Deception-Platform
+python -m venv venv
+source venv/bin/activate  # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+```
 
-# Install dashboard dependencies
+### 2. Configure
+
+```bash
+# Copies .env.example to .env and generates a random JWT secret
+make setup
+```
+
+Review `.env` and adjust any values (ports, log level, database URL) before starting the server.
+
+### 3. Start the API
+
+```bash
+make run
+# Equivalent: uvicorn api.app:app --host 0.0.0.0 --port 5000 --reload
+```
+
+### 4. Start the dashboard (optional)
+
+```bash
 cd dashboard
 npm install
-cd ..
-```
-
-### 2. Start the Platform
-
-#### Terminal 1 - API Server
-```bash
-cd api
-python app.py
-```
-The API will be available at `http://localhost:5000`
-
-#### Terminal 2 - Dashboard
-```bash
-cd dashboard
 npm start
 ```
-The dashboard will be available at `http://localhost:3000`
 
-### 3. Deploy Your First Honeypot
+The dashboard is available at `http://localhost:3000`. The API is at `http://localhost:5000`.
 
-1. Open the dashboard at `http://localhost:3000`
-2. Click "Deploy New Asset"
-3. Select a honeypot type (HTTP, FTP, or SSH)
-4. Configure the port (use high ports like 8080, 2121, 2222)
-5. Click "Deploy"
+## Docker Compose
+
+The easiest way to run the full stack (API, dashboard, Prometheus, Grafana):
+
+```bash
+make setup          # generate .env with a random JWT secret
+docker-compose up -d
+```
+
+Services:
+- API: `http://localhost:5000`
+- Dashboard: `http://localhost:3000`
+- Prometheus: `http://localhost:9090`
+- Grafana: `http://localhost:3001`
 
 ## Testing the Setup
 
-### Test the API
 ```bash
-# Check API health
+# Health check
 curl http://localhost:5000/health
 
+# Get an auth token (default dev credentials)
+TOKEN=$(curl -s -X POST http://localhost:5000/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "admin123"}' \
+  | python -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+
 # List assets
-curl http://localhost:5000/assets
+curl -H "Authorization: Bearer $TOKEN" http://localhost:5000/assets
 
 # Deploy an HTTP honeypot
 curl -X POST http://localhost:5000/assets/deploy \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"type": "http", "config": {"port": 8080, "host": "0.0.0.0"}}'
 ```
 
-### Test Honeypots
+### Test Honeypots Directly
 
-Once deployed, you can test the honeypots:
+After deploying, probe the honeypot ports to confirm they are listening:
 
 ```bash
-# Test HTTP honeypot
+# HTTP honeypot
 curl http://localhost:8080
 
-# Test FTP honeypot
+# FTP honeypot
 telnet localhost 2121
 
-# Test SSH honeypot
+# SSH honeypot
 ssh -p 2222 test@localhost
 ```
 
 ## Configuration
 
-The platform uses the configuration file at `config/config.yaml`. Key settings:
+All configuration is read from environment variables (`.env` file) and `config/config.yaml`. Key settings:
 
-- **Logging**: Configure log levels and output
-- **Honeypots**: Enable/disable honeypot types and set defaults
-- **Plugins**: Configure plugin loading
-- **Database**: Set database connection (SQLite by default)
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `API_HOST` | `0.0.0.0` | API bind address |
+| `API_PORT` | `5000` | API listen port |
+| `JWT_SECRET_KEY` | (generated) | HS256 signing secret |
+| `DATABASE_URL` | `sqlite:///data/open_deception.db` | SQLAlchemy connection string |
+| `LOG_LEVEL` | `INFO` | Logging verbosity |
+| `ENABLE_METRICS` | `true` | Expose Prometheus `/metrics` |
+
+See `.env.example` for the full list.
+
+## Development
+
+```bash
+# Run tests
+make test
+
+# Lint
+make lint
+
+# Format code
+make format
+
+# Run all checks
+make check
+```
+
+## Windows Notes
+
+On Windows with Python from the Microsoft Store, long path names may cause issues. Use a short-path virtual environment to avoid this:
+
+```powershell
+python -m venv C:\venv-odp
+C:\venv-odp\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
+C:\venv-odp\Scripts\python.exe -m pip install -r requirements.txt
+C:\venv-odp\Scripts\uvicorn.exe api.app:app --host 0.0.0.0 --port 5000 --reload
+```
+
+If you see an execution policy error when activating the virtualenv, use the python.exe path directly as shown above.
 
 ## Troubleshooting
 
-### Common Issues
+**Port conflicts**: Change the port in the deploy request or set alternative ports in `.env`.
 
-1. **Port conflicts**: Use different ports if defaults are taken
-2. **Permission errors**: Use ports > 1024 or run with appropriate permissions
-3. **Module import errors**: Ensure all dependencies are installed
-4. **Dashboard not loading**: Check that both API and dashboard are running
+**Permission errors**: Use ports above 1024 or run with appropriate OS-level permissions.
 
-### Logs
+**Module import errors**: Ensure the virtual environment is activated and `pip install -r requirements.txt` completed without errors.
 
-Check logs for debugging:
-- API logs: Console output from `python app.py`
-- Dashboard logs: Browser console
-- Honeypot logs: Check the logs directory
+**Dashboard not loading**: Confirm both the API (`localhost:5000/health`) and the dashboard dev server (`localhost:3000`) are running.
 
-## Next Steps
-
-- Read the full documentation in the `docs/` directory
-- Explore the API documentation at `http://localhost:5000/docs`
-- Check out the example configurations in `config/`
-- Review the test suite in `tests/`
-
-## Development Mode
-
-For development, you can run tests:
-
-```bash
-# Run all tests
-python -m unittest discover tests/
-
-# Run specific test
-python -m unittest tests.test_orchestrator
-```
+**Logs**: API logs appear on stdout by default. Set `LOG_DIR` in `.env` to write JSON logs to a file.
 
 ## Production Deployment
 
-For production deployment:
-
-1. Use a proper WSGI server (gunicorn, uvicorn)
-2. Set up reverse proxy (nginx)
-3. Configure proper authentication
-4. Set up log rotation
-5. Use environment variables for sensitive configuration
-6. Deploy in isolated network segments
-
-See the full documentation for detailed production deployment guidelines.
+1. Run `make setup` to generate a secure JWT secret, then edit `.env` to set strong admin and viewer passwords.
+2. Set `API_ENVIRONMENT=production` and `API_DEBUG=false`.
+3. Use PostgreSQL for the database (`DATABASE_URL=postgresql://...`).
+4. Place the API behind an nginx reverse proxy with TLS termination.
+5. Deploy honeypots in a network segment isolated from your internal infrastructure.
+6. Review [SECURITY.md](SECURITY.md) for the full hardening checklist.

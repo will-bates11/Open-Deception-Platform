@@ -29,9 +29,10 @@ Please do **NOT** create public GitHub issues for security vulnerabilities.
 ### Configuration
 
 1. **Authentication**:
-   - The default configuration allows unauthenticated access for development
-   - In production, implement proper JWT authentication
-   - Use strong, unique secrets for JWT signing
+   - JWT authentication is enabled by default; all management endpoints require a valid token
+   - Development defaults (admin123 / viewer123) are provided for local testing only and must be changed before production deployment
+   - Run `make setup` to auto-generate a cryptographically random JWT secret
+   - Use strong, unique secrets for JWT signing in all environments
    - Rotate credentials regularly
 
 2. **CORS Configuration**:
@@ -94,19 +95,21 @@ Run `pip list --outdated` regularly to check for updates.
 
 ### Current Protections
 
-1. **Type Safety**: Using Pydantic for input validation
-2. **Exception Handling**: Comprehensive error handling throughout the codebase
-3. **Logging**: Detailed logging for security events
-4. **Metrics**: Prometheus metrics for monitoring
+1. **JWT Authentication**: HS256-signed tokens with configurable expiry; admin and viewer roles
+2. **Rate Limiting**: slowapi middleware on all API endpoints
+3. **Type Safety**: Pydantic models validate all request inputs with pattern matching and length constraints
+4. **Exception Handling**: Structured error responses that avoid leaking internal details
+5. **Logging**: Structured JSON logging for all security events via structlog
+6. **Metrics**: Prometheus metrics for request counts, error rates, and honeypot event volumes
+7. **Brute Force Detection**: Automatic detection and alerting for credential-stuffing patterns
 
 ### Planned Enhancements
 
-1. Proper JWT authentication implementation
-2. Rate limiting middleware
-3. Advanced input sanitization
-4. Enhanced RBAC (Role-Based Access Control)
-5. Security headers middleware
-6. Audit logging
+1. Enhanced RBAC (Role-Based Access Control) with fine-grained permissions
+2. Security headers middleware (HSTS, CSP, X-Frame-Options)
+3. Audit logging for all management actions
+4. Advanced input sanitization pipeline
+5. mTLS support for inter-service communication
 
 ## Compliance
 

@@ -17,8 +17,8 @@ Please be respectful and considerate in all interactions. We aim to maintain a w
 
 ### Prerequisites
 
-- Python 3.8+
-- Node.js 14+
+- Python 3.9+
+- Node.js 16+
 - Docker (optional, but recommended)
 
 ### Installation
@@ -30,9 +30,6 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 # Install dependencies
 pip install -r requirements.txt
-
-# Install development dependencies
-pip install -r requirements-dev.txt  # If available
 
 # Set up pre-commit hooks (recommended)
 pip install pre-commit
@@ -54,19 +51,23 @@ python -m pytest tests/test_orchestrator.py
 
 ### Code Quality
 
-We use several tools to maintain code quality:
+We use [ruff](https://docs.astral.sh/ruff/) for linting and formatting:
 
 ```bash
-# Format code with black
-python -m black --line-length 120 .
+# Format code
+make format
+# Equivalent: ruff format .
 
-# Sort imports with isort
-python -m isort .
+# Lint code
+make lint
+# Equivalent: ruff check .
 
-# Check code style with flake8
-python -m flake8 --max-line-length=120 core/ api/ honeypots/
+# Run both lint and tests
+make check
+```
 
-# Type checking with mypy
+Type checking with mypy (optional):
+```bash
 python -m mypy core/ api/ honeypots/
 ```
 
@@ -74,7 +75,7 @@ python -m mypy core/ api/ honeypots/
 
 ### Code Style
 
-- Follow PEP 8 style guide
+- Follow PEP 8 style guide (enforced by ruff)
 - Use type hints for all function parameters and return values
 - Maximum line length: 120 characters
 - Use descriptive variable names
@@ -157,7 +158,7 @@ def test_deploy_valid_asset(self):
 
 1. Ensure all tests pass
 2. Update documentation if needed
-3. Run code quality tools (black, isort, flake8)
+3. Run code quality tools (`make lint` and `make format`)
 4. Create a pull request with a clear description
 5. Reference any related issues
 6. Wait for review and address feedback

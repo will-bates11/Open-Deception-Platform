@@ -1,22 +1,41 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { getAuthHeaders } from '../utils/auth';
 
-const SourceIPTable = ({ apiBase, timeFrom }) => {
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('auth_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+const PAGE_SIZE = 10;
+
+const SortIcon = ({ col, sortCol, sortDir }) => {
+  if (sortCol !== col) {
+    return <span className="sort-indicator" aria-hidden="true"> ↕</span>;
+  }
+  return (
+    <span className="sort-indicator sort-indicator-active" aria-hidden="true">
+      {sortDir === 'asc' ? ' ↑' : ' ↓'}
+    </span>
+  );
+};
+
+const SourceIPTable = ({ apiBase, timeFrom, compact = false, onViewAll }) => {
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [filter, setFilter] = useState('');
+  const [sortCol, setSortCol] = useState('event_count');
+  const [sortDir, setSortDir] = useState('desc');
+  const [page, setPage] = useState(0);
+
+  const limit = compact ? 5 : 100;
 
   const fetchSources = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
-      const url = `${apiBase}/analytics/sources?limit=10&time_from=${timeFrom}`;
-      const response = await fetch(url, {
-        headers: getAuthHeaders(),
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
+      const url = `${apiBase}/analytics/sources?limit=${limit}&time_from=${timeFrom}`;
+      const response = await fetch(url, { headers: getAuthHeaders() });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
       const data = (result.data && result.data.sources) || result.data || [];
       setSources(Array.isArray(data) ? data : []);
@@ -26,11 +45,85 @@ const SourceIPTable = ({ apiBase, timeFrom }) => {
     } finally {
       setLoading(false);
     }
-  }, [apiBase, timeFrom]);
+  }, [apiBase, timeFrom, limit]);
 
   useEffect(() => {
     fetchSources();
   }, [fetchSources]);
+
+  // Reset page when filter/sort changes
+  useEffect(() => {
+    setPage(0);
+  }, [filter, sortCol, sortDir]);
+
+  const handleSort = (col) => {
+    if (compact) return;
+    if (sortCol === col) {
+      setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortCol(col);
+      setSortDir('asc');
+    }
+  };
+
+  const getAriaSort = (col) => {
+    if (sortCol !== col) return 'none';
+    return sortDir === 'asc' ? 'ascending' : 'descending';
+  };
+
+  const filtered = sources.filter((s) => {
+    if (!filter) return true;
+    const ip = (s.ip || s.source_ip || '').toLowerCase();
+    return ip.includes(filter.toLowerCase());
+  });
+
+  const sorted = [...filtered].sort((a, b) => {
+    let aVal, bVal;
+    switch (sortCol) {
+      case 'ip':
+        aVal = a.ip || a.source_ip || '';
+        bVal = b.ip || b.source_ip || '';
+        break;
+      case 'protocols':
+        aVal = (a.protocols || []).join(',');
+        bVal = (b.protocols || []).join(',');
+        break;
+      case 'last_seen':
+        aVal = a.last_seen ? new Date(a.last_seen).getTime() : 0;
+        bVal = b.last_seen ? new Date(b.last_seen).getTime() : 0;
+        break;
+      default: // event_count
+        aVal = a.event_count || a.count || 0;
+        bVal = b.event_count || b.count || 0;
+    }
+    if (aVal < bVal) return sortDir === 'asc' ? -1 : 1;
+    if (aVal > bVal) return sortDir === 'asc' ? 1 : -1;
+    return 0;
+  });
+
+  const displayRows = compact
+    ? sorted.slice(0, 5)
+    : sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+
+  const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
+
+  const exportCSV = () => {
+    const header = ['IP Address', 'Events', 'Protocols', 'Last Seen'];
+    const rows = sorted.map((s) => [
+      s.ip || s.source_ip || '',
+      s.event_count || s.count || 0,
+      (s.protocols || []).join(';'),
+      s.last_seen ? new Date(s.last_seen).toLocaleString() : '',
+    ]);
+    const csv = [header, ...rows].map((r) => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'source-ips.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   if (loading) {
     return (
@@ -50,53 +143,130 @@ const SourceIPTable = ({ apiBase, timeFrom }) => {
     );
   }
 
-  if (sources.length === 0) {
-    return (
-      <div className="analytics-card">
-        <h3 className="analytics-card-title">Top Source IPs</h3>
-        <div className="analytics-empty">No source IP data available</div>
-      </div>
-    );
-  }
-
   return (
     <div className="analytics-card">
-      <h3 className="analytics-card-title">Top Source IPs</h3>
-      <div className="analytics-table-wrapper">
-        <table className="analytics-table">
-          <thead>
-            <tr>
-              <th>IP Address</th>
-              <th>Events</th>
-              <th>Protocols</th>
-              <th>Last Seen</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sources.map((source, index) => {
-              const eventCount = source.event_count || source.count || 0;
-              const isBruteForce = eventCount > 20;
-              return (
-                <tr
-                  key={source.ip || index}
-                  className={isBruteForce ? 'row-warning' : ''}
-                >
-                  <td className="ip-cell">{source.ip || source.source_ip || '-'}</td>
-                  <td className={isBruteForce ? 'count-warning' : ''}>
-                    {eventCount}
-                  </td>
-                  <td>{source.protocols ? source.protocols.join(', ') : '-'}</td>
-                  <td className="time-cell">
-                    {source.last_seen
-                      ? new Date(source.last_seen).toLocaleString()
-                      : '-'}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="analytics-card-header">
+        <h3 className="analytics-card-title">Top Source IPs</h3>
+        {compact && onViewAll && (
+          <button className="analytics-view-all-btn" onClick={onViewAll}>
+            View All
+          </button>
+        )}
+        {!compact && (
+          <div className="analytics-controls">
+            <input
+              className="analytics-filter-input"
+              type="text"
+              placeholder="Filter by IP..."
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              aria-label="Filter by IP address"
+            />
+            <button
+              className="analytics-export-btn"
+              onClick={exportCSV}
+              aria-label="Export source IPs as CSV"
+            >
+              Export CSV
+            </button>
+          </div>
+        )}
       </div>
+
+      {sources.length === 0 ? (
+        <div className="analytics-empty">No source IP data available</div>
+      ) : (
+        <>
+          <div className="analytics-table-wrapper">
+            <table className="analytics-table">
+              <thead>
+                <tr>
+                  <th
+                    aria-sort={getAriaSort('ip')}
+                    onClick={() => handleSort('ip')}
+                    className={compact ? '' : 'sortable'}
+                  >
+                    IP Address
+                    {!compact && <SortIcon col="ip" sortCol={sortCol} sortDir={sortDir} />}
+                  </th>
+                  <th
+                    aria-sort={getAriaSort('event_count')}
+                    onClick={() => handleSort('event_count')}
+                    className={compact ? '' : 'sortable'}
+                  >
+                    Events
+                    {!compact && <SortIcon col="event_count" sortCol={sortCol} sortDir={sortDir} />}
+                  </th>
+                  <th
+                    aria-sort={getAriaSort('protocols')}
+                    onClick={() => handleSort('protocols')}
+                    className={compact ? '' : 'sortable'}
+                  >
+                    Protocols
+                    {!compact && <SortIcon col="protocols" sortCol={sortCol} sortDir={sortDir} />}
+                  </th>
+                  <th
+                    aria-sort={getAriaSort('last_seen')}
+                    onClick={() => handleSort('last_seen')}
+                    className={compact ? '' : 'sortable'}
+                  >
+                    Last Seen
+                    {!compact && <SortIcon col="last_seen" sortCol={sortCol} sortDir={sortDir} />}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayRows.map((source, index) => {
+                  const eventCount = source.event_count || source.count || 0;
+                  const isBruteForce = eventCount > 20;
+                  return (
+                    <tr
+                      key={source.ip || index}
+                      className={isBruteForce ? 'row-warning' : ''}
+                    >
+                      <td className="ip-cell">{source.ip || source.source_ip || '-'}</td>
+                      <td className={isBruteForce ? 'count-warning' : ''}>{eventCount}</td>
+                      <td>{source.protocols ? source.protocols.join(', ') : '-'}</td>
+                      <td className="time-cell">
+                        {source.last_seen
+                          ? new Date(source.last_seen).toLocaleString()
+                          : '-'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {!compact && (
+            <div className="analytics-pagination">
+              <span className="analytics-total">{sorted.length} result{sorted.length !== 1 ? 's' : ''}</span>
+              <div className="pagination-controls">
+                <button
+                  className="pagination-btn"
+                  onClick={() => setPage((p) => p - 1)}
+                  disabled={page === 0}
+                  aria-label="Previous page"
+                >
+                  Prev
+                </button>
+                <span className="pagination-info">
+                  {page + 1} / {totalPages || 1}
+                </span>
+                <button
+                  className="pagination-btn"
+                  onClick={() => setPage((p) => p + 1)}
+                  disabled={page >= totalPages - 1}
+                  aria-label="Next page"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 };

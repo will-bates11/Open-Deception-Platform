@@ -9,7 +9,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 1.5rem;
+  margin-bottom: 1rem;
   padding-bottom: 1rem;
   border-bottom: 2px solid var(--border-color);
 }
@@ -29,6 +29,53 @@
   font-weight: 500;
 }
 
+/* Severity filter buttons */
+.severity-filters {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.severity-filter-btn {
+  background: var(--badge-bg);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  padding: 0.35rem 0.9rem;
+  border-radius: 20px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.severity-filter-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+
+.severity-filter-btn.active {
+  background: #667eea;
+  color: #ffffff;
+  border-color: #667eea;
+}
+
+.severity-filter-btn.sev-high.active {
+  background: #f44336;
+  border-color: #f44336;
+}
+
+.severity-filter-btn.sev-medium.active {
+  background: #ff9800;
+  border-color: #ff9800;
+}
+
+.severity-filter-btn.sev-low.active {
+  background: #4caf50;
+  border-color: #4caf50;
+}
+
+/* Loading / error states */
 .alert-list .loading,
 .alert-list .error {
   display: flex;
@@ -43,33 +90,36 @@
   color: #f44336;
 }
 
+/* Empty state */
 .no-alerts {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 300px;
+  height: 280px;
   text-align: center;
   color: var(--text-secondary);
+  gap: 0.5rem;
 }
 
 .no-alerts-icon {
-  font-size: 3rem;
-  margin-bottom: 1rem;
+  color: var(--text-muted);
+  margin-bottom: 0.5rem;
 }
 
 .no-alerts-subtitle {
   font-size: 0.9rem;
-  margin-top: 0.5rem;
   opacity: 0.7;
 }
 
+/* Alert items container */
 .alerts-container {
   flex: 1;
   overflow-y: auto;
   max-height: 600px;
 }
 
+/* Individual alert row */
 .alert-item {
   display: flex;
   align-items: flex-start;
@@ -81,19 +131,39 @@
   transition: all 0.2s ease;
 }
 
-.alert-item:hover {
-  box-shadow: 0 2px 8px var(--shadow-color);
-  transform: translateY(-1px);
+.alert-item-clickable {
+  cursor: pointer;
 }
 
+.alert-item-clickable:hover {
+  box-shadow: 0 2px 10px var(--shadow-color);
+  transform: translateY(-1px);
+  border-color: #667eea;
+}
+
+.alert-item-clickable:focus-visible {
+  outline: 2px solid #667eea;
+  outline-offset: 2px;
+}
+
+/* Protocol icon */
 .alert-icon {
-  font-size: 1.5rem;
-  margin-right: 1rem;
-  margin-top: 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 6px;
+  background: var(--badge-bg);
+  color: var(--text-secondary);
+  margin-right: 0.9rem;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
 }
 
 .alert-content {
   flex: 1;
+  min-width: 0;
 }
 
 .alert-main {
@@ -101,6 +171,7 @@
   justify-content: space-between;
   align-items: flex-start;
   margin-bottom: 0.5rem;
+  gap: 0.5rem;
 }
 
 .alert-message {
@@ -108,7 +179,9 @@
   font-weight: 500;
   color: var(--text-primary);
   line-height: 1.4;
-  margin-right: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .alert-severity {
@@ -118,13 +191,15 @@
   border-radius: 4px;
   background: var(--badge-bg);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .alert-meta {
   display: flex;
-  gap: 1rem;
+  gap: 0.75rem;
   font-size: 0.8rem;
   color: var(--text-secondary);
+  flex-wrap: wrap;
 }
 
 .alert-type {
@@ -145,6 +220,22 @@
   color: var(--text-muted);
 }
 
+/* Chevron arrow */
+.alert-chevron {
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  margin-left: 0.5rem;
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+  transition: color 0.2s;
+}
+
+.alert-item-clickable:hover .alert-chevron {
+  color: #667eea;
+}
+
+/* Footer */
 .alert-footer {
   margin-top: 1rem;
   padding-top: 1rem;
@@ -168,7 +259,7 @@
   background: #5a6fd8;
 }
 
-/* Scrollbar styling */
+/* Scrollbar */
 .alerts-container::-webkit-scrollbar {
   width: 6px;
 }
@@ -205,7 +296,6 @@
   }
 
   .alert-meta {
-    flex-direction: column;
     gap: 0.5rem;
   }
 
@@ -215,5 +305,9 @@
 
   .alert-icon {
     margin-right: 0.75rem;
+  }
+
+  .alert-message {
+    white-space: normal;
   }
 }

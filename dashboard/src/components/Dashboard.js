@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -6,7 +6,7 @@ import {
 } from 'recharts';
 import SourceIPTable from './SourceIPTable';
 import CredentialTable from './CredentialTable';
-import { getAuthHeaders } from '../utils/auth';
+import useAssets from '../hooks/useAssets';
 import './Dashboard.css';
 
 // Color palette for honeypot types in line chart
@@ -55,14 +55,10 @@ const buildEmptyTimeSeries = () => {
 // Process alerts into time-series data grouped by hour and honeypot_type
 const processTimeSeriesData = (alerts) => {
   const timeSeries = buildEmptyTimeSeries();
-
-  // Build a lookup from hourKey to the data entry
   const hourMap = {};
   timeSeries.forEach(entry => {
     hourMap[entry.hourKey] = entry;
   });
-
-  // Tally alerts into the appropriate hour bucket
   alerts.forEach(alert => {
     const ts = new Date(alert.timestamp);
     const hourKey = `${ts.getFullYear()}-${ts.getMonth()}-${ts.getDate()}-${ts.getHours()}`;
@@ -72,8 +68,6 @@ const processTimeSeriesData = (alerts) => {
       bucket[htype] = (bucket[htype] || 0) + 1;
     }
   });
-
-  // Remove the hourKey helper before returning
   return timeSeries.map(({ hourKey, ...rest }) => rest);
 };
 
@@ -84,12 +78,8 @@ const processAttackTypeData = (alerts) => {
     const eventType = alert.event_type || 'unknown';
     counts[eventType] = (counts[eventType] || 0) + 1;
   });
-
   return Object.entries(counts)
-    .map(([name, value]) => ({
-      name: name.replace(/_/g, ' '),
-      value,
-    }))
+    .map(([name, value]) => ({ name: name.replace(/_/g, ' '), value }))
     .sort((a, b) => b.value - a.value)
     .map((entry, index) => ({
       ...entry,
@@ -107,22 +97,33 @@ const discoverHoneypotTypes = (alerts) => {
   return Array.from(types).sort();
 };
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('auth_token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+
 const Dashboard = () => {
-  const [stats, setStats] = useState({
-    totalAssets: 0,
-    runningAssets: 0,
-    totalConnections: 0,
-    recentAlerts: 0
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [connectionData, setConnectionData] = useState([]);
   const [attackTypeData, setAttackTypeData] = useState([]);
   const [honeypotTypes, setHoneypotTypes] = useState([]);
   const [chartError, setChartError] = useState(null);
   const [timeRange, setTimeRange] = useState('24h');
 
-  const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+  // Analytics table expansion state
+  const [sourcesExpanded, setSourcesExpanded] = useState(false);
+  const [credentialsExpanded, setCredentialsExpanded] = useState(false);
+
+  // Use shared assets hook
+  const { assets, loading, error } = useAssets(30000);
+
+  const stats = useMemo(() => ({
+    totalAssets: assets.length,
+    runningAssets: assets.filter(a => a.status === 'running').length,
+    totalConnections: assets.reduce((sum, a) => sum + (a.connections || 0), 0),
+    recentAlerts: assets.reduce((sum, a) => sum + (a.alerts || 0), 0),
+  }), [assets]);
 
   const timeFrom = new Date(Date.now() - TIME_RANGES[timeRange]).toISOString();
 
@@ -133,78 +134,28 @@ const Dashboard = () => {
         `${API_BASE}/alerts?limit=200&time_from=${currentTimeFrom}`,
         { headers: getAuthHeaders() }
       );
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const result = await response.json();
       const alerts = (result.data && result.data.alerts) || [];
 
-      // Process into chart formats
-      const timeSeries = processTimeSeriesData(alerts);
-      const attackDist = processAttackTypeData(alerts);
-      const types = discoverHoneypotTypes(alerts);
-
-      setConnectionData(timeSeries);
-      setAttackTypeData(attackDist);
-      setHoneypotTypes(types);
+      setConnectionData(processTimeSeriesData(alerts));
+      setAttackTypeData(processAttackTypeData(alerts));
+      setHoneypotTypes(discoverHoneypotTypes(alerts));
       setChartError(null);
     } catch (err) {
       console.error('Error fetching alerts:', err);
       setChartError('No data available');
-      // Set empty chart data so charts render without errors
       setConnectionData(buildEmptyTimeSeries().map(({ hourKey, ...rest }) => rest));
       setAttackTypeData([]);
       setHoneypotTypes([]);
     }
-  }, [API_BASE, timeRange]);
-
-  const fetchAssets = useCallback(async () => {
-    try {
-      const response = await fetch(`${API_BASE}/assets`, {
-        headers: getAuthHeaders(),
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      const result = await response.json();
-
-      if (result.success && result.data) {
-        let assetList = [];
-        if (Array.isArray(result.data.assets)) {
-          assetList = result.data.assets;
-        } else if (result.data.assets_by_id && typeof result.data.assets_by_id === 'object') {
-          assetList = Object.values(result.data.assets_by_id);
-        } else if (!Array.isArray(result.data) && typeof result.data === 'object') {
-          assetList = Object.values(result.data);
-        }
-
-        const runningCount = assetList.filter(asset => asset.status === 'running').length;
-        setStats({
-          totalAssets: assetList.length,
-          runningAssets: runningCount,
-          totalConnections: assetList.reduce((sum, asset) => sum + (asset.connections || 0), 0),
-          recentAlerts: assetList.reduce((sum, asset) => sum + (asset.alerts || 0), 0)
-        });
-      }
-    } catch (err) {
-      console.error('Error fetching assets:', err);
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [API_BASE]);
+  }, [timeRange]);
 
   useEffect(() => {
-    fetchAssets();
     fetchAlerts();
-
-    const assetsInterval = setInterval(fetchAssets, 30000);
     const alertsInterval = setInterval(fetchAlerts, 30000);
-    return () => {
-      clearInterval(assetsInterval);
-      clearInterval(alertsInterval);
-    };
-  }, [fetchAssets, fetchAlerts]);
+    return () => clearInterval(alertsInterval);
+  }, [fetchAlerts]);
 
   if (loading) {
     return (
@@ -218,13 +169,13 @@ const Dashboard = () => {
     return (
       <div className="dashboard">
         <div className="error">Error loading dashboard: {error}</div>
-        <button onClick={fetchAssets} className="retry-btn">Retry</button>
       </div>
     );
   }
 
   return (
     <div className="dashboard">
+      {/* Header */}
       <header className="dashboard-header">
         <h1>Dashboard Overview</h1>
         <div className="last-updated">
@@ -232,6 +183,7 @@ const Dashboard = () => {
         </div>
       </header>
 
+      {/* Time range selector */}
       <div className="time-range-selector">
         <span className="time-range-label">Time Range:</span>
         <div className="time-range-buttons">
@@ -240,6 +192,7 @@ const Dashboard = () => {
               key={label}
               className={`time-range-btn${timeRange === label ? ' active' : ''}`}
               onClick={() => setTimeRange(label)}
+              aria-pressed={timeRange === label}
             >
               {label}
             </button>
@@ -247,6 +200,7 @@ const Dashboard = () => {
         </div>
       </div>
 
+      {/* Stats row */}
       <div className="stats-grid">
         <div className="stat-card">
           <h3>Total Assets</h3>
@@ -266,6 +220,10 @@ const Dashboard = () => {
         </div>
       </div>
 
+      {/* Charts section */}
+      <div className="dashboard-section-header">
+        <h2 className="dashboard-section-title">Activity Overview</h2>
+      </div>
       <div className="charts-grid">
         <div className="chart-card">
           <h3 className="chart-title">Connections Over Time</h3>
@@ -296,7 +254,10 @@ const Dashboard = () => {
                       key={htype}
                       type="monotone"
                       dataKey={htype}
-                      stroke={HONEYPOT_COLORS[htype] || ATTACK_TYPE_PALETTE[honeypotTypes.indexOf(htype) % ATTACK_TYPE_PALETTE.length]}
+                      stroke={
+                        HONEYPOT_COLORS[htype] ||
+                        ATTACK_TYPE_PALETTE[honeypotTypes.indexOf(htype) % ATTACK_TYPE_PALETTE.length]
+                      }
                       strokeWidth={2}
                       dot={false}
                       name={htype.toUpperCase()}
@@ -350,10 +311,49 @@ const Dashboard = () => {
         </div>
       </div>
 
-      <div className="analytics-grid">
-        <SourceIPTable apiBase={API_BASE} timeFrom={timeFrom} />
-        <CredentialTable apiBase={API_BASE} timeFrom={timeFrom} />
+      {/* Analytics section */}
+      <div className="dashboard-section-header">
+        <h2 className="dashboard-section-title">Security Analytics</h2>
+        <p className="dashboard-section-subtitle">
+          Top attacker sources and captured credentials
+        </p>
       </div>
+      <div className="analytics-grid">
+        <SourceIPTable
+          apiBase={API_BASE}
+          timeFrom={timeFrom}
+          compact={!sourcesExpanded}
+          onViewAll={() => setSourcesExpanded(true)}
+        />
+        <CredentialTable
+          apiBase={API_BASE}
+          timeFrom={timeFrom}
+          compact={!credentialsExpanded}
+          onViewAll={() => setCredentialsExpanded(true)}
+        />
+      </div>
+
+      {/* Collapse buttons when expanded */}
+      {(sourcesExpanded || credentialsExpanded) && (
+        <div className="analytics-collapse-row">
+          {sourcesExpanded && (
+            <button
+              className="analytics-collapse-btn"
+              onClick={() => setSourcesExpanded(false)}
+            >
+              Collapse Source IPs
+            </button>
+          )}
+          {credentialsExpanded && (
+            <button
+              className="analytics-collapse-btn"
+              onClick={() => setCredentialsExpanded(false)}
+            >
+              Collapse Credentials
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

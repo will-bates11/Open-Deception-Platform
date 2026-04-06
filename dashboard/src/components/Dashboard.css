@@ -25,6 +25,7 @@
   opacity: 0.9;
 }
 
+/* ===== Stats Grid ===== */
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -70,7 +71,27 @@
   color: #f44336;
 }
 
-/* Charts Grid */
+/* ===== Section Headers ===== */
+.dashboard-section-header {
+  padding: 1.5rem 2rem 0.5rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.dashboard-section-title {
+  margin: 0 0 0.25rem 0;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.dashboard-section-subtitle {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+/* ===== Charts Grid ===== */
 .charts-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -105,7 +126,7 @@
   font-style: italic;
 }
 
-/* Page container shared styles */
+/* ===== Page container shared styles ===== */
 .page-container {
   padding: 2rem;
   max-width: 1400px;
@@ -148,7 +169,7 @@
   background: #5a6fd8;
 }
 
-/* Time Range Selector */
+/* ===== Time Range Selector ===== */
 .time-range-selector {
   display: flex;
   align-items: center;
@@ -199,17 +220,42 @@
   color: #ffffff;
 }
 
-/* Analytics Grid */
+/* ===== Analytics Grid ===== */
 .analytics-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1.5rem;
+  padding: 0 2rem 1.5rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* Collapse row for expanded tables */
+.analytics-collapse-row {
+  display: flex;
+  gap: 1rem;
   padding: 0 2rem 2rem;
   max-width: 1200px;
   margin: 0 auto;
 }
 
-/* Analytics Card */
+.analytics-collapse-btn {
+  background: none;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  padding: 0.4rem 0.9rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.analytics-collapse-btn:hover {
+  border-color: var(--text-secondary);
+  color: var(--text-primary);
+}
+
+/* ===== Analytics Card ===== */
 .analytics-card {
   background: var(--bg-card);
   border-radius: 10px;
@@ -218,20 +264,92 @@
   overflow: hidden;
 }
 
+.analytics-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
 .analytics-card-title {
-  margin: 0 0 1rem 0;
+  margin: 0;
   font-size: 1.1rem;
   font-weight: 600;
   color: var(--text-primary);
+  white-space: nowrap;
 }
 
+/* Controls row (filter + export) */
+.analytics-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.analytics-filter-input {
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  padding: 0.4rem 0.75rem;
+  width: 200px;
+  transition: border-color 0.2s;
+}
+
+.analytics-filter-input:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.analytics-export-btn {
+  background: var(--badge-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.analytics-export-btn:hover {
+  border-color: var(--text-secondary);
+  color: var(--text-primary);
+}
+
+/* View All compact button */
+.analytics-view-all-btn {
+  background: none;
+  border: 1px solid #667eea;
+  border-radius: 6px;
+  color: #667eea;
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.3rem 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.analytics-view-all-btn:hover {
+  background: #667eea;
+  color: #ffffff;
+}
+
+/* Loading / empty / error states */
 .analytics-loading,
 .analytics-empty,
 .analytics-error {
   display: flex;
   justify-content: center;
   align-items: center;
-  height: 200px;
+  height: 160px;
   font-size: 0.95rem;
   font-style: italic;
 }
@@ -248,7 +366,7 @@
   color: #f44336;
 }
 
-/* Analytics Table */
+/* ===== Analytics Table ===== */
 .analytics-table-wrapper {
   overflow-x: auto;
 }
@@ -261,7 +379,7 @@
 
 .analytics-table th {
   text-align: left;
-  padding: 0.75rem 0.75rem;
+  padding: 0.75rem;
   border-bottom: 2px solid var(--border-color);
   color: var(--text-secondary);
   font-weight: 600;
@@ -269,6 +387,26 @@
   text-transform: uppercase;
   letter-spacing: 0.5px;
   white-space: nowrap;
+  user-select: none;
+}
+
+.analytics-table th.sortable {
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.analytics-table th.sortable:hover {
+  color: var(--text-primary);
+}
+
+.sort-indicator {
+  font-size: 0.75rem;
+  opacity: 0.5;
+}
+
+.sort-indicator-active {
+  opacity: 1;
+  color: #667eea;
 }
 
 .analytics-table td {
@@ -299,7 +437,7 @@
   font-weight: 700;
 }
 
-/* IP and credential cell styles */
+/* Cell types */
 .ip-cell {
   font-family: 'Courier New', monospace;
   font-size: 0.85rem;
@@ -320,6 +458,58 @@
   white-space: nowrap;
 }
 
+/* ===== Pagination ===== */
+.analytics-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 0 0;
+  border-top: 1px solid var(--border-color);
+  margin-top: 0.5rem;
+  gap: 0.5rem;
+}
+
+.analytics-total {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pagination-btn {
+  background: var(--badge-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.pagination-btn:hover:not(:disabled) {
+  border-color: #667eea;
+  color: #667eea;
+}
+
+.pagination-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pagination-info {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  min-width: 50px;
+  text-align: center;
+}
+
+/* ===== Responsive ===== */
 @media (max-width: 768px) {
   .dashboard-header {
     flex-direction: column;
@@ -349,6 +539,19 @@
   .analytics-grid {
     grid-template-columns: 1fr;
     padding: 0 1rem 1rem;
+  }
+
+  .analytics-collapse-row {
+    padding: 0 1rem 1rem;
+    flex-wrap: wrap;
+  }
+
+  .dashboard-section-header {
+    padding: 1rem 1rem 0.5rem;
+  }
+
+  .analytics-filter-input {
+    width: 140px;
   }
 
   .page-container {

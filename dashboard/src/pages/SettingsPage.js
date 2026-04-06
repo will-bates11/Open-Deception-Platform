@@ -12,6 +12,10 @@ const SettingsPage = () => {
   });
 
   useEffect(() => {
+    document.title = 'Settings | Open Deception Platform';
+  }, []);
+
+  useEffect(() => {
     checkConnection();
   }, []);
 

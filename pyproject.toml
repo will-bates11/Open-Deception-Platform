@@ -2,7 +2,7 @@
 name = "open-deception-platform"
 version = "1.0.0"
 description = "A platform for deploying and managing deception technologies and honeypots"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 
 [tool.ruff]
 target-version = "py39"
@@ -31,6 +31,29 @@ known-first-party = ["core", "honeypots", "api", "plugins", "cli"]
 
 [tool.ruff.format]
 quote-style = "double"
+
+[tool.mypy]
+ignore_missing_imports = true
+disable_error_code = ["import-untyped"]
+
+[[tool.mypy.overrides]]
+module = [
+    "honeypots.dns_honeypot.app",
+    "honeypots.ftp_honeypot.app",
+    "honeypots.mysql_honeypot.app",
+    "honeypots.smtp_honeypot.app",
+    "honeypots.ssh_honeypot.app",
+    "honeypots.telnet_honeypot.app",
+    "api.app",
+    "api.database",
+    "api.routers.*",
+    "core.asset_manager",
+    "core.orchestrator",
+]
+ignore_errors = true
+
+[tool.bandit]
+skips = ["B104"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

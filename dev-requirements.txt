@@ -13,6 +13,7 @@ ruff~=0.8
 
 # Type checking
 mypy~=1.13
+types-PyYAML~=6.0
 
 # Security scanning
 bandit~=1.8

@@ -1,5 +1,6 @@
 import logging
 import socket
+import threading
 import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
@@ -63,7 +64,7 @@ class BaseHoneypot(ABC):
         self.start_time: Optional[datetime] = None
         self.connections: List[Dict[str, Any]] = []
         self.event_callback = event_callback
-        self._current_session_id: Optional[str] = None
+        self._session_local = threading.local()
         self._setup_logging()
 
     def _setup_logging(self) -> None:
@@ -114,7 +115,7 @@ class BaseHoneypot(ABC):
         """
         severity = SEVERITY_MAP.get(event_type, "low")
         source_ip = data.get("source_ip", data.get("client_info", {}).get("ip", ""))
-        session_id = data.get("session_id", "") or self._current_session_id or ""
+        session_id = data.get("session_id", "") or getattr(self._session_local, "session_id", None) or ""
 
         event = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -143,7 +144,7 @@ class BaseHoneypot(ABC):
         """
         session_id = self._generate_session_id()
         client_info["session_id"] = session_id
-        self._current_session_id = session_id
+        self._session_local.session_id = session_id
 
         connection = {
             "id": len(self.connections) + 1,

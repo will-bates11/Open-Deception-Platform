@@ -61,6 +61,9 @@ class Orchestrator:
         self.honeypot_factory = HoneypotFactory()
         self._setup_logging()
 
+        # Lock for deploy/remove to prevent races on concurrent asset operations
+        self._asset_lock = threading.Lock()
+
         # Health check thread
         self._health_check_stop = threading.Event()
         self._health_check_thread = threading.Thread(target=self._run_health_checks, daemon=True)
@@ -135,6 +138,11 @@ class Orchestrator:
         Raises:
             DeploymentError: If deployment fails
         """
+        with self._asset_lock:
+            return self._deploy_asset_locked(asset_type, config)
+
+    def _deploy_asset_locked(self, asset_type: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Internal deploy implementation. Must be called with _asset_lock held."""
         try:
             self.logger.info(f"Deploying asset of type {asset_type}")
 
@@ -203,6 +211,11 @@ class Orchestrator:
         Raises:
             OrchestratorError: If removal fails
         """
+        with self._asset_lock:
+            return self._remove_asset_locked(asset_id)
+
+    def _remove_asset_locked(self, asset_id: str) -> Dict[str, Any]:
+        """Internal remove implementation. Must be called with _asset_lock held."""
         try:
             self.logger.info(f"Removing asset {asset_id}")
 

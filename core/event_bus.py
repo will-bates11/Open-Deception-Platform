@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from core.brute_force_detector import BruteForceDetector
+from core.monitoring import monitoring
 
 
 class EventBusError(Exception):
@@ -145,6 +146,7 @@ class EventBus:
                 self.logger.error(f"Failed to persist event to SQLite: {e}")
 
         self.logger.debug(f"Event published: id={event_id} type={enriched['event_type']}")
+        monitoring.record_event(enriched)
 
         # Brute force detection for auth events (guard against recursion)
         self._check_brute_force(enriched)

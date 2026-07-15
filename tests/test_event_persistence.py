@@ -384,9 +384,7 @@ class TestEventBusMemoryOnly(unittest.TestCase):
 
     def test_count_events_applies_filters_without_persistence(self):
         """Memory-only counts should use the same filters as persisted counts."""
-        self.event_bus.publish(
-            self._make_event(timestamp="2026-07-14T08:00:00-04:00", source_ip="10.0.0.1")
-        )
+        self.event_bus.publish(self._make_event(timestamp="2026-07-14T08:00:00-04:00", source_ip="10.0.0.1"))
         self.event_bus.publish(
             self._make_event(
                 timestamp="2026-07-15T12:00:00+00:00",

@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -37,6 +38,7 @@ from api.authorization import Permission, role_has_permission
 from api.config import settings, validate_startup_security
 from api.database import User, get_db, init_db
 from core.logging_service import setup_logging
+from core.monitoring import monitoring
 from core.orchestrator import DeploymentError, Orchestrator
 
 logger = logging.getLogger(__name__)
@@ -179,6 +181,27 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def record_request_metrics(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    """Record request totals and duration using templated route labels."""
+    started_at = time.perf_counter()
+    response_status = 500
+    try:
+        response = await call_next(request)
+        response_status = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", "unmatched")
+        monitoring.record_http_request(
+            request.method,
+            route_path,
+            response_status,
+            time.perf_counter() - started_at,
+        )
+
 
 # Security
 security = HTTPBearer(auto_error=False)
@@ -356,6 +379,8 @@ async def health_check():
 @app.get("/metrics")
 async def metrics():
     """Prometheus metrics endpoint."""
+    monitoring.update_assets(orchestrator.list_assets())
+    monitoring.update_resources()
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 

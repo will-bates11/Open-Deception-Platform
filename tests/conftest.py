@@ -9,8 +9,10 @@ import pytest
 # so the startup validation in api/app.py passes during tests.
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-do-not-use-in-production")
 
-# DEV_MODE=true (default) so production password checks are skipped during tests.
-os.environ.setdefault("DEV_MODE", "true")
+# Use the explicit testing environment so development and production behavior
+# can be tested independently.
+os.environ.setdefault("API_ENVIRONMENT", "testing")
+os.environ.setdefault("API_DEBUG", "false")
 
 # Use a temp file SQLite so all connections share the same initialized database.
 _test_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -39,9 +41,19 @@ _REAL_AUTH_CLASSES = frozenset(
     {
         "TestJWTAuth",
         "TestTokenRevocation",
-        "TestInvalidJWTTokenWhenDevModeOff",
+        "TestInvalidJWTToken",
     }
 )
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    """Keep endpoint rate limits isolated between tests."""
+    from api.app import limiter
+
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture(autouse=True)

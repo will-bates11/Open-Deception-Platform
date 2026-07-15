@@ -158,7 +158,8 @@ All runtime settings are controlled via environment variables. Copy `.env.exampl
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `JWT_SECRET_KEY` | `CHANGE_ME_BEFORE_PRODUCTION` | Secret used to sign JWT tokens. Must be changed before production. |
-| `DEV_MODE` | `true` | Set to `false` to enforce authentication and warn on default passwords. |
+| `API_ENVIRONMENT` | `development` | Runtime mode: `development`, `testing`, or `production`. Invalid values stop startup. |
+| `API_DEBUG` | `false` | Show internal error details only in development. Production requires `false`. |
 | `ADMIN_PASSWORD` | `admin123` | Password for the admin account (required in production). |
 | `VIEWER_PASSWORD` | `viewer123` | Password for the read-only viewer account (required in production). |
 | `DATABASE_URL` | SQLite (in-memory) | SQLite (`sqlite:///data/open_deception.db`) or PostgreSQL URL. |
@@ -169,10 +170,14 @@ All runtime settings are controlled via environment variables. Copy `.env.exampl
 ### Production Checklist
 
 - [ ] Set `JWT_SECRET_KEY` to a random 32-byte secret (`python -c "import secrets; print(secrets.token_urlsafe(32))"`)
-- [ ] Set `DEV_MODE=false`
+- [ ] Set `API_ENVIRONMENT=production` and `API_DEBUG=false`
 - [ ] Set `ADMIN_PASSWORD` and `VIEWER_PASSWORD` to strong passwords
 - [ ] Set `DATABASE_URL` to a persistent SQLite path or a PostgreSQL connection string
 - [ ] Set `CORS_ORIGINS` to your actual dashboard domain
+
+Production startup fails closed when debug mode is enabled, the JWT secret is a known placeholder or shorter than 32 characters, account passwords are missing, shared, default, or shorter than 12 characters, or CORS origins are not explicit HTTPS origins. Development keeps the documented `admin123` and `viewer123` defaults for local use only.
+
+When TLS terminates at nginx or another trusted reverse proxy, users must access the dashboard over HTTPS. Production authentication cookies always include the `Secure` attribute, so the proxy must forward requests from an HTTPS browser origin and pass `X-Forwarded-Proto` as shown in `nginx/nginx.conf`.
 
 ---
 

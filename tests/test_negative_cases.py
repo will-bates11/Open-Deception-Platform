@@ -10,13 +10,12 @@ Covers:
 - API: GET /assets/nonexistent-id (should return error)
 - Auth: POST /auth/login with wrong password (should return 401)
 - Auth: POST /auth/login with non-existent user (should return 401)
-- API: Access protected endpoint with invalid JWT token (when DEV_MODE=false)
+- API: Access protected endpoint with invalid JWT token
 """
 
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -243,36 +242,33 @@ class TestAuthNegativeCases(unittest.TestCase):
 
 
 @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
-class TestInvalidJWTTokenWhenDevModeOff(unittest.TestCase):
-    """Test that invalid JWT tokens are rejected when DEV_MODE is false."""
+class TestInvalidJWTToken(unittest.TestCase):
+    """Test that invalid JWT tokens are rejected in every environment."""
 
     def setUp(self):
         app.dependency_overrides.clear()
         self.client = TestClient(app)
 
-    def test_invalid_token_rejected_when_dev_mode_off(self):
-        """With DEV_MODE=false, an invalid Bearer token should return 401."""
-        with patch("api.app.DEV_MODE", False):
-            response = self.client.get(
-                "/assets",
-                headers={"Authorization": "Bearer totally-invalid-token"},
-            )
-            self.assertEqual(response.status_code, 401)
+    def test_invalid_token_rejected(self):
+        """An invalid Bearer token should return 401."""
+        response = self.client.get(
+            "/assets",
+            headers={"Authorization": "Bearer totally-invalid-token"},
+        )
+        self.assertEqual(response.status_code, 401)
 
-    def test_no_token_rejected_when_dev_mode_off(self):
-        """With DEV_MODE=false, no Bearer token should return 401."""
-        with patch("api.app.DEV_MODE", False):
-            response = self.client.get("/assets")
-            self.assertEqual(response.status_code, 401)
+    def test_no_token_rejected(self):
+        """A request without a token should return 401."""
+        response = self.client.get("/assets")
+        self.assertEqual(response.status_code, 401)
 
-    def test_dev_token_rejected_when_dev_mode_off(self):
-        """With DEV_MODE=false, the dev-token should be rejected."""
-        with patch("api.app.DEV_MODE", False):
-            response = self.client.get(
-                "/assets",
-                headers={"Authorization": "Bearer dev-token"},
-            )
-            self.assertEqual(response.status_code, 401)
+    def test_dev_token_rejected(self):
+        """The unsupported dev-token shortcut should be rejected."""
+        response = self.client.get(
+            "/assets",
+            headers={"Authorization": "Bearer dev-token"},
+        )
+        self.assertEqual(response.status_code, 401)
 
 
 if __name__ == "__main__":

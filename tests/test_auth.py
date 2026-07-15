@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 # Add the parent directory to the path so we can import modules
 sys.path.append(str(Path(__file__).parent.parent))
@@ -65,6 +66,36 @@ class TestAuthLogin(unittest.TestCase):
             json={"password": "admin123"},
         )
         self.assertIn(response.status_code, [400, 422])
+
+    def test_development_login_cookie_is_http_only_without_secure_flag(self):
+        """Development login cookies work over localhost HTTP."""
+        from api.config import Environment, settings
+
+        with patch.object(settings, "API_ENVIRONMENT", Environment.DEVELOPMENT):
+            response = self.client.post(
+                "/auth/login",
+                json={"username": "admin", "password": "admin123"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        cookie = response.headers["set-cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertNotIn("Secure", cookie)
+
+    def test_production_login_cookie_is_secure_behind_tls_proxy(self):
+        """Production login cookies always carry the Secure attribute."""
+        from api.config import Environment, settings
+
+        with patch.object(settings, "API_ENVIRONMENT", Environment.PRODUCTION):
+            response = self.client.post(
+                "/auth/login",
+                json={"username": "admin", "password": "admin123"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        cookie = response.headers["set-cookie"]
+        self.assertIn("HttpOnly", cookie)
+        self.assertIn("Secure", cookie)
 
 
 @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")

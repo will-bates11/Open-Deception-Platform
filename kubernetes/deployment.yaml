@@ -15,5 +15,27 @@ spec:
       containers:
       - name: api
         image: open-deception-api:latest
+        env:
+        - name: API_ENVIRONMENT
+          value: production
+        - name: API_DEBUG
+          value: "false"
+        - name: CORS_ORIGINS
+          value: https://dashboard.example.com
+        - name: JWT_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: open-deception-secrets
+              key: jwt-secret-key
+        - name: ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: open-deception-secrets
+              key: admin-password
+        - name: VIEWER_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: open-deception-secrets
+              key: viewer-password
         ports:
         - containerPort: 5000

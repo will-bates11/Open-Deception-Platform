@@ -4,25 +4,21 @@ import os
 import socket
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 import yaml
-from prometheus_client import Counter, Gauge, Histogram
 
 # Add honeypots to path
 sys.path.append(str(Path(__file__).parent.parent))
 
 from core.asset_manager import AssetManager
 from core.event_bus import EventBus
+from core.monitoring import monitoring
 from core.plugin_manager import PluginManager
 from honeypots.factory import HoneypotFactory
-
-# Metrics
-DEPLOYMENT_COUNTER = Counter("honeypot_deployments_total", "Total number of honeypot deployments")
-ACTIVE_HONEYPOTS = Gauge("active_honeypots", "Number of active honeypots")
-DEPLOYMENT_TIME = Histogram("deployment_duration_seconds", "Time spent on deployments")
 
 
 class OrchestratorError(Exception):
@@ -156,6 +152,8 @@ class Orchestrator:
 
     def _deploy_asset_locked(self, asset_type: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Internal deploy implementation. Must be called with _asset_lock held."""
+        started_at = time.perf_counter()
+        outcome = "failure"
         try:
             self.logger.info(f"Deploying asset of type {asset_type}")
 
@@ -208,6 +206,7 @@ class Orchestrator:
                 asset["honeypot_id"] = asset_id
 
                 self.logger.info(f"Successfully deployed asset {asset_id}")
+                outcome = "success"
                 return asset
             except Exception as e:
                 self.logger.error(f"Failed to deploy asset: {e}")
@@ -216,6 +215,8 @@ class Orchestrator:
         except Exception as e:
             self.logger.error(f"Error in deploy_asset: {e}")
             raise
+        finally:
+            monitoring.record_deployment(asset_type, outcome, time.perf_counter() - started_at)
 
     def remove_asset(self, asset_id: str) -> Dict[str, Any]:
         """

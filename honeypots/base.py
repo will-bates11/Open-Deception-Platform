@@ -144,7 +144,7 @@ class BaseHoneypot(ABC):
             except Exception as e:
                 self.logger.error(f"Error in event callback: {e}")
 
-    def add_connection(self, client_info: Dict[str, Any]) -> None:
+    def add_connection(self, client_info: Dict[str, Any]) -> int:
         """Add a new connection to the tracking list.
 
         Generates a unique session_id and injects it into *client_info* so
@@ -155,8 +155,9 @@ class BaseHoneypot(ABC):
         client_info["session_id"] = session_id
         self._session_local.session_id = session_id
 
+        connection_id = len(self.connections) + 1
         connection = {
-            "id": len(self.connections) + 1,
+            "id": connection_id,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "client_info": client_info,
             "session_id": session_id,
@@ -164,6 +165,7 @@ class BaseHoneypot(ABC):
         }
         self.connections.append(connection)
         self.log_event("connection_started", connection)
+        return connection_id
 
     def remove_connection(self, connection_id: int) -> None:
         """Remove a connection from the tracking list."""

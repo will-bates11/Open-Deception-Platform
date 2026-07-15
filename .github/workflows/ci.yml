@@ -77,6 +77,29 @@ jobs:
           npm ci
           npm audit --omit=dev --audit-level=high
 
+  monitoring:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install monitoring validation dependencies
+        run: pip install --require-hashes -r requirements.lock
+
+      - name: Validate metric catalog and expressions
+        run: python scripts/validate_monitoring.py
+
+      - name: Validate Prometheus configuration and rules
+        run: |
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/monitoring:/etc/prometheus:ro" \
+            prom/prometheus:latest \
+            check config /etc/prometheus/prometheus.yml
+
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -140,6 +163,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install smoke test dependencies
+        run: pip install --require-hashes -r requirements.lock
+
       - name: Build API image
         run: docker build -f api/Dockerfile -t odp-api:ci .
 
@@ -177,6 +208,12 @@ jobs:
           docker compose exec -T api test -s /app/data/open_deception.db
           docker compose up -d --force-recreate --no-deps --wait --wait-timeout 120 api
           python scripts/compose_smoke.py verify "$asset_id"
+
+      - name: Exercise monitoring traffic and queries
+        run: |
+          python scripts/monitoring_smoke.py
+          sleep 20
+          python scripts/validate_monitoring.py --prometheus-url http://localhost:9090
 
       - name: Show Compose logs on failure
         if: failure()

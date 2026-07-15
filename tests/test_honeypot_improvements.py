@@ -719,6 +719,8 @@ class TestHTTPScannerDetectionEvents(unittest.TestCase):
         self.assertEqual(scanner_events[0]["data"]["source_ip"], "10.0.0.1")
         self.assertEqual(scanner_events[0]["data"]["path"], "/admin")
         self.assertEqual(scanner_events[0]["data"]["method"], "GET")
+        self.assertEqual(honeypot.get_connections(), [])
+        self.assertEqual(len(_find_events(events, "connection_closed")), 1)
 
     def test_scanner_event_severity_is_high(self):
         config = {

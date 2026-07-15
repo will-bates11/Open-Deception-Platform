@@ -250,6 +250,7 @@ class HTTPHoneypot(BaseHoneypot):
 
     def _handle_client(self, client_socket: socket.socket, client_address: tuple) -> None:
         """Handle individual client connection."""
+        connection_id = None
         try:
             # Check max connections limit
             if not self._can_accept_connection():
@@ -266,7 +267,7 @@ class HTTPHoneypot(BaseHoneypot):
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
 
-            self.add_connection(client_info)
+            connection_id = self.add_connection(client_info)
             self.handle_connection(client_info)
 
             # Read the full HTTP request: headers until \r\n\r\n, then body by Content-Length
@@ -378,6 +379,8 @@ class HTTPHoneypot(BaseHoneypot):
                 client_socket.close()
             except Exception:
                 pass
+            if connection_id is not None:
+                self.remove_connection(connection_id)
 
     def _read_http_request(self, sock: socket.socket) -> str:
         """Read a complete HTTP request: headers until \\r\\n\\r\\n, then body by Content-Length."""

@@ -1,56 +1,65 @@
 groups:
-- name: honeypot_alerts
-  rules:
-  - alert: HighAttackRate
-    expr: rate(honeypot_attack_attempts_total[5m]) > 100
-    for: 5m
-    labels:
-      severity: warning
-    annotations:
-      summary: High attack rate detected
-      description: Attack rate is {{ $value }} per second for the last 5 minutes
+  - name: honeypot_alerts
+    rules:
+      - alert: HighAttackRate
+        expr: sum(rate(honeypot_attack_attempts_total[5m])) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: High attack rate detected
+          description: Attack rate is {{ $value }} per second for the last 5 minutes
 
-  - alert: AssetDown
-    expr: up{job="honeypot-api"} == 0
-    for: 5m
-    labels:
-      severity: critical
-    annotations:
-      summary: Honeypot asset is down
-      description: Asset {{ $labels.instance }} has been down for 5 minutes
+      - alert: AssetDown
+        expr: up{job="honeypot-api"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Honeypot API is down
+          description: API target {{ $labels.instance }} has been down for 5 minutes
 
-  - alert: HighCPUUsage
-    expr: honeypot_cpu_usage_percent > 80
-    for: 10m
-    labels:
-      severity: warning
-    annotations:
-      summary: High CPU usage detected
-      description: CPU usage is at {{ $value }}%
+      - alert: HighCPUUsage
+        expr: honeypot_process_cpu_usage_percent > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: High API CPU usage detected
+          description: API process CPU usage is {{ $value }} percent
 
-  - alert: HighMemoryUsage
-    expr: honeypot_memory_usage_bytes / honeypot_memory_total_bytes * 100 > 80
-    for: 10m
-    labels:
-      severity: warning
-    annotations:
-      summary: High memory usage detected
-      description: Memory usage is at {{ $value }}%
+      - alert: HighMemoryUsage
+        expr: 100 * honeypot_process_memory_usage_bytes / clamp_min(honeypot_memory_limit_bytes, 1) > 80
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: High API memory usage detected
+          description: API process memory usage is {{ $value }} percent of its limit
 
-  - alert: APIHighErrorRate
-    expr: rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m]) * 100 > 5
-    for: 5m
-    labels:
-      severity: critical
-    annotations:
-      summary: High API error rate
-      description: Error rate is {{ $value }}% for the last 5 minutes
+      - alert: HighDiskUsage
+        expr: 100 * honeypot_disk_usage_bytes / clamp_min(honeypot_disk_total_bytes, 1) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: High API filesystem usage detected
+          description: API filesystem usage is {{ $value }} percent
 
-  - alert: SlowAPIResponse
-    expr: http_request_duration_seconds{quantile="0.9"} > 1
-    for: 5m
-    labels:
-      severity: warning
-    annotations:
-      summary: Slow API response times
-      description: 90th percentile of API response time is {{ $value }} seconds
+      - alert: APIHighErrorRate
+        expr: 100 * sum(rate(http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(http_requests_total[5m])), 0.001) > 5
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: High API error rate
+          description: Error rate is {{ $value }} percent for the last 5 minutes
+
+      - alert: SlowAPIResponse
+        expr: histogram_quantile(0.9, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Slow API response times
+          description: API response time p90 is {{ $value }} seconds

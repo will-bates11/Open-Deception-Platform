@@ -1,0 +1,87 @@
+metrics:
+  - name: up
+    type: gauge
+    unit: boolean
+    labels: [job, instance]
+    cardinality: one series per configured Prometheus scrape target
+    source: Prometheus scrape health
+  - name: http_requests_total
+    type: counter
+    unit: requests
+    labels: [method, route, status]
+    cardinality: HTTP methods and statuses are bounded; route is a FastAPI route template
+  - name: http_request_duration_seconds
+    type: histogram
+    unit: seconds
+    labels: [method, route]
+    cardinality: HTTP methods are bounded; route is a FastAPI route template
+  - name: honeypot_assets
+    type: gauge
+    unit: assets
+    labels: [asset_type, status]
+    cardinality: 8 asset types times 5 lifecycle states
+  - name: active_honeypots
+    type: gauge
+    unit: assets
+    labels: []
+    cardinality: 1
+  - name: honeypot_deployments_total
+    type: counter
+    unit: deployments
+    labels: [asset_type, outcome]
+    cardinality: 8 asset types times 2 outcomes
+  - name: honeypot_deployment_duration_seconds
+    type: histogram
+    unit: seconds
+    labels: [asset_type, outcome]
+    cardinality: 8 asset types times 2 outcomes
+  - name: honeypot_events_total
+    type: counter
+    unit: events
+    labels: [asset_type, event_category, severity]
+    cardinality: 8 asset types times 9 categories times 5 severities
+  - name: honeypot_alerts_total
+    type: counter
+    unit: events
+    labels: [severity]
+    cardinality: 5 severities
+  - name: honeypot_connections_total
+    type: counter
+    unit: connections
+    labels: [asset_type]
+    cardinality: 8 asset types
+  - name: honeypot_active_connections
+    type: gauge
+    unit: connections
+    labels: [asset_type]
+    cardinality: 8 asset types
+  - name: honeypot_attack_attempts_total
+    type: counter
+    unit: attacks
+    labels: [asset_type, attack_type]
+    cardinality: 8 asset types times 11 attack categories
+  - name: honeypot_process_cpu_usage_percent
+    type: gauge
+    unit: percent
+    labels: []
+    cardinality: 1
+  - name: honeypot_process_memory_usage_bytes
+    type: gauge
+    unit: bytes
+    labels: []
+    cardinality: 1
+  - name: honeypot_memory_limit_bytes
+    type: gauge
+    unit: bytes
+    labels: []
+    cardinality: 1
+  - name: honeypot_disk_usage_bytes
+    type: gauge
+    unit: bytes
+    labels: []
+    cardinality: 1
+  - name: honeypot_disk_total_bytes
+    type: gauge
+    unit: bytes
+    labels: []
+    cardinality: 1

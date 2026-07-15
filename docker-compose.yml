@@ -3,6 +3,7 @@ networks:
     driver: bridge
 
 volumes:
+  api-data:
   prometheus-data:
   grafana-data:
 
@@ -14,11 +15,13 @@ services:
     ports:
       - "5000:5000"
     env_file:
-      - .env
+      - path: .env.example
+      - path: .env
+        required: false
     volumes:
       - ./config:/app/config:ro
       - ./plugins:/app/plugins:ro
-      - ./data:/app/data
+      - api-data:/app/data
     networks:
       - odp-net
     restart: unless-stopped

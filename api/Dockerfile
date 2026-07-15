@@ -3,7 +3,7 @@ FROM python:3.11-slim AS builder
 
 WORKDIR /build
 
-COPY api/requirements.txt .
+COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Stage 2: runtime image
@@ -29,14 +29,14 @@ COPY config/ ./config/
 
 # Create non-root user
 RUN useradd --no-create-home --shell /bin/false appuser \
+    && mkdir -p /app/data \
     && chown -R appuser:appuser /app
 
 USER appuser
 
-WORKDIR /app/api
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=15s \
     CMD curl -f http://localhost:5000/health || exit 1
 
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "5000"]
+CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "5000"]

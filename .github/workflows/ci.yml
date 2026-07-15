@@ -81,3 +81,22 @@ jobs:
 
       - name: Build Telnet honeypot image
         run: docker build -f honeypots/telnet_honeypot/Dockerfile -t odp-telnet:ci honeypots/telnet_honeypot/
+
+      - name: Start clean Compose stack
+        run: docker compose up -d --build --wait --wait-timeout 180
+
+      - name: Exercise API and verify persistence
+        run: |
+          asset_id=$(python scripts/compose_smoke.py create)
+          test -n "$asset_id"
+          docker compose exec -T api test -s /app/data/open_deception.db
+          docker compose up -d --force-recreate --no-deps --wait --wait-timeout 120 api
+          python scripts/compose_smoke.py verify "$asset_id"
+
+      - name: Show Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop Compose stack
+        if: always()
+        run: docker compose down -v

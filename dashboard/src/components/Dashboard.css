@@ -116,6 +116,12 @@
   color: var(--text-primary);
 }
 
+.chart-domain {
+  margin: -0.35rem 0 1rem;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
 .chart-no-data {
   display: flex;
   justify-content: center;

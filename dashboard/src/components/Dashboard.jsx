@@ -8,6 +8,14 @@ import SourceIPTable from './SourceIPTable';
 import CredentialTable from './CredentialTable';
 import useAssets from '../hooks/useAssets';
 import { apiFetch } from '../utils/api';
+import {
+  TIME_RANGE_CONFIG,
+  TIME_RANGE_LABELS,
+  buildEmptyTimeSeries,
+  getChartDomainDescription,
+  getTimeFromIso,
+  processTimeSeriesData,
+} from '../utils/timeSeries';
 import './Dashboard.css';
 
 // Color palette for honeypot types in line chart
@@ -27,51 +35,6 @@ const ATTACK_TYPE_PALETTE = [
   '#a18cd1', '#fbc2eb',
 ];
 
-// Time range options in milliseconds
-const TIME_RANGES = {
-  '1h': 3600000,
-  '6h': 21600000,
-  '24h': 86400000,
-  '7d': 604800000,
-  '30d': 2592000000,
-};
-
-const TIME_RANGE_LABELS = ['1h', '6h', '24h', '7d', '30d'];
-
-// Build empty 24-hour time-series skeleton
-const buildEmptyTimeSeries = () => {
-  const data = [];
-  const now = new Date();
-  for (let i = 23; i >= 0; i--) {
-    const time = new Date(now);
-    time.setHours(now.getHours() - i, 0, 0, 0);
-    data.push({
-      time: time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      hourKey: `${time.getFullYear()}-${time.getMonth()}-${time.getDate()}-${time.getHours()}`,
-    });
-  }
-  return data;
-};
-
-// Process alerts into time-series data grouped by hour and honeypot_type
-const processTimeSeriesData = (alerts) => {
-  const timeSeries = buildEmptyTimeSeries();
-  const hourMap = {};
-  timeSeries.forEach(entry => {
-    hourMap[entry.hourKey] = entry;
-  });
-  alerts.forEach(alert => {
-    const ts = new Date(alert.timestamp);
-    const hourKey = `${ts.getFullYear()}-${ts.getMonth()}-${ts.getDate()}-${ts.getHours()}`;
-    const bucket = hourMap[hourKey];
-    if (bucket) {
-      const htype = (alert.honeypot_type || 'other').toLowerCase();
-      bucket[htype] = (bucket[htype] || 0) + 1;
-    }
-  });
-  return timeSeries.map(({ hourKey, ...rest }) => rest);
-};
-
 // Process alerts into attack-type distribution for pie chart
 const processAttackTypeData = (alerts) => {
   const counts = {};
@@ -86,16 +49,6 @@ const processAttackTypeData = (alerts) => {
       ...entry,
       color: ATTACK_TYPE_PALETTE[index % ATTACK_TYPE_PALETTE.length],
     }));
-};
-
-// Discover which honeypot types are present in alert data
-const discoverHoneypotTypes = (alerts) => {
-  const types = new Set();
-  alerts.forEach(alert => {
-    const htype = (alert.honeypot_type || 'other').toLowerCase();
-    types.add(htype);
-  });
-  return Array.from(types).sort();
 };
 
 const Dashboard = ({ role }) => {
@@ -119,22 +72,26 @@ const Dashboard = ({ role }) => {
     recentAlerts: assets.reduce((sum, a) => sum + (a.alerts || 0), 0),
   }), [assets]);
 
-  const timeFrom = new Date(Date.now() - TIME_RANGES[timeRange]).toISOString();
+  const timeFrom = getTimeFromIso(timeRange);
+  const chartDomain = getChartDomainDescription(timeRange, connectionData);
+  const xAxisInterval = Math.max(0, Math.ceil(connectionData.length / 6) - 1);
 
   const fetchAlerts = useCallback(async () => {
     try {
-      const currentTimeFrom = new Date(Date.now() - TIME_RANGES[timeRange]).toISOString();
+      const referenceTime = Date.now();
+      const currentTimeFrom = getTimeFromIso(timeRange, referenceTime);
       const result = await apiFetch(`/alerts?limit=200&time_from=${currentTimeFrom}`);
       const alerts = (result.data && result.data.alerts) || [];
+      const aggregation = processTimeSeriesData(alerts, timeRange, referenceTime);
 
-      setConnectionData(processTimeSeriesData(alerts));
-      setAttackTypeData(processAttackTypeData(alerts));
-      setHoneypotTypes(discoverHoneypotTypes(alerts));
+      setConnectionData(aggregation.data);
+      setAttackTypeData(processAttackTypeData(aggregation.alerts));
+      setHoneypotTypes(aggregation.honeypotTypes);
       setChartError(null);
     } catch (err) {
       console.error('Error fetching alerts:', err);
       setChartError('No data available');
-      setConnectionData(buildEmptyTimeSeries().map(({ hourKey, ...rest }) => rest));
+      setConnectionData(buildEmptyTimeSeries(timeRange));
       setAttackTypeData([]);
       setHoneypotTypes([]);
     }
@@ -182,6 +139,7 @@ const Dashboard = ({ role }) => {
               className={`time-range-btn${timeRange === label ? ' active' : ''}`}
               onClick={() => setTimeRange(label)}
               aria-pressed={timeRange === label}
+              aria-label={`${TIME_RANGE_CONFIG[label].rangeLabel}, ${TIME_RANGE_CONFIG[label].intervalLabel}`}
             >
               {label}
             </button>
@@ -216,6 +174,9 @@ const Dashboard = ({ role }) => {
       <div className="charts-grid">
         <div className="chart-card">
           <h3 className="chart-title">Connections Over Time</h3>
+          <p className="chart-domain" data-testid="chart-domain" aria-live="polite">
+            {chartDomain}
+          </p>
           {chartError ? (
             <div className="chart-no-data">{chartError}</div>
           ) : (
@@ -225,7 +186,7 @@ const Dashboard = ({ role }) => {
                 <XAxis
                   dataKey="time"
                   tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
-                  interval={3}
+                  interval={xAxisInterval}
                 />
                 <YAxis tick={{ fill: 'var(--text-secondary)', fontSize: 12 }} />
                 <Tooltip

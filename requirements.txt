@@ -26,6 +26,7 @@ slowapi~=0.1.9
 prometheus-client~=0.21
 python-json-logger~=3.2
 structlog~=24.4
+psutil~=6.1
 
 # Honeypot specific
 twisted~=24.11

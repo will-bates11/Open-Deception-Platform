@@ -13,7 +13,23 @@ services:
       context: .
       dockerfile: api/Dockerfile
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
+      # Built-in TCP honeypots. Management port 5000 remains separate.
+      - "2121:2121/tcp"
+      - "2222:2222/tcp"
+      - "2323:2323/tcp"
+      - "2525:2525/tcp"
+      - "3307:3307/tcp"
+      - "8080:8080/tcp"
+      # Bounded custom listener range. Change the matching .env value before startup.
+      - "${HONEYPOT_TCP_PORT_RANGE:-10000-10009}:${HONEYPOT_TCP_PORT_RANGE:-10000-10009}/tcp"
+      # DNS and bounded custom UDP listeners.
+      - "${HONEYPOT_DNS_HOST_PORT:-15353}:5353/udp"
+      - "${HONEYPOT_UDP_PORT_RANGE:-10000-10009}:${HONEYPOT_UDP_PORT_RANGE:-10000-10009}/udp"
+    environment:
+      HONEYPOT_BIND_HOST: 0.0.0.0
+      HONEYPOT_TCP_PORT_RANGE: ${HONEYPOT_TCP_PORT_RANGE:-10000-10009}
+      HONEYPOT_UDP_PORT_RANGE: ${HONEYPOT_UDP_PORT_RANGE:-10000-10009}
     env_file:
       - path: .env.example
       - path: .env
@@ -44,7 +60,7 @@ services:
       args:
         VITE_API_URL: http://localhost:5000
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - api
     networks:
@@ -65,7 +81,7 @@ services:
   prometheus:
     image: prom/prometheus:latest
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/rules:/etc/prometheus/rules:ro
@@ -90,7 +106,7 @@ services:
   grafana:
     image: grafana/grafana:latest
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro

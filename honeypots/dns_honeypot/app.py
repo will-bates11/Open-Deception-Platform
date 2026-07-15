@@ -181,7 +181,7 @@ class CustomDNSResolver(common.ResolverBase):
             "query_type_id": query_type_id,
             "source_ip": source_ip,
             "source_port": source_port,
-            "timestamp": self.honeypot._get_current_timestamp(),
+            "timestamp": self.honeypot._get_current_timestamp().isoformat(),
         }
 
         # Log the connection and dns_query event

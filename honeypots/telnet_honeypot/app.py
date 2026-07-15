@@ -140,7 +140,7 @@ class CustomTelnetProtocol(TelnetProtocol):
         client_info = {
             "ip": self.transport.getPeer().host,
             "port": self.transport.getPeer().port,
-            "timestamp": self.honeypot._get_current_timestamp(),
+            "timestamp": self.honeypot._get_current_timestamp().isoformat(),
         }
         self.honeypot.handle_connection(client_info)
         self.transport.write(self.prompt)
@@ -167,7 +167,7 @@ class CustomTelnetProtocol(TelnetProtocol):
                 "port": self.transport.getPeer().port,
                 "username": username_str,
                 "password": password_str,
-                "timestamp": self.honeypot._get_current_timestamp(),
+                "timestamp": self.honeypot._get_current_timestamp().isoformat(),
             }
             # Log the login attempt (kept for backwards compatibility)
             self.honeypot.log_event("telnet_login_attempt", client_info)
@@ -317,7 +317,7 @@ class CustomTelnetProtocol(TelnetProtocol):
         client_info = {
             "ip": self.transport.getPeer().host,
             "port": self.transport.getPeer().port,
-            "timestamp": self.honeypot._get_current_timestamp(),
+            "timestamp": self.honeypot._get_current_timestamp().isoformat(),
         }
         self.honeypot.log_event("telnet_connection_lost", client_info)
 

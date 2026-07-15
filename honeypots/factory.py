@@ -42,6 +42,22 @@ class HoneypotFactory:
         Returns:
             A BaseHoneypot instance, or None if creation failed.
         """
+        honeypot_id = config.get("id", "")
+        if honeypot_id in self._instances:
+            self.logger.error(f"Honeypot with ID {honeypot_id} already exists")
+            return None
+
+        honeypot = self.build_honeypot(config, event_callback)
+        if honeypot is not None:
+            self._instances[honeypot_id] = honeypot
+        return honeypot
+
+    def build_honeypot(
+        self,
+        config: Dict[str, Any],
+        event_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+    ) -> Optional[BaseHoneypot]:
+        """Build an unregistered honeypot for atomic runtime replacement."""
         try:
             honeypot_type = config.get("type", "").lower()
             honeypot_id = config.get("id", "")
@@ -54,13 +70,8 @@ class HoneypotFactory:
                 self.logger.error(f"Unsupported honeypot type: {honeypot_type}")
                 return None
 
-            if honeypot_id in self._instances:
-                self.logger.error(f"Honeypot with ID {honeypot_id} already exists")
-                return None
-
             honeypot_class = self._honeypot_classes[honeypot_type]
             honeypot = honeypot_class(config, event_callback=event_callback)
-            self._instances[honeypot_id] = honeypot
 
             self.logger.info(f"Created {honeypot_type} honeypot with ID {honeypot_id}")
             return honeypot
@@ -68,6 +79,10 @@ class HoneypotFactory:
         except Exception as e:
             self.logger.error(f"Failed to create honeypot: {e}")
             return None
+
+    def replace_honeypot(self, honeypot_id: str, honeypot: BaseHoneypot) -> None:
+        """Replace the registered runtime after its listener starts successfully."""
+        self._instances[honeypot_id] = honeypot
 
     def get_honeypot(self, honeypot_id: str) -> Optional[BaseHoneypot]:
         """Get a honeypot instance by ID."""

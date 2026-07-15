@@ -449,6 +449,8 @@ async def update_asset_config(
         result = orchestrator.update_asset_config(asset_id, config)
         _audit_admin_success(request, user, "asset_config_update", asset_id)
         return ApiResponse(success=True, message=f"Asset {asset_id} configuration updated successfully", data=result)
+    except DeploymentError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise _internal_error(e, "Error updating asset config")
 

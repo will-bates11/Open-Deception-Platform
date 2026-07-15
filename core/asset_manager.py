@@ -79,10 +79,13 @@ class AssetManager:
         if self._use_db:
             # When using the DB backend, _save_to_db is called per-asset instead
             return
+        temp_path = self.storage_path.with_suffix(self.storage_path.suffix + ".tmp")
         try:
-            with open(self.storage_path, "w") as f:
+            with open(temp_path, "w") as f:
                 json.dump(self.assets, f, indent=2)
+            temp_path.replace(self.storage_path)
         except Exception as e:
+            temp_path.unlink(missing_ok=True)
             self.logger.error(f"Error saving assets: {e}")
             raise AssetManagerError(f"Failed to save assets: {e}")
 
@@ -257,11 +260,17 @@ class AssetManager:
             if asset_id not in self.assets:
                 raise AssetNotFoundError(f"Asset {asset_id} not found")
 
+            previous_asset = self.assets[asset_id]
             if self._use_db:
                 self._save_to_db(asset)
-            self.assets[asset_id] = asset
-            if not self._use_db:
-                self._save_assets()
+                self.assets[asset_id] = asset
+            else:
+                self.assets[asset_id] = asset
+                try:
+                    self._save_assets()
+                except Exception:
+                    self.assets[asset_id] = previous_asset
+                    raise
             self.logger.info(f"Updated asset {asset_id}")
             return asset
         except AssetNotFoundError:

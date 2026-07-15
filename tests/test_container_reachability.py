@@ -92,6 +92,17 @@ def _wait_for_probe(asset_type, port=None, timeout=15):
     raise AssertionError(f"{asset_type} was not reachable from outside the API container: {last_error}")
 
 
+def _wait_for_tcp_close(port, timeout=15):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            _probe_tcp("http", port)
+        except (AssertionError, OSError):
+            return
+        time.sleep(0.25)
+    raise AssertionError(f"HTTP listener on port {port} remained reachable after the update")
+
+
 def test_every_supported_protocol_is_reachable_from_the_host():
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
     status, _ = _request(
@@ -106,6 +117,7 @@ def test_every_supported_protocol_is_reachable_from_the_host():
     assert status == 200
 
     asset_ids = []
+    asset_ids_by_type = {}
     try:
         for asset_type in DEFAULT_PORTS:
             status, payload = _request(opener, "POST", "/assets", {"type": asset_type, "config": {}})
@@ -113,7 +125,23 @@ def test_every_supported_protocol_is_reachable_from_the_host():
             asset_id = payload.get("data", {}).get("id")
             assert asset_id
             asset_ids.append(asset_id)
+            asset_ids_by_type[asset_type] = asset_id
             _wait_for_probe(asset_type)
+
+        # Configuration updates must move the live listener and return the
+        # effective runtime configuration, not only change stored metadata.
+        status, payload = _request(
+            opener,
+            "PUT",
+            f"/assets/{asset_ids_by_type['http']}/config",
+            {"port": CUSTOM_RANGE_PORT + 1, "response_type": "nginx"},
+        )
+        assert status == 200
+        assert payload["data"]["status"] == "running"
+        assert payload["data"]["config"]["port"] == CUSTOM_RANGE_PORT + 1
+        assert payload["data"]["config"]["response_type"] == "nginx"
+        _wait_for_tcp_close(DEFAULT_PORTS["http"])
+        _wait_for_probe("http", CUSTOM_RANGE_PORT + 1)
 
         # The same custom number is valid for one TCP and one UDP listener.
         for asset_type in ("http", "dns"):

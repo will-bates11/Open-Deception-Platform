@@ -3,7 +3,7 @@ import AssetManager from '../components/AssetManager';
 import useAssets from '../hooks/useAssets';
 import { API_BASE_URL } from '../utils/config';
 
-const AssetsPage = () => {
+const AssetsPage = ({ role }) => {
   const { assets, refetch } = useAssets(30000);
 
   useEffect(() => {
@@ -17,6 +17,7 @@ const AssetsPage = () => {
           assets={assets}
           onAssetUpdate={refetch}
           apiBase={API_BASE_URL}
+          canManage={role === 'admin'}
         />
       </div>
     </div>

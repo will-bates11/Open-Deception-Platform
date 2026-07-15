@@ -52,6 +52,21 @@ Please do **NOT** create public GitHub issues for security vulnerabilities.
 
 ### API Security
 
+#### Role permissions
+
+| Capability | Admin | Viewer |
+| --- | --- | --- |
+| View assets and asset status | Yes | Yes |
+| Deploy, remove, or reconfigure assets | Yes | No |
+| View plugins | Yes | Yes |
+| Enable or disable plugins | Yes | No |
+| View alerts and alert streams | Yes | Yes |
+| View source and session analytics | Yes | Yes |
+| View captured usernames and plaintext passwords | Yes | No |
+| Log out the current session | Yes | Yes |
+
+Authenticated users without a recognized role receive `403 Forbidden` for role-protected operations. Administrative successes and authorization denials are written to the application audit log.
+
 1. **Rate Limiting**:
    - Implement rate limiting on all API endpoints
    - Configure appropriate thresholds for your deployment

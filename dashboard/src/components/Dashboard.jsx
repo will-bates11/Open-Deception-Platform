@@ -105,7 +105,7 @@ const getAuthHeaders = () => {
 
 const API_BASE = API_BASE_URL;
 
-const Dashboard = () => {
+const Dashboard = ({ role }) => {
   const [connectionData, setConnectionData] = useState([]);
   const [attackTypeData, setAttackTypeData] = useState([]);
   const [honeypotTypes, setHoneypotTypes] = useState([]);
@@ -316,7 +316,7 @@ const Dashboard = () => {
       <div className="dashboard-section-header">
         <h2 className="dashboard-section-title">Security Analytics</h2>
         <p className="dashboard-section-subtitle">
-          Top attacker sources and captured credentials
+          {role === 'admin' ? 'Top attacker sources and captured credentials' : 'Top attacker sources'}
         </p>
       </div>
       <div className="analytics-grid">
@@ -326,16 +326,18 @@ const Dashboard = () => {
           compact={!sourcesExpanded}
           onViewAll={() => setSourcesExpanded(true)}
         />
-        <CredentialTable
-          apiBase={API_BASE}
-          timeFrom={timeFrom}
-          compact={!credentialsExpanded}
-          onViewAll={() => setCredentialsExpanded(true)}
-        />
+        {role === 'admin' && (
+          <CredentialTable
+            apiBase={API_BASE}
+            timeFrom={timeFrom}
+            compact={!credentialsExpanded}
+            onViewAll={() => setCredentialsExpanded(true)}
+          />
+        )}
       </div>
 
       {/* Collapse buttons when expanded */}
-      {(sourcesExpanded || credentialsExpanded) && (
+      {(sourcesExpanded || (role === 'admin' && credentialsExpanded)) && (
         <div className="analytics-collapse-row">
           {sourcesExpanded && (
             <button
@@ -345,7 +347,7 @@ const Dashboard = () => {
               Collapse Source IPs
             </button>
           )}
-          {credentialsExpanded && (
+          {role === 'admin' && credentialsExpanded && (
             <button
               className="analytics-collapse-btn"
               onClick={() => setCredentialsExpanded(false)}

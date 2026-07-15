@@ -7,7 +7,7 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from queue import Empty, Queue
-from typing import Any, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, Optional
 
 import jwt
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, status
@@ -32,6 +32,7 @@ from api.auth import (
     get_password_hash,
     verify_password,
 )
+from api.authorization import Permission, role_has_permission
 from api.config import settings, validate_startup_security
 from api.database import User, get_db, init_db
 from core.logging_service import setup_logging
@@ -69,6 +70,7 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str
+    role: str
 
 
 # In-memory token revocation blacklist
@@ -225,6 +227,48 @@ async def get_current_user(
         )
 
 
+def require_permission(permission: Permission) -> Callable[..., Awaitable[Dict]]:
+    """Create a dependency that authorizes an authenticated role."""
+
+    async def authorize(request: Request, user: Dict = Depends(get_current_user)) -> Dict:
+        role = user.get("role")
+        if not role_has_permission(role, permission):
+            logger.warning(
+                "audit authorization_denied permission=%s method=%s path=%s user=%s role=%s ip=%s",
+                permission.value,
+                request.method,
+                request.url.path,
+                user.get("username"),
+                role or "missing",
+                request.client.host if request.client else "unknown",
+            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+        return user
+
+    return authorize
+
+
+require_assets_read = require_permission(Permission.ASSETS_READ)
+require_assets_manage = require_permission(Permission.ASSETS_MANAGE)
+require_plugins_read = require_permission(Permission.PLUGINS_READ)
+require_plugins_manage = require_permission(Permission.PLUGINS_MANAGE)
+require_alerts_read = require_permission(Permission.ALERTS_READ)
+require_analytics_read = require_permission(Permission.ANALYTICS_READ)
+require_credentials_read = require_permission(Permission.CREDENTIALS_READ)
+
+
+def _audit_admin_success(request: Request, user: Dict, action: str, target: str) -> None:
+    """Record a successful privileged operation."""
+    logger.info(
+        "audit administrative_action outcome=success action=%s target=%s user=%s role=%s ip=%s",
+        action,
+        target,
+        user.get("username"),
+        user.get("role"),
+        request.client.host if request.client else "unknown",
+    )
+
+
 def _internal_error(e: Exception, context: str) -> HTTPException:
     """Return a safe 500 HTTPException unless debug details are explicitly enabled."""
     logging.error(f"{context}: {e}")
@@ -272,7 +316,7 @@ async def login(request: Request, response: Response, body: LoginRequest, db: Se
     )
 
     logger.info("audit login user=%s ip=%s", user.username, request.client.host if request.client else "unknown")
-    return LoginResponse(access_token=access_token, token_type="bearer")
+    return LoginResponse(access_token=access_token, token_type="bearer", role=role)
 
 
 @app.post("/auth/logout")
@@ -317,7 +361,7 @@ async def metrics():
 
 @app.get("/assets", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def list_assets(request: Request, user: Dict = Depends(get_current_user)):
+async def list_assets(request: Request, user: Dict = Depends(require_assets_read)):
     """List all deployed assets"""
     try:
         assets_by_id = orchestrator.list_assets() or {}
@@ -336,12 +380,7 @@ async def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dic
     """Shared deploy logic used by canonical and deprecated endpoints."""
     try:
         result = orchestrator.deploy_asset(body.type, body.config)
-        logger.info(
-            "audit deploy type=%s asset_id=%s user=%s",
-            body.type,
-            result.get("id"),
-            user.get("username"),
-        )
+        _audit_admin_success(request, user, "asset_deploy", str(result.get("id") or body.type))
         return ApiResponse(success=True, message=f"Asset {body.type} deployed successfully", data=result)
     except DeploymentError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -353,7 +392,7 @@ async def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiRe
     """Shared remove logic used by canonical and deprecated endpoints."""
     try:
         result = orchestrator.remove_asset(asset_id)
-        logger.info("audit remove asset_id=%s user=%s", asset_id, user.get("username"))
+        _audit_admin_success(request, user, "asset_remove", asset_id)
         return ApiResponse(success=True, message=f"Asset {asset_id} removed successfully", data=result)
     except Exception as e:
         raise _internal_error(e, "Error removing asset")
@@ -361,28 +400,28 @@ async def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiRe
 
 @app.post("/assets", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def create_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(get_current_user)):
+async def create_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
     """Deploy a new asset."""
     return await _do_deploy_asset(request, body, user)
 
 
 @app.delete("/assets/{asset_id}", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def delete_asset(request: Request, asset_id: str, user: Dict = Depends(get_current_user)):
+async def delete_asset(request: Request, asset_id: str, user: Dict = Depends(require_assets_manage)):
     """Remove an existing asset."""
     return await _do_remove_asset(request, asset_id, user)
 
 
 @app.post("/assets/deploy", response_model=ApiResponse, deprecated=True)
 @limiter.limit("120/minute")
-async def deploy_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(get_current_user)):
+async def deploy_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
     """Deprecated: use POST /assets instead."""
     return await _do_deploy_asset(request, body, user)
 
 
 @app.post("/assets/remove", response_model=ApiResponse, deprecated=True)
 @limiter.limit("120/minute")
-async def remove_asset(request: Request, body: AssetRemoveRequest, user: Dict = Depends(get_current_user)):
+async def remove_asset(request: Request, body: AssetRemoveRequest, user: Dict = Depends(require_assets_manage)):
     """Deprecated: use DELETE /assets/{id} instead."""
     if not body.id or not isinstance(body.id, str):
         raise HTTPException(status_code=422, detail="Field 'id' is required")
@@ -391,7 +430,7 @@ async def remove_asset(request: Request, body: AssetRemoveRequest, user: Dict = 
 
 @app.get("/assets/{asset_id}", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def get_asset_status(request: Request, asset_id: str, user: Dict = Depends(get_current_user)):
+async def get_asset_status(request: Request, asset_id: str, user: Dict = Depends(require_assets_read)):
     """Get the status of a specific asset"""
     try:
         result = orchestrator.get_asset_status(asset_id)
@@ -403,11 +442,12 @@ async def get_asset_status(request: Request, asset_id: str, user: Dict = Depends
 @app.put("/assets/{asset_id}/config", response_model=ApiResponse)
 @limiter.limit("120/minute")
 async def update_asset_config(
-    request: Request, asset_id: str, config: Dict[str, Any], user: Dict = Depends(get_current_user)
+    request: Request, asset_id: str, config: Dict[str, Any], user: Dict = Depends(require_assets_manage)
 ):
     """Update the configuration of an existing asset"""
     try:
         result = orchestrator.update_asset_config(asset_id, config)
+        _audit_admin_success(request, user, "asset_config_update", asset_id)
         return ApiResponse(success=True, message=f"Asset {asset_id} configuration updated successfully", data=result)
     except Exception as e:
         raise _internal_error(e, "Error updating asset config")
@@ -415,7 +455,7 @@ async def update_asset_config(
 
 @app.get("/plugins", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def list_plugins(request: Request, user: Dict = Depends(get_current_user)):
+async def list_plugins(request: Request, user: Dict = Depends(require_plugins_read)):
     """List all loaded plugins"""
     try:
         plugins = orchestrator.plugin_manager.get_plugins()
@@ -429,10 +469,11 @@ async def list_plugins(request: Request, user: Dict = Depends(get_current_user))
 
 @app.post("/plugins/{plugin_name}/enable", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends(get_current_user)):
+async def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
     """Enable a plugin"""
     try:
         orchestrator.plugin_manager.enable_plugin(plugin_name)
+        _audit_admin_success(request, user, "plugin_enable", plugin_name)
         return ApiResponse(success=True, message=f"Plugin {plugin_name} enabled successfully")
     except Exception as e:
         raise _internal_error(e, "Error enabling plugin")
@@ -440,10 +481,11 @@ async def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends
 
 @app.post("/plugins/{plugin_name}/disable", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def disable_plugin(request: Request, plugin_name: str, user: Dict = Depends(get_current_user)):
+async def disable_plugin(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
     """Disable a plugin"""
     try:
         orchestrator.plugin_manager.disable_plugin(plugin_name)
+        _audit_admin_success(request, user, "plugin_disable", plugin_name)
         return ApiResponse(success=True, message=f"Plugin {plugin_name} disabled successfully")
     except Exception as e:
         raise _internal_error(e, "Error disabling plugin")
@@ -462,7 +504,7 @@ async def get_alerts(
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
     source_ip: Optional[str] = Query(default=None, description="Filter by source IP address"),
     session_id: Optional[str] = Query(default=None, description="Filter by session ID"),
-    user: Dict = Depends(get_current_user),
+    user: Dict = Depends(require_alerts_read),
 ):
     """Get recent alerts/events with optional filtering."""
     try:
@@ -491,7 +533,7 @@ async def get_alerts(
 
 
 @app.get("/alerts/stream")
-async def alerts_stream(user: Dict = Depends(get_current_user)):
+async def alerts_stream(user: Dict = Depends(require_alerts_read)):
     """SSE endpoint that streams new events in real-time."""
 
     async def event_generator():
@@ -534,10 +576,11 @@ async def analytics_credentials(
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of credential combos to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
-    user: Dict = Depends(get_current_user),
+    user: Dict = Depends(require_credentials_read),
 ):
     """Get top username/password combinations from auth events."""
     try:
+        _audit_admin_success(request, user, "credential_analytics_read", "captured_credentials")
         if not orchestrator.event_bus.has_persistent_storage:
             return {
                 "success": True,
@@ -560,7 +603,7 @@ async def analytics_sources(
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of source IPs to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
-    user: Dict = Depends(get_current_user),
+    user: Dict = Depends(require_analytics_read),
 ):
     """Get top source IPs by event count."""
     try:
@@ -586,7 +629,7 @@ async def analytics_sessions(
     limit: int = Query(default=50, ge=1, le=200, description="Maximum number of sessions to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
-    user: Dict = Depends(get_current_user),
+    user: Dict = Depends(require_analytics_read),
 ):
     """Get recent session summaries grouped by session_id."""
     try:

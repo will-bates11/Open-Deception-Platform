@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -6,8 +6,10 @@ import {
 } from 'recharts';
 import SourceIPTable from './SourceIPTable';
 import CredentialTable from './CredentialTable';
+import DataState from './ui/DataState';
 import useDashboardSummary from '../hooks/useDashboardSummary';
 import { apiFetch } from '../utils/api';
+import { getCollectionState } from '../utils/dataState';
 import {
   TIME_RANGE_CONFIG,
   TIME_RANGE_LABELS,
@@ -55,7 +57,9 @@ const Dashboard = ({ role }) => {
   const [connectionData, setConnectionData] = useState([]);
   const [attackTypeData, setAttackTypeData] = useState([]);
   const [honeypotTypes, setHoneypotTypes] = useState([]);
+  const [chartLoading, setChartLoading] = useState(true);
   const [chartError, setChartError] = useState(null);
+  const chartRangeRef = useRef(null);
   const [timeRange, setTimeRange] = useState('24h');
 
   // Analytics table expansion state
@@ -73,8 +77,15 @@ const Dashboard = ({ role }) => {
   const timeFrom = getTimeFromIso(timeRange);
   const chartDomain = getChartDomainDescription(timeRange, connectionData);
   const xAxisInterval = Math.max(0, Math.ceil(connectionData.length / 6) - 1);
+  const chartState = getCollectionState({
+    loading: chartLoading,
+    error: chartError,
+    hasData: chartRangeRef.current === timeRange,
+  });
+  const canRenderCharts = ['ready', 'partial'].includes(chartState.kind);
 
   const fetchAlerts = useCallback(async () => {
+    setChartLoading(true);
     try {
       const referenceTime = Date.now();
       const currentTimeFrom = getTimeFromIso(timeRange, referenceTime);
@@ -85,13 +96,18 @@ const Dashboard = ({ role }) => {
       setConnectionData(aggregation.data);
       setAttackTypeData(processAttackTypeData(aggregation.alerts));
       setHoneypotTypes(aggregation.honeypotTypes);
+      chartRangeRef.current = timeRange;
       setChartError(null);
     } catch (err) {
       console.error('Error fetching alerts:', err);
-      setChartError('No data available');
-      setConnectionData(buildEmptyTimeSeries(timeRange));
-      setAttackTypeData([]);
-      setHoneypotTypes([]);
+      setChartError(err);
+      if (chartRangeRef.current !== timeRange) {
+        setConnectionData(buildEmptyTimeSeries(timeRange));
+        setAttackTypeData([]);
+        setHoneypotTypes([]);
+      }
+    } finally {
+      setChartLoading(false);
     }
   }, [timeRange]);
 
@@ -133,7 +149,7 @@ const Dashboard = ({ role }) => {
             data-testid="summary-refresh-state"
             data-state={summaryState}
             aria-live="polite"
-            title={summaryError || undefined}
+            title={summaryError?.message || undefined}
           >
             {refreshMessage}
           </div>
@@ -199,9 +215,13 @@ const Dashboard = ({ role }) => {
           <p className="chart-domain" data-testid="chart-domain" aria-live="polite">
             {chartDomain}
           </p>
-          {chartError ? (
-            <div className="chart-no-data">{chartError}</div>
+          {!canRenderCharts ? (
+            <DataState state={chartState} onRetry={fetchAlerts} />
           ) : (
+            <>
+            {chartState.kind === 'partial' && (
+              <DataState state={chartState} onRetry={fetchAlerts} compact />
+            )}
             <ResponsiveContainer width="100%" height={300}>
               <LineChart data={connectionData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" />
@@ -244,16 +264,26 @@ const Dashboard = ({ role }) => {
                 )}
               </LineChart>
             </ResponsiveContainer>
+            </>
           )}
         </div>
 
         <div className="chart-card">
           <h3 className="chart-title">Attack Types</h3>
-          {chartError ? (
-            <div className="chart-no-data">{chartError}</div>
-          ) : attackTypeData.length === 0 ? (
-            <div className="chart-no-data">No attack data recorded yet</div>
+          {!canRenderCharts ? (
+            <DataState state={chartState} onRetry={fetchAlerts} />
           ) : (
+            <>
+            {chartState.kind === 'partial' && (
+              <DataState state={chartState} onRetry={fetchAlerts} compact />
+            )}
+            {attackTypeData.length === 0 ? (
+              <DataState
+                state={{ kind: 'empty', stale: false }}
+                emptyTitle="No attack activity"
+                emptyDescription="No events were recorded in the selected time range."
+              />
+            ) : (
             <ResponsiveContainer width="100%" height={300}>
               <PieChart>
                 <Pie
@@ -279,6 +309,8 @@ const Dashboard = ({ role }) => {
                 <Legend />
               </PieChart>
             </ResponsiveContainer>
+            )}
+            </>
           )}
         </div>
       </div>

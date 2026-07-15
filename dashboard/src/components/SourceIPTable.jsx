@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../utils/api';
+import { getCollectionState } from '../utils/dataState';
+import DataState from './ui/DataState';
 
 const PAGE_SIZE = 10;
 
@@ -34,7 +36,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
       setSources(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Error fetching source IPs:', err);
-      setError('Failed to load source IP data');
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -118,20 +120,17 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
     URL.revokeObjectURL(url);
   };
 
-  if (loading) {
+  const dataState = getCollectionState({ loading, error, hasData: sources.length > 0 });
+  if (!['ready', 'partial'].includes(dataState.kind)) {
     return (
       <div className="analytics-card">
         <h3 className="analytics-card-title">Top Source IPs</h3>
-        <div className="analytics-loading">Loading...</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="analytics-card">
-        <h3 className="analytics-card-title">Top Source IPs</h3>
-        <div className="analytics-error">{error}</div>
+        <DataState
+          state={dataState}
+          onRetry={fetchSources}
+          emptyTitle="No source activity"
+          emptyDescription="No source addresses were recorded in the selected time range."
+        />
       </div>
     );
   }
@@ -230,9 +229,13 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
                 })}
               </tbody>
             </table>
-          </div>
+      </div>
 
-          {!compact && (
+      {dataState.kind === 'partial' && (
+        <DataState state={dataState} onRetry={fetchSources} compact />
+      )}
+
+      {!compact && (
             <div className="analytics-pagination">
               <span className="analytics-total">{sorted.length} result{sorted.length !== 1 ? 's' : ''}</span>
               <div className="pagination-controls">

@@ -3,16 +3,60 @@ import { clearLoggedIn, setAuthMessage } from './auth';
 
 export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
 
+export class ApiError extends Error {
+  constructor(message, { kind = 'server-error', status = null, technicalMessage = '', cause } = {}) {
+    super(message, { cause });
+    this.name = 'ApiError';
+    this.kind = kind;
+    this.status = status;
+    this.technicalMessage = technicalMessage;
+  }
+}
+
+const responseError = async (response) => {
+  const errorData = await response.json().catch(() => ({}));
+  const technicalMessage = errorData.detail || errorData.message || response.statusText;
+
+  if (response.status === 403) {
+    return new ApiError('You do not have permission to view this data.', {
+      kind: 'forbidden',
+      status: response.status,
+      technicalMessage,
+    });
+  }
+  if (response.status >= 500) {
+    return new ApiError('The platform could not complete this request.', {
+      kind: 'server-error',
+      status: response.status,
+      technicalMessage,
+    });
+  }
+  return new ApiError(technicalMessage || 'The request could not be completed.', {
+    kind: 'request-error',
+    status: response.status,
+    technicalMessage,
+  });
+};
+
 export async function apiFetch(path, options = {}) {
   const url = `${API_BASE_URL}${path}`;
-  const response = await fetch(url, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+      },
+    });
+  } catch (error) {
+    throw new ApiError('The platform is offline or unreachable.', {
+      kind: 'offline',
+      technicalMessage: error.message,
+      cause: error,
+    });
+  }
 
   if (response.status === 401) {
     clearLoggedIn();
@@ -20,12 +64,14 @@ export async function apiFetch(path, options = {}) {
     if (window.location.pathname !== '/login') {
       window.location.href = '/login';
     }
-    throw new Error(SESSION_EXPIRED_MESSAGE);
+    throw new ApiError(SESSION_EXPIRED_MESSAGE, {
+      kind: 'unauthorized',
+      status: response.status,
+    });
   }
 
   if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.detail || errorData.message || `HTTP ${response.status}: ${response.statusText}`);
+    throw await responseError(response);
   }
 
   return response.json();

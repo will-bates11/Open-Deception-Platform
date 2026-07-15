@@ -29,4 +29,34 @@ describe('role-aware asset controls', () => {
     expect(html).toContain('Deploy New Asset');
     expect(html).toContain('>Remove<');
   });
+
+  it('does not present an unavailable asset request as a valid zero state', () => {
+    const html = renderToStaticMarkup(
+      <AssetManager
+        assets={[]}
+        onAssetUpdate={vi.fn()}
+        canManage
+        dataState={{ kind: 'offline', stale: false }}
+      />,
+    );
+
+    expect(html).toContain('Deployed Assets (Unavailable)');
+    expect(html).toContain('Platform unavailable');
+    expect(html).not.toContain('No assets deployed');
+  });
+
+  it('preserves last known assets and marks them stale after a failed refresh', () => {
+    const html = renderToStaticMarkup(
+      <AssetManager
+        assets={[asset]}
+        onAssetUpdate={vi.fn()}
+        canManage
+        dataState={{ kind: 'partial', stale: true, cause: 'server-error' }}
+      />,
+    );
+
+    expect(html).toContain('Showing saved data');
+    expect(html).toContain('HTTP Honeypot');
+    expect(html).toContain('Deployed Assets (1)');
+  });
 });

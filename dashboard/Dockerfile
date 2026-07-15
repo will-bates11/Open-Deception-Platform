@@ -1,32 +1,23 @@
 # Stage 1: Build the React application
-FROM node:20-slim AS build
+FROM node:22-slim AS build
 
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
 COPY . .
-ARG REACT_APP_API_URL=http://localhost:5000
-ENV REACT_APP_API_URL=$REACT_APP_API_URL
+ARG VITE_API_URL=http://localhost:5000
+ENV VITE_API_URL=$VITE_API_URL
 RUN npm run build
 
 # Stage 2: Serve the built static files
-FROM node:20-slim
+FROM nginx:1.29-alpine
 
-RUN npm install -g serve
-
-# Create non-root user
-RUN useradd --no-create-home --shell /bin/false appuser
-
-WORKDIR /app
-COPY --from=build /app/build ./build
-RUN chown -R appuser:appuser /app
-
-USER appuser
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 3000
 
-# Node.js-based health check (no curl/wget needed)
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=20s \
-    CMD node -e "require('http').get('http://localhost:3000', (r) => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"
+    CMD wget --quiet --spider http://127.0.0.1:3000/ || exit 1
 
-CMD ["serve", "-s", "build", "-l", "3000"]
+CMD ["nginx", "-g", "daemon off;"]

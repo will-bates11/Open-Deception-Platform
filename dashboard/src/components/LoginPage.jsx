@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useTheme } from '../ThemeContext';
 import { setLoggedIn } from '../utils/auth';
+import { API_BASE_URL } from '../utils/config';
 import './LoginPage.css';
 
 const LoginPage = ({ onLogin }) => {
@@ -10,7 +11,7 @@ const LoginPage = ({ onLogin }) => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+  const API_BASE = API_BASE_URL;
 
   const handleSubmit = async (e) => {
     e.preventDefault();

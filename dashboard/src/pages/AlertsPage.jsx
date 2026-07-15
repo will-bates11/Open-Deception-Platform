@@ -1,7 +1,8 @@
 import React, { useEffect } from 'react';
 import AlertList from '../components/AlertList';
+import { API_BASE_URL } from '../utils/config';
 
-const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+const API_BASE = API_BASE_URL;
 
 const AlertsPage = () => {
   useEffect(() => {

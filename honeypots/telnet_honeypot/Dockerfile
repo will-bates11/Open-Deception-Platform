@@ -5,7 +5,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 COPY app.py .
-RUN pip install --no-cache-dir "twisted[conch]~=24.11"
+RUN pip install --no-cache-dir "twisted[conch]==26.4.0"
 
 RUN useradd --no-create-home --shell /bin/false appuser \
     && chown -R appuser:appuser /app

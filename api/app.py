@@ -9,11 +9,11 @@ from pathlib import Path
 from queue import Empty, Queue
 from typing import Any, Dict, Optional
 
+import jwt
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, StrictStr
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -217,7 +217,7 @@ async def get_current_user(
                 headers={"WWW-Authenticate": "Bearer"},
             )
         return {"username": username, "role": payload.get("role"), "_token": token}
-    except JWTError:
+    except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",

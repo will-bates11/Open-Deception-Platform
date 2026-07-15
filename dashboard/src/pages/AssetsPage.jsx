@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import AssetManager from '../components/AssetManager';
 import useAssets from '../hooks/useAssets';
+import { API_BASE_URL } from '../utils/config';
 
 const AssetsPage = () => {
   const { assets, refetch } = useAssets(30000);
@@ -15,7 +16,7 @@ const AssetsPage = () => {
         <AssetManager
           assets={assets}
           onAssetUpdate={refetch}
-          apiBase={process.env.REACT_APP_API_URL || 'http://localhost:5000'}
+          apiBase={API_BASE_URL}
         />
       </div>
     </div>

@@ -1,10 +1,10 @@
 .PHONY: install dev-install run test lint format check clean setup
 
 install:
-	pip install -r requirements.txt
+	pip install --require-hashes -r requirements.lock
 
 dev-install: install
-	pip install -r dev-requirements.txt
+	pip install --require-hashes -r dev-requirements.lock
 
 run:
 	uvicorn api.app:app --host 0.0.0.0 --port 5000 --reload

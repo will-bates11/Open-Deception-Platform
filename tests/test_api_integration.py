@@ -229,7 +229,7 @@ class TestAuthFlowIntegration(unittest.TestCase):
 
     def test_jwt_token_has_correct_claims(self):
         """The JWT returned by login should contain sub, role, and exp claims."""
-        from jose import jwt
+        import jwt
 
         from api.auth import ALGORITHM, SECRET_KEY
 

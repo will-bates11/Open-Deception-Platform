@@ -5,26 +5,20 @@
   "dependencies": {
     "lucide-react": "^0.474.0",
     "react": "^18.0.0",
-    "yaml": "^2.8.3",
     "react-dom": "^18.0.0",
-    "react-router-dom": "^7.13.1",
-    "react-scripts": "^5.0.1",
-    "recharts": "^3.7.0"
+    "react-router-dom": "^7.18.1",
+    "recharts": "^3.7.0",
+    "yaml": "^2.8.3"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.0.3",
+    "vite": "^8.1.4",
+    "vitest": "^4.1.10"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build"
-  },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
+    "start": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "test": "vitest run",
+    "audit": "npm audit --omit=dev --audit-level=high"
   }
 }

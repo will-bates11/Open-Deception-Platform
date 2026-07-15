@@ -76,8 +76,64 @@ jobs:
         run: |
           npm ci
           npm audit --omit=dev --audit-level=high
-          npm test
-          npm run build
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: dashboard
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: dashboard
+        run: npm run lint
+
+      - name: Run frontend tests with coverage
+        working-directory: dashboard
+        run: npm run test:coverage
+
+      - name: Build frontend
+        working-directory: dashboard
+        run: npm run build
+
+      - name: Install Chromium
+        working-directory: dashboard
+        run: npm run e2e:install
+
+      - name: Start real platform stack
+        run: docker compose up -d --build --wait --wait-timeout 180
+
+      - name: Run real API browser and accessibility tests
+        working-directory: dashboard
+        run: npm run e2e
+
+      - name: Show platform logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Publish frontend failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-failure-artifacts
+          path: |
+            dashboard/test-results/**/*.png
+            dashboard/test-results/e2e.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop platform stack
+        if: always()
+        run: docker compose down -v
 
   docker-build:
     runs-on: ubuntu-latest

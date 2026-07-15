@@ -135,7 +135,11 @@ export const processTimeSeriesData = (alerts, rangeKey, referenceTime = Date.now
   });
 
   return {
-    data: timeSeries.map(({ bucketStartMs, bucketEndMs, ...bucket }) => bucket),
+    data: timeSeries.map(({
+      bucketStartMs: _bucketStartMs,
+      bucketEndMs: _bucketEndMs,
+      ...bucket
+    }) => bucket),
     honeypotTypes: discoveredTypes,
     alerts: inRangeAlerts,
   };

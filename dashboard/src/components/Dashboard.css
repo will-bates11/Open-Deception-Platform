@@ -5,7 +5,7 @@
 }
 
 .dashboard-header {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, #4f5fbf 0%, #764ba2 100%);
   color: white;
   padding: 2rem;
   display: flex;
@@ -201,7 +201,7 @@
 }
 
 .retry-btn {
-  background: #667eea;
+  background: #4f5fbf;
   color: white;
   border: none;
   padding: 0.5rem 1rem;
@@ -261,7 +261,7 @@
 }
 
 .time-range-btn.active {
-  background: #667eea;
+  background: #4f5fbf;
   color: #ffffff;
 }
 
@@ -347,7 +347,7 @@
 
 .analytics-filter-input:focus {
   outline: none;
-  border-color: #667eea;
+  border-color: #4f5fbf;
 }
 
 .analytics-export-btn {
@@ -371,9 +371,9 @@
 /* View All compact button */
 .analytics-view-all-btn {
   background: none;
-  border: 1px solid #667eea;
+  border: 1px solid #4f5fbf;
   border-radius: 6px;
-  color: #667eea;
+  color: #4f5fbf;
   font-size: 0.82rem;
   font-weight: 500;
   padding: 0.3rem 0.75rem;
@@ -383,7 +383,7 @@
 }
 
 .analytics-view-all-btn:hover {
-  background: #667eea;
+  background: #4f5fbf;
   color: #ffffff;
 }
 
@@ -451,7 +451,7 @@
 
 .sort-indicator-active {
   opacity: 1;
-  color: #667eea;
+  color: #4f5fbf;
 }
 
 .analytics-table td {
@@ -538,8 +538,8 @@
 }
 
 .pagination-btn:hover:not(:disabled) {
-  border-color: #667eea;
-  color: #667eea;
+  border-color: #4f5fbf;
+  color: #4f5fbf;
 }
 
 .pagination-btn:disabled {

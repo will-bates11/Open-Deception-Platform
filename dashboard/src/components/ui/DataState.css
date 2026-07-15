@@ -19,7 +19,7 @@
   height: 0.7rem;
   margin-top: 0.35rem;
   border-radius: 50%;
-  background: #667eea;
+  background: #4f5fbf;
   flex: 0 0 auto;
 }
 
@@ -61,10 +61,10 @@
 }
 
 .data-state button {
-  border: 1px solid #667eea;
+  border: 1px solid #4f5fbf;
   border-radius: 6px;
   background: transparent;
-  color: #667eea;
+  color: #4f5fbf;
   padding: 0.45rem 0.75rem;
   font: inherit;
   font-weight: 600;
@@ -73,7 +73,7 @@
 
 .data-state button:hover,
 .data-state button:focus-visible {
-  background: #667eea;
+  background: #4f5fbf;
   color: white;
 }
 

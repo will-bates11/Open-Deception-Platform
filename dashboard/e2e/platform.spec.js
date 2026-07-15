@@ -1,0 +1,112 @@
+import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+
+const API_URL = process.env.PLAYWRIGHT_API_URL || 'http://127.0.0.1:5000';
+const TEST_PORT = 10009;
+
+const login = async (page) => {
+  await page.goto('/login');
+  await page.getByLabel('Username').fill('admin');
+  await page.getByLabel('Password').fill('admin123');
+  await page.getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard Overview' })).toBeVisible();
+};
+
+const removeAssetsOnPort = async (page, port) => {
+  const response = await page.request.get(`${API_URL}/assets`);
+  if (!response.ok()) return;
+  const payload = await response.json();
+  const data = payload.data || {};
+  const assets = Array.isArray(data.assets)
+    ? data.assets
+    : Object.values(data.assets_by_id || data);
+
+  for (const asset of assets) {
+    if (Number(asset?.config?.port) === port) {
+      await page.request.post(`${API_URL}/assets/remove`, { data: { id: asset.id } });
+    }
+  }
+};
+
+const expectNoAccessibilityViolations = async (page) => {
+  const results = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(results.violations).toEqual([]);
+};
+
+test.describe('real platform smoke coverage', () => {
+  test('login, dashboard, settings, and logout', async ({ page }) => {
+    await login(page);
+
+    await expect(page.getByTestId('total-assets')).not.toHaveText('Unavailable');
+    await expect(page.getByRole('heading', { name: 'Activity Overview' })).toBeVisible();
+
+    await page.getByRole('link', { name: 'Settings' }).click();
+    await expect(page.getByText('Connected')).toBeVisible();
+    await page.getByRole('combobox', { name: 'Refresh interval' }).selectOption('60');
+    await page.locator('label.toggle-switch').click();
+    await page.reload();
+    await expect(page.getByRole('combobox', { name: 'Refresh interval' })).toHaveValue('60');
+    await expect(page.getByRole('checkbox', { name: 'Dark mode' })).toBeChecked();
+
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
+  });
+
+  test('asset lifecycle produces an alert that can be investigated', async ({ page }) => {
+    await login(page);
+    await removeAssetsOnPort(page, TEST_PORT);
+
+    try {
+      await page.getByRole('link', { name: 'Assets' }).click();
+      await page.getByRole('button', { name: 'Deploy New Asset' }).click();
+      await page.getByRole('combobox').selectOption('http');
+      await page.getByRole('spinbutton').fill(String(TEST_PORT));
+      await page.getByRole('button', { name: 'Deploy', exact: true }).click();
+      await expect(page.getByText('Successfully deployed http honeypot')).toBeVisible();
+
+      const assetCard = page.locator('.asset-card').filter({ hasText: String(TEST_PORT) });
+      await expect(assetCard).toBeVisible();
+      await page.request.get(`http://127.0.0.1:${TEST_PORT}/issue-42-smoke`);
+
+      await page.getByRole('link', { name: 'Alerts' }).click();
+      await page.getByRole('button', { name: 'Refresh Alerts' }).click();
+      const event = page.getByRole('button', { name: /http request/i }).first();
+      await expect(event).toBeVisible();
+      await event.click();
+      await expect(page.getByRole('dialog', { name: 'Alert Details' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      await page.getByRole('link', { name: 'Assets' }).click();
+      const refreshedCard = page.locator('.asset-card').filter({ hasText: String(TEST_PORT) });
+      page.once('dialog', (dialog) => dialog.accept());
+      await refreshedCard.getByRole('button', { name: 'Remove' }).click();
+      await expect(page.getByText(/Successfully removed asset/)).toBeVisible();
+    } finally {
+      await removeAssetsOnPort(page, TEST_PORT);
+    }
+  });
+
+  test('missing session cookie redirects with expiry context', async ({ page, context }) => {
+    await login(page);
+    await context.clearCookies();
+    await page.goto('/assets');
+
+    await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
+    await expect(page.getByText('Your session expired. Please sign in again.')).toBeVisible();
+  });
+
+  test('critical routes have no automated WCAG A or AA violations', async ({ page }) => {
+    await page.goto('/login');
+    await expectNoAccessibilityViolations(page);
+    await login(page);
+
+    for (const path of ['/', '/assets', '/alerts', '/settings']) {
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+      await expectNoAccessibilityViolations(page);
+    }
+  });
+});

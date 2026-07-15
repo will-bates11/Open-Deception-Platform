@@ -35,7 +35,7 @@ const SettingsPage = () => {
       } else {
         setConnectionStatus('error');
       }
-    } catch (err) {
+    } catch {
       setConnectionStatus('disconnected');
     }
   };
@@ -95,6 +95,7 @@ const SettingsPage = () => {
                 <label className="toggle-switch">
                   <input
                     type="checkbox"
+                    aria-label="Dark mode"
                     checked={theme === 'dark'}
                     onChange={toggleTheme}
                   />
@@ -115,6 +116,7 @@ const SettingsPage = () => {
               <span className="setting-value">
                 <select
                   className="interval-select"
+                  aria-label="Refresh interval"
                   value={refreshInterval}
                   onChange={(e) => setRefreshInterval(e.target.value)}
                 >

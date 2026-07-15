@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTheme } from '../ThemeContext';
-import { setLoggedIn } from '../utils/auth';
+import { consumeAuthMessage, setLoggedIn } from '../utils/auth';
 import { API_BASE_URL } from '../utils/config';
 import './LoginPage.css';
 
@@ -8,7 +8,7 @@ const LoginPage = ({ onLogin }) => {
   const { theme } = useTheme();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => consumeAuthMessage());
   const [loading, setLoading] = useState(false);
 
   const API_BASE = API_BASE_URL;

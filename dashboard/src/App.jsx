@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import { ThemeProvider, useTheme } from './ThemeContext';
 import { isLoggedIn, clearLoggedIn, getRole } from './utils/auth';
-import { API_BASE_URL } from './utils/config';
+import { apiFetch } from './utils/api';
 import ErrorBoundary from './components/ErrorBoundary';
 import DashboardPage from './pages/DashboardPage';
 import AssetsPage from './pages/AssetsPage';
@@ -186,12 +186,16 @@ function App() {
     setIsAuthenticated(true);
   };
 
-  const handleLogout = () => {
-    clearLoggedIn();
-    // Revoke the httpOnly cookie server-side
-    fetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
-    setIsAuthenticated(false);
-    setRole('viewer');
+  const handleLogout = async () => {
+    try {
+      await apiFetch('/auth/logout', { method: 'POST' });
+    } catch {
+      // Local logout must still complete if the API is unavailable.
+    } finally {
+      clearLoggedIn();
+      setIsAuthenticated(false);
+      setRole('viewer');
+    }
   };
 
   return (

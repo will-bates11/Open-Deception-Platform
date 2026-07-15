@@ -14,7 +14,7 @@ const asset = {
 describe('role-aware asset controls', () => {
   it('hides mutation controls from viewers', () => {
     const html = renderToStaticMarkup(
-      <AssetManager assets={[asset]} onAssetUpdate={vi.fn()} apiBase="http://localhost:5000" canManage={false} />,
+      <AssetManager assets={[asset]} onAssetUpdate={vi.fn()} canManage={false} />,
     );
 
     expect(html).not.toContain('Deploy New Asset');
@@ -23,7 +23,7 @@ describe('role-aware asset controls', () => {
 
   it('shows mutation controls to admins', () => {
     const html = renderToStaticMarkup(
-      <AssetManager assets={[asset]} onAssetUpdate={vi.fn()} apiBase="http://localhost:5000" canManage />,
+      <AssetManager assets={[asset]} onAssetUpdate={vi.fn()} canManage />,
     );
 
     expect(html).toContain('Deploy New Asset');

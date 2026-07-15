@@ -1,9 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-
-const getAuthHeaders = () => {
-  const token = localStorage.getItem('auth_token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
-};
+import { apiFetch } from '../utils/api';
 
 const PAGE_SIZE = 10;
 
@@ -18,7 +14,7 @@ const SortIcon = ({ col, sortCol, sortDir }) => {
   );
 };
 
-const CredentialTable = ({ apiBase, timeFrom, compact = false, onViewAll }) => {
+const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
   const [credentials, setCredentials] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -33,10 +29,7 @@ const CredentialTable = ({ apiBase, timeFrom, compact = false, onViewAll }) => {
     try {
       setLoading(true);
       setError(null);
-      const url = `${apiBase}/analytics/credentials?limit=${limit}&time_from=${timeFrom}`;
-      const response = await fetch(url, { headers: getAuthHeaders() });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
+      const result = await apiFetch(`/analytics/credentials?limit=${limit}&time_from=${timeFrom}`);
       const data = (result.data && result.data.credentials) || result.data || [];
       setCredentials(Array.isArray(data) ? data : []);
     } catch (err) {
@@ -45,7 +38,7 @@ const CredentialTable = ({ apiBase, timeFrom, compact = false, onViewAll }) => {
     } finally {
       setLoading(false);
     }
-  }, [apiBase, timeFrom, limit]);
+  }, [timeFrom, limit]);
 
   useEffect(() => {
     fetchCredentials();

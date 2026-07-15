@@ -1,9 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-
-const getAuthHeaders = () => {
-  const token = localStorage.getItem('auth_token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
-};
+import { apiFetch } from '../utils/api';
 
 const PAGE_SIZE = 10;
 
@@ -18,7 +14,7 @@ const SortIcon = ({ col, sortCol, sortDir }) => {
   );
 };
 
-const SourceIPTable = ({ apiBase, timeFrom, compact = false, onViewAll }) => {
+const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
   const [sources, setSources] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -33,10 +29,7 @@ const SourceIPTable = ({ apiBase, timeFrom, compact = false, onViewAll }) => {
     try {
       setLoading(true);
       setError(null);
-      const url = `${apiBase}/analytics/sources?limit=${limit}&time_from=${timeFrom}`;
-      const response = await fetch(url, { headers: getAuthHeaders() });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
+      const result = await apiFetch(`/analytics/sources?limit=${limit}&time_from=${timeFrom}`);
       const data = (result.data && result.data.sources) || result.data || [];
       setSources(Array.isArray(data) ? data : []);
     } catch (err) {
@@ -45,7 +38,7 @@ const SourceIPTable = ({ apiBase, timeFrom, compact = false, onViewAll }) => {
     } finally {
       setLoading(false);
     }
-  }, [apiBase, timeFrom, limit]);
+  }, [timeFrom, limit]);
 
   useEffect(() => {
     fetchSources();

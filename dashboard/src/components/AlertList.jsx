@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import AlertDetail from './AlertDetail';
 import { apiFetch } from '../utils/api';
+import { getCollectionState } from '../utils/dataState';
+import DataState from './ui/DataState';
 import './AlertList.css';
 
 // SVG icons for protocol types
@@ -61,20 +63,23 @@ const SEVERITY_LEVELS = ['all', 'high', 'medium', 'low'];
 const AlertList = () => {
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [selectedAlert, setSelectedAlert] = useState(null);
   const [severityFilter, setSeverityFilter] = useState('all');
 
   const fetchAlerts = useCallback(async () => {
+    setRefreshing(true);
     try {
       const result = await apiFetch('/alerts?limit=50');
       const alertData = (result.data && result.data.alerts) || [];
       setAlerts(alertData);
       setError(null);
     } catch (err) {
-      setError(err.message);
+      setError(err);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -117,38 +122,34 @@ const AlertList = () => {
   const filteredAlerts = severityFilter === 'all'
     ? alerts
     : alerts.filter((a) => a.severity === severityFilter);
-
-  if (loading) {
-    return (
-      <div className="alert-list">
-        <div className="alert-header">
-          <h3>Recent Alerts</h3>
-        </div>
-        <div className="loading">Loading alerts...</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="alert-list">
-        <div className="alert-header">
-          <h3>Recent Alerts</h3>
-        </div>
-        <div className="error">Error loading alerts: {error}</div>
-      </div>
-    );
-  }
+  const dataState = getCollectionState({ loading, error, hasData: alerts.length > 0 });
+  const canRenderAlerts = ['ready', 'partial'].includes(dataState.kind);
+  const countLabel = ['ready', 'partial', 'empty'].includes(dataState.kind)
+    ? `${alerts.length} alerts`
+    : 'Unavailable';
 
   return (
     <>
       <div className="alert-list">
         <div className="alert-header">
           <h3>Recent Alerts</h3>
-          <div className="alert-count">{alerts.length} alerts</div>
+          <div className="alert-count" data-state={dataState.kind}>{countLabel}</div>
         </div>
 
-        <div className="severity-filters" role="group" aria-label="Filter by severity">
+        {dataState.kind === 'partial' && (
+          <DataState state={dataState} onRetry={fetchAlerts} compact />
+        )}
+
+        {!canRenderAlerts ? (
+          <DataState
+            state={dataState}
+            onRetry={fetchAlerts}
+            emptyTitle="No alerts recorded"
+            emptyDescription="The platform is online and no honeypot events have been recorded yet."
+          />
+        ) : (
+          <>
+          <div className="severity-filters" role="group" aria-label="Filter by severity">
           {SEVERITY_LEVELS.map((level) => (
             <button
               key={level}
@@ -159,9 +160,9 @@ const AlertList = () => {
               {level.charAt(0).toUpperCase() + level.slice(1)}
             </button>
           ))}
-        </div>
+          </div>
 
-        {filteredAlerts.length === 0 ? (
+          {filteredAlerts.length === 0 ? (
           <div className="no-alerts">
             <div className="no-alerts-icon">
               <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -220,11 +221,13 @@ const AlertList = () => {
               </div>
             ))}
           </div>
+          )}
+          </>
         )}
 
         <div className="alert-footer">
-          <button className="view-all-btn" onClick={fetchAlerts}>
-            Refresh Alerts
+          <button className="view-all-btn" onClick={fetchAlerts} disabled={refreshing}>
+            {refreshing ? 'Refreshing...' : 'Refresh Alerts'}
           </button>
         </div>
       </div>

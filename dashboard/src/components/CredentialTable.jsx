@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch } from '../utils/api';
+import { getCollectionState } from '../utils/dataState';
+import DataState from './ui/DataState';
 
 const PAGE_SIZE = 10;
 
@@ -34,7 +36,7 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
       setCredentials(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Error fetching credentials:', err);
-      setError('Failed to load credential data');
+      setError(err);
     } finally {
       setLoading(false);
     }
@@ -120,20 +122,17 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
     URL.revokeObjectURL(url);
   };
 
-  if (loading) {
+  const dataState = getCollectionState({ loading, error, hasData: credentials.length > 0 });
+  if (!['ready', 'partial'].includes(dataState.kind)) {
     return (
       <div className="analytics-card">
         <h3 className="analytics-card-title">Top Credentials</h3>
-        <div className="analytics-loading">Loading...</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="analytics-card">
-        <h3 className="analytics-card-title">Top Credentials</h3>
-        <div className="analytics-error">{error}</div>
+        <DataState
+          state={dataState}
+          onRetry={fetchCredentials}
+          emptyTitle="No captured credentials"
+          emptyDescription="No credential attempts were recorded in the selected time range."
+        />
       </div>
     );
   }
@@ -221,9 +220,13 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
                 ))}
               </tbody>
             </table>
-          </div>
+      </div>
 
-          {!compact && (
+      {dataState.kind === 'partial' && (
+        <DataState state={dataState} onRetry={fetchCredentials} compact />
+      )}
+
+      {!compact && (
             <div className="analytics-pagination">
               <span className="analytics-total">{sorted.length} result{sorted.length !== 1 ? 's' : ''}</span>
               <div className="pagination-controls">

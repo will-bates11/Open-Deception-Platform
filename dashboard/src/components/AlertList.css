@@ -29,6 +29,15 @@
   font-weight: 500;
 }
 
+.alert-count[data-state="loading"],
+.alert-count[data-state="offline"],
+.alert-count[data-state="unauthorized"],
+.alert-count[data-state="forbidden"],
+.alert-count[data-state="server-error"] {
+  background: var(--badge-bg);
+  color: var(--text-secondary);
+}
+
 /* Severity filter buttons */
 .severity-filters {
   display: flex;

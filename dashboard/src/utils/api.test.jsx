@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiFetch, SESSION_EXPIRED_MESSAGE } from './api';
+import { apiFetch, ApiError, SESSION_EXPIRED_MESSAGE } from './api';
 import { setLoggedIn } from './auth';
 
 describe('cookie-authenticated API client', () => {
@@ -70,7 +70,41 @@ describe('cookie-authenticated API client', () => {
       json: async () => ({ detail: 'Insufficient permissions' }),
     });
 
-    await expect(apiFetch('/analytics/credentials')).rejects.toThrow('Insufficient permissions');
+    await expect(apiFetch('/analytics/credentials')).rejects.toMatchObject({
+      kind: 'forbidden',
+      status: 403,
+      message: 'You do not have permission to view this data.',
+      technicalMessage: 'Insufficient permissions',
+    });
     expect(window.location.href).toBe('/assets');
+  });
+
+  it('classifies an unreachable API without exposing the fetch implementation', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await expect(apiFetch('/assets')).rejects.toMatchObject({
+      name: 'ApiError',
+      kind: 'offline',
+      message: 'The platform is offline or unreachable.',
+      technicalMessage: 'Failed to fetch',
+    });
+  });
+
+  it('classifies server failures with operator-facing context', async () => {
+    fetchMock.mockResolvedValue({
+      status: 503,
+      statusText: 'Service Unavailable',
+      ok: false,
+      json: async () => ({ detail: 'database unavailable' }),
+    });
+
+    const request = apiFetch('/assets');
+    await expect(request).rejects.toBeInstanceOf(ApiError);
+    await expect(request).rejects.toMatchObject({
+      kind: 'server-error',
+      status: 503,
+      message: 'The platform could not complete this request.',
+      technicalMessage: 'database unavailable',
+    });
   });
 });

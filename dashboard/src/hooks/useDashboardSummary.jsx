@@ -50,7 +50,7 @@ const useDashboardSummary = (intervalMs = 30000) => {
       setSummary(parseDashboardSummary(result));
       setError(null);
     } catch (err) {
-      setError(err.message);
+      setError(err);
     } finally {
       setLoading(false);
       setRefreshing(false);

@@ -1,8 +1,16 @@
 import React, { useState } from 'react';
 import { apiFetch } from '../utils/api';
+import DataState from './ui/DataState';
 import './AssetManager.css';
 
-const AssetManager = ({ assets, onAssetUpdate, canManage = false }) => {
+const AssetManager = ({
+  assets,
+  onAssetUpdate,
+  canManage = false,
+  dataState = { kind: assets.length > 0 ? 'ready' : 'empty', stale: false },
+  refreshing = false,
+  lastUpdated = null,
+}) => {
   const [showDeployForm, setShowDeployForm] = useState(false);
   const [deployForm, setDeployForm] = useState({
     type: 'http',
@@ -12,6 +20,9 @@ const AssetManager = ({ assets, onAssetUpdate, canManage = false }) => {
   });
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const hasUsableData = ['ready', 'empty', 'partial'].includes(dataState.kind);
+  const mutationsDisabled = loading || refreshing || dataState.stale || !hasUsableData;
+  const countLabel = hasUsableData ? assets.length : 'Unavailable';
 
   const assetTypes = [
     { value: 'http', label: 'HTTP Honeypot', defaultPort: 8080 },
@@ -118,15 +129,24 @@ const AssetManager = ({ assets, onAssetUpdate, canManage = false }) => {
     <div className="asset-manager">
       <div className="asset-manager-header">
         <h2>Asset Management</h2>
-        {canManage && (
+        <div className="asset-manager-actions">
           <button
-            className="deploy-btn"
-            onClick={() => setShowDeployForm(!showDeployForm)}
-            disabled={loading}
+            className="refresh-assets-btn"
+            onClick={onAssetUpdate}
+            disabled={loading || refreshing}
           >
-            {showDeployForm ? 'Cancel' : 'Deploy New Asset'}
+            {refreshing ? 'Refreshing...' : 'Refresh assets'}
           </button>
-        )}
+          {canManage && (
+            <button
+              className="deploy-btn"
+              onClick={() => setShowDeployForm(!showDeployForm)}
+              disabled={mutationsDisabled}
+            >
+              {showDeployForm ? 'Cancel' : 'Deploy New Asset'}
+            </button>
+          )}
+        </div>
       </div>
 
       {message && (
@@ -179,7 +199,7 @@ const AssetManager = ({ assets, onAssetUpdate, canManage = false }) => {
             <button 
               className="deploy-submit-btn"
               onClick={deployAsset}
-              disabled={loading || !deployForm.port}
+              disabled={mutationsDisabled || !deployForm.port}
             >
               {loading ? 'Deploying...' : 'Deploy'}
             </button>
@@ -195,12 +215,28 @@ const AssetManager = ({ assets, onAssetUpdate, canManage = false }) => {
       )}
 
       <div className="assets-list">
-        <h3>Deployed Assets ({assets.length})</h3>
-        
-        {assets.length === 0 ? (
-          <div className="no-assets">
-            No assets deployed. Deploy your first honeypot to get started.
-          </div>
+        <div className="assets-list-header">
+          <h3>Deployed Assets ({countLabel})</h3>
+          {lastUpdated && (
+            <span className="assets-last-updated">
+              Last updated {new Date(lastUpdated).toLocaleTimeString()}
+            </span>
+          )}
+        </div>
+
+        {dataState.kind === 'partial' && (
+          <DataState state={dataState} onRetry={onAssetUpdate} compact />
+        )}
+
+        {!hasUsableData ? (
+          <DataState state={dataState} onRetry={onAssetUpdate} />
+        ) : dataState.kind === 'empty' ? (
+          <DataState
+            state={dataState}
+            onRetry={onAssetUpdate}
+            emptyTitle="No assets deployed"
+            emptyDescription="Deploy a honeypot when you are ready to begin monitoring."
+          />
         ) : (
           <div className="assets-grid">
             {assets.map(asset => (
@@ -241,7 +277,7 @@ const AssetManager = ({ assets, onAssetUpdate, canManage = false }) => {
                     <button
                       className="remove-btn"
                       onClick={() => removeAsset(asset.id)}
-                      disabled={loading}
+                      disabled={mutationsDisabled}
                     >
                       Remove
                     </button>

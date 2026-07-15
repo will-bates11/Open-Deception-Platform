@@ -1,5 +1,6 @@
 import logging
 import os
+import socket
 import sys
 import threading
 import uuid
@@ -42,6 +43,16 @@ class DeploymentError(OrchestratorError):
 
 
 class Orchestrator:
+    DEFAULT_PORTS = {
+        "http": 8080,
+        "ftp": 2121,
+        "ssh": 2222,
+        "telnet": 2323,
+        "smtp": 2525,
+        "dns": 5353,
+        "mysql": 3307,
+    }
+    UDP_ASSET_TYPES = {"dns"}
     # Honeypot types whose health is checked via .running + .server_socket
     SOCKET_BASED_TYPES = {"http", "ssh", "ftp"}
     # Honeypot types whose health is checked via .status == "running" (Twisted-based)
@@ -50,6 +61,7 @@ class Orchestrator:
     def __init__(self, config_path: Optional[str] = None):
         self.logger = logging.getLogger(__name__)
         self.config = self._load_config(config_path)
+        self._published_port_ranges = self._load_published_port_ranges()
         db_url = os.getenv("DATABASE_URL", "sqlite:///./data/app.db")
         self.asset_manager = AssetManager(db_url=db_url)
         self.plugin_manager = PluginManager()
@@ -162,7 +174,12 @@ class Orchestrator:
 
             # Check for port conflicts before deploying
             requested_port = cfg.get("port", self._get_default_port(asset_type))
-            self._check_port_conflict(requested_port, asset_id)
+            protocol = self._get_asset_protocol(asset_type)
+            self._validate_published_port(requested_port, protocol)
+            self._check_port_conflict(requested_port, asset_id, protocol)
+
+            bind_host = os.getenv("HONEYPOT_BIND_HOST") or cfg.get("host", "0.0.0.0")
+            self._check_socket_available(bind_host, requested_port, protocol)
 
             asset_config = {"id": asset_id, "type": asset_type, "status": "pending", "config": cfg}
 
@@ -172,7 +189,7 @@ class Orchestrator:
                 honeypot_config = {
                     **asset_config,
                     "port": cfg.get("port", self._get_default_port(asset_type)),
-                    "host": cfg.get("host", "0.0.0.0"),
+                    "host": bind_host,
                 }
 
                 honeypot = self.honeypot_factory.create_honeypot(honeypot_config, event_callback=self.event_bus.publish)  # type: ignore[arg-type]
@@ -265,16 +282,58 @@ class Orchestrator:
 
     def _get_default_port(self, asset_type: str) -> int:
         """Get default port for asset type."""
-        default_ports = {
-            "http": 8080,
-            "ftp": 2121,
-            "ssh": 2222,
-            "telnet": 2323,
-            "smtp": 2525,
-            "dns": 5353,
-            "mysql": 3307,
+        return self.DEFAULT_PORTS.get(asset_type, 8080)
+
+    @classmethod
+    def _get_asset_protocol(cls, asset_type: str) -> str:
+        """Return the transport protocol used by an asset type."""
+        return "udp" if asset_type in cls.UDP_ASSET_TYPES else "tcp"
+
+    @staticmethod
+    def _parse_port_range(value: str, variable_name: str) -> tuple[int, int]:
+        """Parse and validate an inclusive port range from the environment."""
+        try:
+            start_text, end_text = value.split("-", 1)
+            start, end = int(start_text), int(end_text)
+        except (TypeError, ValueError) as error:
+            raise ConfigurationError(f"{variable_name} must use START-END format") from error
+
+        if not 1 <= start <= end <= 65535:
+            raise ConfigurationError(f"{variable_name} must be between 1 and 65535 with START <= END")
+        return start, end
+
+    def _load_published_port_ranges(self) -> Dict[str, Optional[tuple[int, int]]]:
+        """Load optional container-published TCP and UDP port ranges."""
+        ranges: Dict[str, Optional[tuple[int, int]]] = {"tcp": None, "udp": None}
+        for protocol in ranges:
+            variable_name = f"HONEYPOT_{protocol.upper()}_PORT_RANGE"
+            value = os.getenv(variable_name)
+            if value:
+                ranges[protocol] = self._parse_port_range(value, variable_name)
+        return ranges
+
+    def _validate_published_port(self, port: int, protocol: str) -> None:
+        """Reject ports that a bounded container deployment does not publish."""
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise DeploymentError(f"Invalid {protocol.upper()} port: {port}")
+
+        published_range = self._published_port_ranges[protocol]
+        if published_range is None:
+            return
+
+        protocol_defaults = {
+            default_port
+            for asset_type, default_port in self.DEFAULT_PORTS.items()
+            if self._get_asset_protocol(asset_type) == protocol
         }
-        return default_ports.get(asset_type, 8080)
+        if port in protocol_defaults or published_range[0] <= port <= published_range[1]:
+            return
+
+        start, end = published_range
+        raise DeploymentError(
+            f"{protocol.upper()} port {port} is not published by this deployment; "
+            f"use a default {protocol.upper()} port or {start}-{end}"
+        )
 
     def get_asset_status(self, asset_id: str) -> Dict[str, Any]:
         """
@@ -331,7 +390,7 @@ class Orchestrator:
             self.logger.error(f"Error updating asset config: {e}")
             raise OrchestratorError(f"Failed to update asset configuration: {e}")  # nosec B608
 
-    def _check_port_conflict(self, port: int, new_asset_id: str) -> None:
+    def _check_port_conflict(self, port: int, new_asset_id: str, protocol: str) -> None:
         """Check if the requested port is already used by another deployed asset.
 
         Args:
@@ -349,8 +408,32 @@ class Orchestrator:
             asset_type = asset.get("type", "")
             # Check explicit port in config
             asset_port = asset_config.get("port", self._get_default_port(asset_type))
-            if asset_port == port:
-                raise DeploymentError(f"Port {port} is already in use by asset {asset_id}")
+            asset_protocol = self._get_asset_protocol(asset_type)
+            if asset_port == port and asset_protocol == protocol:
+                raise DeploymentError(f"{protocol.upper()} port {port} is already in use by asset {asset_id}")
+
+    @staticmethod
+    def _check_socket_available(host: str, port: int, protocol: str) -> None:
+        """Verify that the requested host socket is available before deployment."""
+        socket_type = socket.SOCK_DGRAM if protocol == "udp" else socket.SOCK_STREAM
+        if protocol == "tcp":
+            probe_host = "127.0.0.1" if host == "0.0.0.0" else host
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe_socket:
+                probe_socket.settimeout(0.25)
+                if probe_socket.connect_ex((probe_host, port)) == 0:
+                    raise DeploymentError(
+                        f"TCP port {port} is unavailable on {host}: a listener is accepting connections"
+                    )
+
+        test_socket = socket.socket(socket.AF_INET, socket_type)
+        try:
+            if protocol == "tcp":
+                test_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            test_socket.bind((host, port))
+        except OSError as error:
+            raise DeploymentError(f"{protocol.upper()} port {port} is unavailable on {host}: {error}") from error
+        finally:
+            test_socket.close()
 
     def _run_health_checks(self) -> None:
         """Run periodic health checks on all deployed assets.

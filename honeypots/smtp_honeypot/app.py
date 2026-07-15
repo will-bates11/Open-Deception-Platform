@@ -27,7 +27,7 @@ class CustomSMTPMessage:
             "sender": self.sender,
             "recipients": self.recipients,
             "data": b"\n".join(self.data).decode(),
-            "timestamp": self.honeypot._get_current_timestamp(),
+            "timestamp": self.honeypot._get_current_timestamp().isoformat(),
         }
         self.client_info.update(message_info)
         self.honeypot.log_event("smtp_message_received", self.client_info)
@@ -59,10 +59,10 @@ class CustomSMTP(smtp.SMTP):
         self.client_info = {
             "ip": self.transport.getPeer().host,
             "port": self.transport.getPeer().port,
-            "timestamp": self.honeypot._get_current_timestamp(),
+            "timestamp": self.honeypot._get_current_timestamp().isoformat(),
         }
         self.honeypot.handle_connection(self.client_info)
-        self.sendCode(220, "SMTP server ready")
+        self.sendCode(220, b"SMTP server ready")
 
     def validateFrom(self, helo, origin):
         """Validate sender."""
@@ -88,6 +88,12 @@ class SMTPHoneypot(BaseHoneypot):
         super().__init__(config, **kwargs)
         self.port = config.get("port", 2525)
         self.factory = None
+        self._listening_port = None
+
+    def _store_listening_port(self, listening_port):
+        """Retain the Twisted listener so asset removal can close it."""
+        self._listening_port = listening_port
+        return listening_port
 
     def start(self) -> None:
         """Start the SMTP honeypot."""
@@ -100,7 +106,9 @@ class SMTPHoneypot(BaseHoneypot):
 
             # Create endpoint
             endpoint = endpoints.TCP4ServerEndpoint(reactor, self.port)
-            endpoint.listen(self.factory)
+            listener = endpoint.listen(self.factory)
+            if listener is not None:
+                listener.addCallback(self._store_listening_port)
 
             ensure_reactor_running()
 
@@ -115,6 +123,9 @@ class SMTPHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the SMTP honeypot."""
         try:
+            if self._listening_port is not None:
+                reactor.callFromThread(self._listening_port.stopListening)
+                self._listening_port = None
             self.status = "stopped"
             self.logger.info("SMTP honeypot stopped")
 

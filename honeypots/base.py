@@ -202,8 +202,15 @@ class BaseHoneypot(ABC):
         port = self.config.get("port")
         if port is None:
             return
+        probe_host = "127.0.0.1" if host == "0.0.0.0" else host
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe_socket:
+            probe_socket.settimeout(0.25)
+            if probe_socket.connect_ex((probe_host, port)) == 0:
+                raise HoneypotStartError(f"Port {port} is already in use")
+
         test_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
+            test_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             test_socket.bind((host, port))
         except OSError:
             raise HoneypotStartError(f"Port {port} is already in use")

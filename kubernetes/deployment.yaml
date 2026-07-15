@@ -4,6 +4,8 @@ metadata:
   name: open-deception-api
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: open-deception-api
@@ -12,6 +14,9 @@ spec:
       labels:
         app: open-deception-api
     spec:
+      # Dynamic listeners require a dedicated, firewalled deception node.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       containers:
       - name: api
         image: open-deception-api:latest
@@ -37,5 +42,34 @@ spec:
             secretKeyRef:
               name: open-deception-secrets
               key: viewer-password
+        - name: HONEYPOT_BIND_HOST
+          value: "0.0.0.0"
+        - name: HONEYPOT_TCP_PORT_RANGE
+          value: "10000-10009"
+        - name: HONEYPOT_UDP_PORT_RANGE
+          value: "10000-10009"
         ports:
-        - containerPort: 5000
+        - name: management
+          containerPort: 5000
+          protocol: TCP
+        - name: ftp
+          containerPort: 2121
+          protocol: TCP
+        - name: ssh
+          containerPort: 2222
+          protocol: TCP
+        - name: telnet
+          containerPort: 2323
+          protocol: TCP
+        - name: smtp
+          containerPort: 2525
+          protocol: TCP
+        - name: mysql
+          containerPort: 3307
+          protocol: TCP
+        - name: dns
+          containerPort: 5353
+          protocol: UDP
+        - name: http
+          containerPort: 8080
+          protocol: TCP

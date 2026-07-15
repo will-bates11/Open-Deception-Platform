@@ -12,6 +12,7 @@ A self-hosted framework for deploying, managing, and monitoring honeypots. Captu
   - [Local (Python)](#local-python)
   - [Docker Compose](#docker-compose)
 - [Configuration](#configuration)
+- [Honeypot Listener Networking](#honeypot-listener-networking)
 - [CLI Usage](#cli-usage)
 - [API Reference](#api-reference)
 - [Dashboard](#dashboard)
@@ -147,6 +148,8 @@ To stop all services:
 docker-compose down
 ```
 
+The Compose stack publishes every built-in honeypot port plus bounded custom TCP and UDP ranges. See [Honeypot listener networking](docs/networking.md) before exposing a deception host to untrusted networks.
+
 ---
 
 ## Configuration
@@ -166,6 +169,16 @@ All runtime settings are controlled via environment variables. Copy `.env.exampl
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of allowed CORS origins. |
 | `LOG_FORMAT` | plain text | Set to `json` for structured JSON logging. |
 | `CONFIG_PATH` | `config/config.yaml` | Path to the YAML honeypot configuration file. |
+| `HONEYPOT_TCP_PORT_RANGE` | `10000-10009` | Custom TCP listener range published by Compose and enforced by the API. |
+| `HONEYPOT_UDP_PORT_RANGE` | `10000-10009` | Custom UDP listener range published by Compose and enforced by the API. |
+| `HONEYPOT_DNS_HOST_PORT` | `15353` | Host UDP port mapped to DNS port 5353, avoiding common mDNS conflicts. |
+| `HONEYPOT_BIND_HOST` | `0.0.0.0` in containers | Listener bind address forced by the container deployment. |
+
+## Honeypot Listener Networking
+
+Docker Compose uses bounded published TCP and UDP ranges. Kubernetes uses a single host-networked pod on a dedicated, firewalled deception node because Kubernetes Services cannot express dynamic port ranges. Management ports must remain restricted to administrator and monitoring networks.
+
+The complete architecture, firewall guidance, range configuration, collision behavior, and host-side protocol test are documented in [docs/networking.md](docs/networking.md).
 
 ### Production Checklist
 

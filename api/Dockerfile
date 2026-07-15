@@ -34,7 +34,8 @@ RUN useradd --no-create-home --shell /bin/false appuser \
 
 USER appuser
 
-EXPOSE 5000
+EXPOSE 5000 2121 2222 2323 2525 3307 8080
+EXPOSE 5353/udp
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=15s \
     CMD curl -f http://localhost:5000/health || exit 1

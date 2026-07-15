@@ -237,6 +237,30 @@ class TestPortAvailabilityCheck(unittest.TestCase):
         # Should not raise
         honeypot._check_port_available()
 
+    def test_recently_closed_port_is_available(self):
+        """A reusable listener can bind while prior connections are in TIME_WAIT."""
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.listen(1)
+
+        client = socket.create_connection(("127.0.0.1", port))
+        accepted, _ = listener.accept()
+        listener.close()
+        client.close()
+        accepted.close()
+
+        honeypot = HTTPHoneypot(
+            {
+                "id": "port-reuse-test",
+                "type": "http",
+                "port": port,
+                "host": "127.0.0.1",
+            }
+        )
+        honeypot._check_port_available()
+
     def test_start_calls_port_check_http(self):
         """HTTP start() should fail early if port is occupied."""
         blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)

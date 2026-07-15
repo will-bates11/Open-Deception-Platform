@@ -99,7 +99,7 @@ class MySQLProtocol(Protocol):
         self.client_info = {
             "ip": self.transport.getPeer().host,
             "port": self.transport.getPeer().port,
-            "timestamp": self.honeypot._get_current_timestamp(),
+            "timestamp": self.honeypot._get_current_timestamp().isoformat(),
         }
         self.honeypot.handle_connection(self.client_info)
         self.session_id = self.client_info.get("session_id")
@@ -176,7 +176,7 @@ class MySQLProtocol(Protocol):
             "port": self.transport.getPeer().port,
             "username": self.username,
             "auth_data": auth_data_hex,
-            "timestamp": self.honeypot._get_current_timestamp(),
+            "timestamp": self.honeypot._get_current_timestamp().isoformat(),
             "session_id": self.session_id,
         }
         self.honeypot.log_event("mysql_login_attempt", client_info)

@@ -1,43 +1,33 @@
-# Stage 1: install dependencies
-FROM python:3.11-slim AS builder
+FROM python:3.11.15-slim-trixie@sha256:baf89808ec37adeaab83cec287adb4a2afa4a11c1d51e961c7ec737877e61af6 AS builder
 
 WORKDIR /build
-
 COPY requirements.lock .
-RUN pip install --no-cache-dir --prefix=/install -r requirements.lock
+RUN python -m pip install --no-cache-dir --require-hashes --prefix=/install -r requirements.lock
 
-# Stage 2: runtime image
-FROM python:3.11-slim
+FROM python:3.11.15-slim-trixie@sha256:baf89808ec37adeaab83cec287adb4a2afa4a11c1d51e961c7ec737877e61af6
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /app
-
-# Install curl for health checks
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy installed packages from builder
 COPY --from=builder /install /usr/local
-
-# Copy only the application code needed at runtime
 COPY api/ ./api/
 COPY core/ ./core/
 COPY honeypots/ ./honeypots/
 COPY config/ ./config/
 
-# Create non-root user
-RUN useradd --no-create-home --shell /bin/false appuser \
+RUN python -m pip uninstall --yes setuptools wheel pip \
+    && groupadd --gid 1000 appuser \
+    && useradd --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin appuser \
     && mkdir -p /app/data \
-    && chown -R appuser:appuser /app
+    && chown -R 1000:1000 /app/data
 
-USER appuser
+USER 1000:1000
 
 EXPOSE 5000 2121 2222 2323 2525 3307 8080
 EXPOSE 5353/udp
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=15s \
-    CMD curl -f http://localhost:5000/health || exit 1
+    CMD ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=5).read()"]
 
 CMD ["uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "5000"]

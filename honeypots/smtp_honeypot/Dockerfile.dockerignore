@@ -1,0 +1,12 @@
+**
+!core/
+!core/__init__.py
+!core/reactor_manager.py
+!honeypots/
+!honeypots/__init__.py
+!honeypots/base.py
+!honeypots/standalone.py
+!honeypots/smtp_honeypot/
+!honeypots/smtp_honeypot/__init__.py
+!honeypots/smtp_honeypot/app.py
+!honeypots/smtp_honeypot/requirements.lock

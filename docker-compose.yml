@@ -38,11 +38,20 @@ services:
       - ./config:/app/config:ro
       - ./plugins:/app/plugins:ro
       - api-data:/app/data
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
     networks:
       - odp-net
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=5).read()"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -63,11 +72,20 @@ services:
       - "127.0.0.1:3000:3000"
     depends_on:
       - api
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
     networks:
       - odp-net
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:3000/"]
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:3000/"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -79,7 +97,7 @@ services:
           memory: 256M
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.13.1@sha256:3c42b892cf723fa54d2f262c37a0e1f80aa8c8ddb1da7b9b0df9455a35a7f893
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
@@ -88,6 +106,15 @@ services:
       - prometheus-data:/prometheus
     depends_on:
       - api
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
     networks:
       - odp-net
     restart: unless-stopped
@@ -104,7 +131,7 @@ services:
           memory: 256M
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.1.0@sha256:121a7a9ece6dc10b969f1f96eed64b4f07dfac0d0b8abc070f7cb83bbde86f63
     ports:
       - "127.0.0.1:3001:3000"
     volumes:
@@ -113,6 +140,15 @@ services:
       - grafana-data:/var/lib/grafana
     depends_on:
       - prometheus
+    user: "472:472"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
     networks:
       - odp-net
     restart: unless-stopped

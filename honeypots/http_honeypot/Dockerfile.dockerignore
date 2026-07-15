@@ -1,0 +1,11 @@
+**
+!core/
+!core/__init__.py
+!core/reactor_manager.py
+!honeypots/
+!honeypots/__init__.py
+!honeypots/base.py
+!honeypots/standalone.py
+!honeypots/http_honeypot/
+!honeypots/http_honeypot/__init__.py
+!honeypots/http_honeypot/app.py

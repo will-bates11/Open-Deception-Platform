@@ -6,12 +6,15 @@
  */
 export const isLoggedIn = () => !!localStorage.getItem('auth_logged_in');
 
+const AUTH_MESSAGE_KEY = 'auth_message';
+
 /**
  * Mark the user as logged in (call after a successful /auth/login response).
  */
 export const setLoggedIn = (role) => {
   localStorage.setItem('auth_logged_in', '1');
   localStorage.setItem('auth_role', role === 'admin' ? 'admin' : 'viewer');
+  sessionStorage.removeItem(AUTH_MESSAGE_KEY);
 };
 
 /**
@@ -29,8 +32,17 @@ export const clearLoggedIn = () => {
 };
 
 /**
- * Returns auth headers for API requests.
- * With httpOnly cookie auth the JWT is sent automatically by the browser,
- * so no Authorization header is needed from JS.
+ * Store a one-time message that explains why the user returned to login.
  */
-export const getAuthHeaders = () => ({});
+export const setAuthMessage = (message) => {
+  sessionStorage.setItem(AUTH_MESSAGE_KEY, message);
+};
+
+/**
+ * Return and clear the pending authentication message.
+ */
+export const consumeAuthMessage = () => {
+  const message = sessionStorage.getItem(AUTH_MESSAGE_KEY) || '';
+  sessionStorage.removeItem(AUTH_MESSAGE_KEY);
+  return message;
+};

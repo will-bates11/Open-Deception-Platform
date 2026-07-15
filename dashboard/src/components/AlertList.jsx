@@ -1,11 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import AlertDetail from './AlertDetail';
+import { apiFetch } from '../utils/api';
 import './AlertList.css';
-
-const getAuthHeaders = () => {
-  const token = localStorage.getItem('auth_token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
-};
 
 // SVG icons for protocol types
 const TypeIcon = ({ type }) => {
@@ -62,7 +58,7 @@ const TypeIcon = ({ type }) => {
 
 const SEVERITY_LEVELS = ['all', 'high', 'medium', 'low'];
 
-const AlertList = ({ apiBase }) => {
+const AlertList = () => {
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -71,11 +67,7 @@ const AlertList = ({ apiBase }) => {
 
   const fetchAlerts = useCallback(async () => {
     try {
-      const response = await fetch(`${apiBase}/alerts?limit=50`, {
-        headers: getAuthHeaders(),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
+      const result = await apiFetch('/alerts?limit=50');
       const alertData = (result.data && result.data.alerts) || [];
       setAlerts(alertData);
       setError(null);
@@ -84,7 +76,7 @@ const AlertList = ({ apiBase }) => {
     } finally {
       setLoading(false);
     }
-  }, [apiBase]);
+  }, []);
 
   useEffect(() => {
     fetchAlerts();

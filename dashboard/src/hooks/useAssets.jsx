@@ -1,12 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { API_BASE_URL } from '../utils/config';
-
-const API_BASE = API_BASE_URL;
-
-const getAuthHeaders = () => {
-  const token = localStorage.getItem('auth_token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
-};
+import { apiFetch } from '../utils/api';
 
 const parseAssets = (result) => {
   if (!result.success || !result.data) return [];
@@ -27,11 +20,7 @@ const useAssets = (intervalMs = 30000) => {
 
   const fetchAssets = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/assets`, {
-        headers: getAuthHeaders(),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
+      const result = await apiFetch('/assets');
       setAssets(parseAssets(result));
       setError(null);
     } catch (err) {

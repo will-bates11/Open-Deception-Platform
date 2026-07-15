@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { getAuthHeaders } from '../utils/auth';
+import { apiFetch } from '../utils/api';
 import './AssetManager.css';
 
-const AssetManager = ({ assets, onAssetUpdate, apiBase, canManage = false }) => {
+const AssetManager = ({ assets, onAssetUpdate, canManage = false }) => {
   const [showDeployForm, setShowDeployForm] = useState(false);
   const [deployForm, setDeployForm] = useState({
     type: 'http',
@@ -12,8 +12,6 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase, canManage = false }) => 
   });
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
-
-  const getJsonHeaders = () => ({ 'Content-Type': 'application/json', ...getAuthHeaders() });
 
   const assetTypes = [
     { value: 'http', label: 'HTTP Honeypot', defaultPort: 8080 },
@@ -52,16 +50,13 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase, canManage = false }) => 
         ...deployForm.config
       };
 
-      const response = await fetch(`${apiBase}/assets/deploy`, {
+      const result = await apiFetch('/assets/deploy', {
         method: 'POST',
-        headers: getJsonHeaders(),
         body: JSON.stringify({
           type: deployForm.type,
           config
         })
       });
-
-      const result = await response.json();
 
       if (result.success) {
         setMessage(`Successfully deployed ${deployForm.type} honeypot`);
@@ -92,13 +87,10 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase, canManage = false }) => 
     setMessage('');
 
     try {
-      const response = await fetch(`${apiBase}/assets/remove`, {
+      const result = await apiFetch('/assets/remove', {
         method: 'POST',
-        headers: getJsonHeaders(),
         body: JSON.stringify({ id: assetId })
       });
-
-      const result = await response.json();
 
       if (result.success) {
         setMessage(`Successfully removed asset ${assetId}`);

@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { apiFetch, SESSION_EXPIRED_MESSAGE } from './api';
+import { setLoggedIn } from './auth';
+
+describe('cookie-authenticated API client', () => {
+  const localValues = new Map();
+  const sessionValues = new Map();
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    localValues.clear();
+    sessionValues.clear();
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('localStorage', {
+      getItem: (key) => localValues.get(key) ?? null,
+      setItem: (key, value) => localValues.set(key, value),
+      removeItem: (key) => localValues.delete(key),
+    });
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key) => sessionValues.get(key) ?? null,
+      setItem: (key, value) => sessionValues.set(key, value),
+      removeItem: (key) => sessionValues.delete(key),
+    });
+    vi.stubGlobal('window', { location: { pathname: '/assets', href: '/assets' } });
+  });
+
+  it('sends cookies and preserves request options for protected calls', async () => {
+    fetchMock.mockResolvedValue({
+      status: 200,
+      ok: true,
+      json: async () => ({ success: true }),
+    });
+
+    await expect(apiFetch('/assets', {
+      method: 'POST',
+      headers: { 'X-Request-ID': 'request-1' },
+      body: JSON.stringify({ type: 'http' }),
+    })).resolves.toEqual({ success: true });
+
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:5000/assets', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Request-ID': 'request-1',
+      },
+      body: JSON.stringify({ type: 'http' }),
+    });
+  });
+
+  it('clears the local session and redirects with an explanatory message on 401', async () => {
+    setLoggedIn('admin');
+    fetchMock.mockResolvedValue({ status: 401, ok: false });
+
+    await expect(apiFetch('/assets')).rejects.toThrow(SESSION_EXPIRED_MESSAGE);
+
+    expect(localValues.has('auth_logged_in')).toBe(false);
+    expect(localValues.has('auth_role')).toBe(false);
+    expect(sessionValues.get('auth_message')).toBe(SESSION_EXPIRED_MESSAGE);
+    expect(window.location.href).toBe('/login');
+  });
+
+  it('surfaces an API error message for non-authentication failures', async () => {
+    fetchMock.mockResolvedValue({
+      status: 403,
+      statusText: 'Forbidden',
+      ok: false,
+      json: async () => ({ detail: 'Insufficient permissions' }),
+    });
+
+    await expect(apiFetch('/analytics/credentials')).rejects.toThrow('Insufficient permissions');
+    expect(window.location.href).toBe('/assets');
+  });
+});

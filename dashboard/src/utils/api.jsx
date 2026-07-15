@@ -1,4 +1,7 @@
 import { API_BASE_URL } from './config';
+import { clearLoggedIn, setAuthMessage } from './auth';
+
+export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
 
 export async function apiFetch(path, options = {}) {
   const url = `${API_BASE_URL}${path}`;
@@ -12,12 +15,12 @@ export async function apiFetch(path, options = {}) {
   });
 
   if (response.status === 401) {
-    // Auth cookie expired or revoked; clear the login flag and redirect
-    localStorage.removeItem('auth_logged_in');
+    clearLoggedIn();
+    setAuthMessage(SESSION_EXPIRED_MESSAGE);
     if (window.location.pathname !== '/login') {
       window.location.href = '/login';
     }
-    throw new Error('Authentication required');
+    throw new Error(SESSION_EXPIRED_MESSAGE);
   }
 
   if (!response.ok) {

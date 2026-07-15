@@ -7,7 +7,7 @@ import {
 import SourceIPTable from './SourceIPTable';
 import CredentialTable from './CredentialTable';
 import useAssets from '../hooks/useAssets';
-import { API_BASE_URL } from '../utils/config';
+import { apiFetch } from '../utils/api';
 import './Dashboard.css';
 
 // Color palette for honeypot types in line chart
@@ -98,13 +98,6 @@ const discoverHoneypotTypes = (alerts) => {
   return Array.from(types).sort();
 };
 
-const getAuthHeaders = () => {
-  const token = localStorage.getItem('auth_token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
-};
-
-const API_BASE = API_BASE_URL;
-
 const Dashboard = ({ role }) => {
   const [connectionData, setConnectionData] = useState([]);
   const [attackTypeData, setAttackTypeData] = useState([]);
@@ -131,12 +124,7 @@ const Dashboard = ({ role }) => {
   const fetchAlerts = useCallback(async () => {
     try {
       const currentTimeFrom = new Date(Date.now() - TIME_RANGES[timeRange]).toISOString();
-      const response = await fetch(
-        `${API_BASE}/alerts?limit=200&time_from=${currentTimeFrom}`,
-        { headers: getAuthHeaders() }
-      );
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
+      const result = await apiFetch(`/alerts?limit=200&time_from=${currentTimeFrom}`);
       const alerts = (result.data && result.data.alerts) || [];
 
       setConnectionData(processTimeSeriesData(alerts));
@@ -321,14 +309,12 @@ const Dashboard = ({ role }) => {
       </div>
       <div className="analytics-grid">
         <SourceIPTable
-          apiBase={API_BASE}
           timeFrom={timeFrom}
           compact={!sourcesExpanded}
           onViewAll={() => setSourcesExpanded(true)}
         />
         {role === 'admin' && (
           <CredentialTable
-            apiBase={API_BASE}
             timeFrom={timeFrom}
             compact={!credentialsExpanded}
             onViewAll={() => setCredentialsExpanded(true)}

@@ -10,6 +10,7 @@ try:
     from fastapi.testclient import TestClient
 
     from api.app import app, get_current_user
+    from core.orchestrator import DeploymentError
 
     FASTAPI_AVAILABLE = True
 except ImportError:
@@ -115,6 +116,16 @@ class TestAPI(unittest.TestCase):
         data = response.json()
         self.assertTrue(data["success"])
         self.assertEqual(data["data"]["id"], "asset-1")
+
+    @patch("api.app.orchestrator")
+    def test_invalid_asset_config_update_returns_bad_request(self, mock_orchestrator):
+        """Invalid runtime configuration should be actionable client feedback."""
+        mock_orchestrator.update_asset_config.side_effect = DeploymentError("TCP port 8081 is already in use")
+
+        response = self.client.put("/assets/asset-1/config", json={"port": 8081})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"], "TCP port 8081 is already in use")
 
     @patch("api.app.orchestrator")
     def test_list_plugins_endpoint(self, mock_orchestrator):

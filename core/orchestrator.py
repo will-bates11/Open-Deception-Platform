@@ -1,3 +1,4 @@
+import copy
 import logging
 import os
 import socket
@@ -187,6 +188,7 @@ class Orchestrator:
             try:
                 # Create honeypot instance
                 honeypot_config = {
+                    **cfg,
                     **asset_config,
                     "port": cfg.get("port", self._get_default_port(asset_type)),
                     "host": bind_host,
@@ -371,24 +373,111 @@ class Orchestrator:
         Raises:
             OrchestratorError: If update fails
         """
+        with self._asset_lock:
+            return self._update_asset_config_locked(asset_id, config)
+
+    def _update_asset_config_locked(self, asset_id: str, config: Dict[str, Any]) -> Dict[str, Any]:
+        """Replace an asset runtime and persist its effective configuration atomically.
+
+        Honeypot implementations do not support live reload. Every effective
+        configuration change therefore uses a controlled stop, rebuild, and start.
+        The prior runtime is restarted if replacement startup or persistence fails.
+        """
+        self.logger.info(f"Updating configuration for asset {asset_id}")
+        if not isinstance(config, dict):
+            raise DeploymentError("Asset configuration must be an object")
+
+        reserved_fields = {"id", "type", "status", "honeypot_id"}
+        invalid_fields = reserved_fields.intersection(config)
+        if invalid_fields:
+            names = ", ".join(sorted(invalid_fields))
+            raise DeploymentError(f"Asset configuration cannot change reserved fields: {names}")
+
+        stored_asset = self.asset_manager.get_asset(asset_id)
+        if not stored_asset:
+            raise OrchestratorError(f"Asset {asset_id} not found")
+
+        old_asset = copy.deepcopy(stored_asset)
+        old_honeypot = self.honeypot_factory.get_honeypot(asset_id)
+        if old_honeypot is None:
+            raise OrchestratorError(f"Asset {asset_id} has no active honeypot runtime")
+
+        asset_type = old_asset["type"]
+        protocol = self._get_asset_protocol(asset_type)
+        merged_config = copy.deepcopy(old_asset.get("config", {}))
+        merged_config.update(copy.deepcopy(config))
+
+        requested_port = merged_config.get("port", self._get_default_port(asset_type))
+        self._validate_published_port(requested_port, protocol)
+        self._check_port_conflict(requested_port, asset_id, protocol)
+
+        bind_host = os.getenv("HONEYPOT_BIND_HOST") or merged_config.get("host", "0.0.0.0")
+        old_port = getattr(old_honeypot, "port", old_asset.get("config", {}).get("port"))
+        if requested_port != old_port:
+            self._check_socket_available(bind_host, requested_port, protocol)
+
+        effective_config = {**merged_config, "port": requested_port, "host": bind_host}
+        if effective_config == old_asset.get("config", {}) and old_honeypot.status == "running":
+            return old_asset
+
+        runtime_config = {
+            **effective_config,
+            "id": asset_id,
+            "type": asset_type,
+            "status": "pending",
+            "config": effective_config,
+        }
+        replacement = self.honeypot_factory.build_honeypot(runtime_config, self.event_bus.publish)
+        if replacement is None:
+            raise DeploymentError("Failed to build replacement honeypot runtime")
+
         try:
-            self.logger.info(f"Updating configuration for asset {asset_id}")
+            old_honeypot.stop()
+        except Exception as error:
+            raise OrchestratorError(f"Failed to stop existing honeypot runtime: {error}") from error
 
-            asset = self.asset_manager.get_asset(asset_id)
-            if not asset:
-                raise OrchestratorError(f"Asset {asset_id} not found")
+        try:
+            replacement.start()
+        except Exception as start_error:
+            self._discard_replacement(replacement)
+            self._restore_runtime(asset_id, old_honeypot, start_error)
+            raise DeploymentError(f"Replacement honeypot failed to start: {start_error}") from start_error
 
-            # Update configuration
-            asset["config"].update(config)
-            self.asset_manager.update_asset(asset_id, asset)
+        self.honeypot_factory.replace_honeypot(asset_id, replacement)
+        updated_asset = copy.deepcopy(old_asset)
+        updated_asset["config"] = effective_config
+        updated_asset["status"] = replacement.status
+        updated_asset["honeypot_id"] = asset_id
 
-            # Notify plugins
-            self.plugin_manager.notify_config_update(asset)
+        try:
+            persisted_asset = self.asset_manager.update_asset(asset_id, updated_asset)
+        except Exception as persistence_error:
+            self._discard_replacement(replacement)
+            self._restore_runtime(asset_id, old_honeypot, persistence_error)
+            raise OrchestratorError(
+                f"Failed to persist asset configuration; previous runtime restored: {persistence_error}"
+            ) from persistence_error
 
-            return asset
-        except Exception as e:
-            self.logger.error(f"Error updating asset config: {e}")
-            raise OrchestratorError(f"Failed to update asset configuration: {e}")  # nosec B608
+        self.plugin_manager.notify_config_update(persisted_asset)
+        self.logger.info(f"Successfully updated configuration for asset {asset_id}")
+        return persisted_asset
+
+    def _discard_replacement(self, replacement: Any) -> None:
+        """Best-effort cleanup for a replacement runtime that cannot be committed."""
+        try:
+            replacement.stop()
+        except Exception as error:
+            self.logger.warning(f"Failed to stop discarded replacement runtime: {error}")
+
+    def _restore_runtime(self, asset_id: str, old_honeypot: Any, cause: Exception) -> None:
+        """Restore the prior registered runtime or raise on rollback failure."""
+        self.honeypot_factory.replace_honeypot(asset_id, old_honeypot)
+        try:
+            old_honeypot.start()
+        except Exception as rollback_error:
+            raise OrchestratorError(
+                f"Asset configuration update failed ({cause}) and runtime rollback failed: {rollback_error}"
+            ) from rollback_error
 
     def _check_port_conflict(self, port: int, new_asset_id: str, protocol: str) -> None:
         """Check if the requested port is already used by another deployed asset.

@@ -180,6 +180,8 @@ Docker Compose uses bounded published TCP and UDP ranges. Kubernetes uses a sing
 
 The complete architecture, firewall guidance, range configuration, collision behavior, and host-side protocol test are documented in [docs/networking.md](docs/networking.md).
 
+Asset configuration updates use restart-based application for every field. No honeypot field currently supports in-place live reload. `PUT /assets/{asset_id}/config` validates the merged configuration, replaces the listener, and persists the effective configuration only after the replacement starts. If startup or persistence fails, the previous listener and stored record are restored.
+
 ### Production Checklist
 
 - [ ] Set `JWT_SECRET_KEY` to a random 32-byte secret (`python -c "import secrets; print(secrets.token_urlsafe(32))"`)

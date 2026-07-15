@@ -1,12 +1,12 @@
 import React, { useEffect } from 'react';
 import Dashboard from '../components/Dashboard';
 
-const DashboardPage = () => {
+const DashboardPage = ({ role }) => {
   useEffect(() => {
     document.title = 'Dashboard | Open Deception Platform';
   }, []);
 
-  return <Dashboard />;
+  return <Dashboard role={role} />;
 };
 
 export default DashboardPage;

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { getAuthHeaders } from '../utils/auth';
 import './AssetManager.css';
 
-const AssetManager = ({ assets, onAssetUpdate, apiBase }) => {
+const AssetManager = ({ assets, onAssetUpdate, apiBase, canManage = false }) => {
   const [showDeployForm, setShowDeployForm] = useState(false);
   const [deployForm, setDeployForm] = useState({
     type: 'http',
@@ -126,13 +126,15 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase }) => {
     <div className="asset-manager">
       <div className="asset-manager-header">
         <h2>Asset Management</h2>
-        <button 
-          className="deploy-btn"
-          onClick={() => setShowDeployForm(!showDeployForm)}
-          disabled={loading}
-        >
-          {showDeployForm ? 'Cancel' : 'Deploy New Asset'}
-        </button>
+        {canManage && (
+          <button
+            className="deploy-btn"
+            onClick={() => setShowDeployForm(!showDeployForm)}
+            disabled={loading}
+          >
+            {showDeployForm ? 'Cancel' : 'Deploy New Asset'}
+          </button>
+        )}
       </div>
 
       {message && (
@@ -141,7 +143,7 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase }) => {
         </div>
       )}
 
-      {showDeployForm && (
+      {canManage && showDeployForm && (
         <div className="deploy-form">
           <h3>Deploy New Honeypot</h3>
           
@@ -242,15 +244,17 @@ const AssetManager = ({ assets, onAssetUpdate, apiBase }) => {
                   </div>
                 </div>
 
-                <div className="asset-actions">
-                  <button 
-                    className="remove-btn"
-                    onClick={() => removeAsset(asset.id)}
-                    disabled={loading}
-                  >
-                    Remove
-                  </button>
-                </div>
+                {canManage && (
+                  <div className="asset-actions">
+                    <button
+                      className="remove-btn"
+                      onClick={() => removeAsset(asset.id)}
+                      disabled={loading}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

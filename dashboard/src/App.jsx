@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import { ThemeProvider, useTheme } from './ThemeContext';
-import { isLoggedIn, clearLoggedIn } from './utils/auth';
+import { isLoggedIn, clearLoggedIn, getRole } from './utils/auth';
 import { API_BASE_URL } from './utils/config';
 import ErrorBoundary from './components/ErrorBoundary';
 import DashboardPage from './pages/DashboardPage';
@@ -67,7 +67,7 @@ const IconClose = () => (
   </svg>
 );
 
-const AppLayout = ({ onLogout }) => {
+const AppLayout = ({ onLogout, role }) => {
   const { theme } = useTheme();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -167,8 +167,8 @@ const AppLayout = ({ onLogout }) => {
 
       <main className="main-content">
         <Routes>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/assets" element={<AssetsPage />} />
+          <Route path="/" element={<DashboardPage role={role} />} />
+          <Route path="/assets" element={<AssetsPage role={role} />} />
           <Route path="/alerts" element={<AlertsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Routes>
@@ -179,14 +179,19 @@ const AppLayout = ({ onLogout }) => {
 
 function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(isLoggedIn());
+  const [role, setRole] = useState(getRole());
 
-  const handleLogin = () => setIsAuthenticated(true);
+  const handleLogin = (authenticatedRole) => {
+    setRole(authenticatedRole === 'admin' ? 'admin' : 'viewer');
+    setIsAuthenticated(true);
+  };
 
   const handleLogout = () => {
     clearLoggedIn();
     // Revoke the httpOnly cookie server-side
     fetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
     setIsAuthenticated(false);
+    setRole('viewer');
   };
 
   return (
@@ -208,7 +213,7 @@ function App() {
               path="/*"
               element={
                 isAuthenticated ? (
-                  <AppLayout onLogout={handleLogout} />
+                  <AppLayout onLogout={handleLogout} role={role} />
                 ) : (
                   <Navigate to="/login" replace />
                 )

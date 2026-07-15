@@ -39,8 +39,8 @@ const LoginPage = ({ onLogin }) => {
 
       // JWT is stored in the httpOnly cookie set by the server.
       // Only set a client-side flag for routing; do not store the token here.
-      setLoggedIn();
-      onLogin();
+      setLoggedIn(data.role);
+      onLogin(data.role);
     } catch (err) {
       if (err.name === 'TypeError') {
         setError('Unable to connect to the server. Please check your connection.');

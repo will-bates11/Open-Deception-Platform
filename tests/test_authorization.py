@@ -21,6 +21,7 @@ READ_CASES = (
     ("GET", "/assets"),
     ("GET", "/assets/asset-1"),
     ("GET", "/plugins"),
+    ("GET", "/dashboard/summary"),
     ("GET", "/alerts"),
     ("GET", "/analytics/sources"),
     ("GET", "/analytics/sessions"),
@@ -49,6 +50,7 @@ def _configure_orchestrator(mock_orchestrator) -> None:
     mock_orchestrator.plugin_manager.get_plugins.return_value = []
     mock_orchestrator.event_bus.get_events.return_value = []
     mock_orchestrator.event_bus.event_count = 0
+    mock_orchestrator.event_bus.count_events.return_value = 0
     mock_orchestrator.event_bus.has_persistent_storage = False
 
 

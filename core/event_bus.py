@@ -221,6 +221,19 @@ class EventBus:
                 stale.add(ip)
         self._brute_force_emitted -= stale
 
+    @staticmethod
+    def _timestamp_value(value: Any) -> Optional[float]:
+        """Normalize an ISO8601 value to a UTC timestamp for comparisons."""
+        if not isinstance(value, str):
+            return None
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp()
+        except ValueError:
+            return None
+
     def get_events(
         self,
         limit: int = 50,
@@ -283,6 +296,24 @@ class EventBus:
             events = [e for e in events if e.get("session_id") == session_id]
         if source_ip:
             events = [e for e in events if e.get("source_ip") == source_ip]
+        if time_from:
+            time_from_value = self._timestamp_value(time_from)
+            events = [
+                event
+                for event in events
+                if time_from_value is not None
+                and (event_time := self._timestamp_value(event.get("timestamp"))) is not None
+                and event_time >= time_from_value
+            ]
+        if time_to:
+            time_to_value = self._timestamp_value(time_to)
+            events = [
+                event
+                for event in events
+                if time_to_value is not None
+                and (event_time := self._timestamp_value(event.get("timestamp"))) is not None
+                and event_time <= time_to_value
+            ]
 
         # Return newest first
         events.reverse()
@@ -320,10 +351,10 @@ class EventBus:
             conditions.append("severity = ?")
             params.append(severity)
         if time_from:
-            conditions.append("timestamp >= ?")
+            conditions.append("julianday(timestamp) >= julianday(?)")
             params.append(time_from)
         if time_to:
-            conditions.append("timestamp <= ?")
+            conditions.append("julianday(timestamp) <= julianday(?)")
             params.append(time_to)
         if source_ip:
             conditions.append("source_ip = ?")
@@ -421,6 +452,73 @@ class EventBus:
             except Exception as e:
                 self.logger.error(f"Failed to query total event count from SQLite: {e}")
         return self.event_count
+
+    def count_events(
+        self,
+        event_type: Optional[str] = None,
+        honeypot_type: Optional[str] = None,
+        severity: Optional[str] = None,
+        time_from: Optional[str] = None,
+        time_to: Optional[str] = None,
+        source_ip: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> int:
+        """Count events using the same filters accepted by ``get_events``.
+
+        SQLite is authoritative when persistence is configured. The in-memory
+        buffer is used only when persistent storage is unavailable.
+        """
+        filters = {
+            "event_type": event_type,
+            "honeypot_type": honeypot_type,
+            "severity": severity,
+            "source_ip": source_ip,
+            "session_id": session_id,
+        }
+
+        if self._conn is not None:
+            conditions = []
+            params: list = []
+            for column, value in filters.items():
+                if value:
+                    conditions.append(f"{column} = ?")
+                    params.append(value)
+            if time_from:
+                conditions.append("julianday(timestamp) >= julianday(?)")
+                params.append(time_from)
+            if time_to:
+                conditions.append("julianday(timestamp) <= julianday(?)")
+                params.append(time_to)
+
+            where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+            try:
+                with self._db_lock:
+                    cursor = self._conn.execute(  # nosec B608
+                        f"SELECT COUNT(*) FROM events{where_clause}",
+                        params,
+                    )
+                    return cursor.fetchone()[0]
+            except Exception as e:
+                self.logger.error(f"Failed to count events in SQLite: {e}")
+                raise EventBusError("Failed to count persisted events") from e
+
+        with self._lock:
+            events = list(self._events)
+
+        time_from_value = self._timestamp_value(time_from) if time_from else None
+        time_to_value = self._timestamp_value(time_to) if time_to else None
+
+        def matches(event: Dict[str, Any]) -> bool:
+            if any(value and event.get(field) != value for field, value in filters.items()):
+                return False
+            timestamp = self._timestamp_value(event.get("timestamp"))
+            if time_from and (time_from_value is None or timestamp is None or timestamp < time_from_value):
+                return False
+            if time_to and (time_to_value is None or timestamp is None or timestamp > time_to_value):
+                return False
+            return True
+
+        return sum(1 for event in events if matches(event))
 
     # -- Analytics query methods ------------------------------------------
 

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useTheme } from '../ThemeContext';
+import { API_BASE_URL } from '../utils/config';
 import './SettingsPage.css';
 
-const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+const API_BASE = API_BASE_URL;
 
 const SettingsPage = () => {
   const { theme, toggleTheme } = useTheme();

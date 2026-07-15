@@ -18,7 +18,7 @@ git clone https://github.com/will-bates11/Open-Deception-Platform.git
 cd Open-Deception-Platform
 python -m venv venv
 source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock
 ```
 
 ### 2. Configure
@@ -41,7 +41,7 @@ make run
 
 ```bash
 cd dashboard
-npm install
+npm ci
 npm start
 ```
 
@@ -139,7 +139,7 @@ On Windows with Python from the Microsoft Store, long path names may cause issue
 ```powershell
 python -m venv C:\venv-odp
 C:\venv-odp\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
-C:\venv-odp\Scripts\python.exe -m pip install -r requirements.txt
+C:\venv-odp\Scripts\python.exe -m pip install --require-hashes -r requirements.lock
 C:\venv-odp\Scripts\uvicorn.exe api.app:app --host 0.0.0.0 --port 5000 --reload
 ```
 
@@ -151,7 +151,7 @@ If you see an execution policy error when activating the virtualenv, use the pyt
 
 **Permission errors**: Use ports above 1024 or run with appropriate OS-level permissions.
 
-**Module import errors**: Ensure the virtual environment is activated and `pip install -r requirements.txt` completed without errors.
+**Module import errors**: Ensure the virtual environment is activated and `pip install --require-hashes -r requirements.lock` completed without errors.
 
 **Dashboard not loading**: Confirm both the API (`localhost:5000/health`) and the dashboard dev server (`localhost:3000`) are running.
 

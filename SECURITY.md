@@ -83,13 +83,14 @@ Please do **NOT** create public GitHub issues for security vulnerabilities.
 
 ### Dependencies
 
-We regularly check for security vulnerabilities in dependencies:
+Production and development Python environments are resolved into hashed lockfiles. The dashboard uses the committed npm lockfile. CI enforces the following policy:
 
-- FastAPI >= 0.109.1 (addresses ReDoS vulnerability)
-- Twisted >= 22.4.0 (addresses SSH handshake and HTTP request parsing vulnerabilities)
-- All dependencies are kept up to date with security patches
+- `pip-audit --strict` must report no known vulnerability in the production Python lock.
+- `npm audit --omit=dev --audit-level=high` must report no high or critical runtime vulnerability.
+- The dashboard production build must complete from `npm ci`.
+- Changes to Python dependency declarations must regenerate `requirements.lock` and `dev-requirements.lock` with Python 3.10 and `pip-compile --generate-hashes`.
 
-Run `pip list --outdated` regularly to check for updates.
+Lower-severity npm findings are reviewed during dependency updates. Any accepted finding must be documented here with its advisory identifier, affected scope, compensating controls, and review date. There are currently no accepted residual findings.
 
 ## Security Features
 

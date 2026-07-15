@@ -118,7 +118,7 @@ class TestJWTAuth(unittest.TestCase):
         """Test that an expired token is rejected."""
         from datetime import datetime, timedelta, timezone
 
-        from jose import jwt
+        import jwt
 
         from api.auth import ALGORITHM, SECRET_KEY
 
@@ -138,7 +138,7 @@ class TestJWTAuth(unittest.TestCase):
         """Test that a token without 'sub' claim is rejected."""
         from datetime import datetime, timedelta, timezone
 
-        from jose import jwt
+        import jwt
 
         from api.auth import ALGORITHM, SECRET_KEY
 
@@ -162,7 +162,7 @@ class TestJWTAuth(unittest.TestCase):
         """Test that a valid JWT (not expired, correct secret) is accepted."""
         from datetime import datetime, timedelta, timezone
 
-        from jose import jwt
+        import jwt
 
         from api.auth import ALGORITHM, SECRET_KEY
 
@@ -196,7 +196,7 @@ class TestTokenRevocation(unittest.TestCase):
         """Test that a token is unusable after logout."""
         from datetime import datetime, timedelta, timezone
 
-        from jose import jwt
+        import jwt
 
         from api.auth import ALGORITHM, SECRET_KEY
 

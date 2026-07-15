@@ -7,6 +7,7 @@ import {
 import SourceIPTable from './SourceIPTable';
 import CredentialTable from './CredentialTable';
 import useAssets from '../hooks/useAssets';
+import { API_BASE_URL } from '../utils/config';
 import './Dashboard.css';
 
 // Color palette for honeypot types in line chart
@@ -102,7 +103,7 @@ const getAuthHeaders = () => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-const API_BASE = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+const API_BASE = API_BASE_URL;
 
 const Dashboard = () => {
   const [connectionData, setConnectionData] = useState([]);

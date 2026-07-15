@@ -29,7 +29,7 @@ python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 # Install dependencies
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock
 
 # Set up pre-commit hooks (recommended)
 pip install pre-commit

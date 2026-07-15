@@ -270,6 +270,48 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
         self.assertEqual(bus.total_events_all_time, EventBus.MAX_EVENTS + 50)
         bus.close()
 
+    def test_count_events_uses_authoritative_sqlite_filters(self):
+        """Filtered counts should use persisted events and include exact boundaries."""
+        self.event_bus.publish(
+            self._make_event(
+                timestamp="2026-07-14T08:00:00-04:00",
+                event_type="connection_started",
+                source_ip="10.0.0.1",
+            )
+        )
+        self.event_bus.publish(
+            self._make_event(
+                timestamp="2026-07-15T12:00:00+00:00",
+                event_type="connection_started",
+                source_ip="10.0.0.2",
+            )
+        )
+        self.event_bus.publish(
+            self._make_event(
+                timestamp="2026-07-15T12:01:00+00:00",
+                event_type="auth_attempt",
+                severity="high",
+                source_ip="10.0.0.2",
+            )
+        )
+
+        self.assertEqual(self.event_bus.count_events(event_type="connection_started"), 2)
+        self.assertEqual(
+            self.event_bus.count_events(
+                time_from="2026-07-14T12:00:00+00:00",
+                time_to="2026-07-14T12:00:00Z",
+            ),
+            1,
+        )
+        self.assertEqual(
+            self.event_bus.count_events(
+                time_from="2026-07-15T12:00:00+00:00",
+                time_to="2026-07-15T12:01:00+00:00",
+            ),
+            2,
+        )
+        self.assertEqual(self.event_bus.count_events(source_ip="10.0.0.2", severity="high"), 1)
+
     # -- Backward compatibility ---
 
     def test_close_idempotent(self):
@@ -339,6 +381,39 @@ class TestEventBusMemoryOnly(unittest.TestCase):
         self.event_bus.publish(self._make_event())
         self.event_bus.publish(self._make_event())
         self.assertEqual(self.event_bus.total_events_all_time, 2)
+
+    def test_count_events_applies_filters_without_persistence(self):
+        """Memory-only counts should use the same filters as persisted counts."""
+        self.event_bus.publish(
+            self._make_event(timestamp="2026-07-14T08:00:00-04:00", source_ip="10.0.0.1")
+        )
+        self.event_bus.publish(
+            self._make_event(
+                timestamp="2026-07-15T12:00:00+00:00",
+                event_type="auth_attempt",
+                severity="high",
+                source_ip="10.0.0.2",
+            )
+        )
+
+        self.assertEqual(self.event_bus.count_events(), 2)
+        self.assertEqual(self.event_bus.count_events(event_type="connection_started"), 1)
+        self.assertEqual(
+            len(
+                self.event_bus.get_events(
+                    time_from="2026-07-14T12:00:00Z",
+                    time_to="2026-07-14T12:00:00+00:00",
+                )
+            ),
+            1,
+        )
+        self.assertEqual(
+            self.event_bus.count_events(
+                time_from="2026-07-15T00:00:00+00:00",
+                source_ip="10.0.0.2",
+            ),
+            1,
+        )
 
     def test_get_events_existing_filters_still_work(self):
         """Existing event_type, honeypot_type, severity filters should work."""

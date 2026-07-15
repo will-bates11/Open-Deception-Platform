@@ -342,6 +342,7 @@ class TestEventBusWithAlerts(unittest.TestCase):
             }
         ]
         mock_event_bus.event_count = 1
+        mock_event_bus.count_events.return_value = 1
         mock_orchestrator.event_bus = mock_event_bus
 
         response = self.client.get("/alerts")
@@ -359,6 +360,7 @@ class TestEventBusWithAlerts(unittest.TestCase):
         mock_event_bus = MagicMock()
         mock_event_bus.get_events.return_value = []
         mock_event_bus.event_count = 0
+        mock_event_bus.count_events.return_value = 0
         mock_orchestrator.event_bus = mock_event_bus
 
         response = self.client.get("/alerts?limit=10&offset=5&event_type=auth_attempt&honeypot_type=ssh&severity=high")
@@ -382,6 +384,7 @@ class TestEventBusWithAlerts(unittest.TestCase):
         mock_event_bus = MagicMock()
         mock_event_bus.get_events.return_value = []
         mock_event_bus.event_count = 0
+        mock_event_bus.count_events.return_value = 0
         mock_orchestrator.event_bus = mock_event_bus
 
         response = self.client.get("/alerts")
@@ -752,6 +755,7 @@ class TestAlertsSessionIdFilter(unittest.TestCase):
         mock_event_bus = MagicMock()
         mock_event_bus.get_events.return_value = []
         mock_event_bus.event_count = 0
+        mock_event_bus.count_events.return_value = 0
         mock_orchestrator.event_bus = mock_event_bus
 
         response = self.client.get("/alerts?session_id=abc-123")

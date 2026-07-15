@@ -5,6 +5,7 @@ import os
 import sys
 import threading
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from queue import Empty, Queue
 from typing import Any, Awaitable, Callable, Dict, Optional
@@ -39,6 +40,8 @@ from core.logging_service import setup_logging
 from core.orchestrator import DeploymentError, Orchestrator
 
 logger = logging.getLogger(__name__)
+
+DASHBOARD_RECENT_ALERT_WINDOW_HOURS = 24
 
 
 # Pydantic models for request/response validation
@@ -376,6 +379,36 @@ async def list_assets(request: Request, user: Dict = Depends(require_assets_read
         raise _internal_error(e, "Error listing assets")
 
 
+@app.get("/dashboard/summary", response_model=ApiResponse)
+@limiter.limit("120/minute")
+async def dashboard_summary(request: Request, user: Dict = Depends(require_analytics_read)):
+    """Return authoritative overview counts for the operator dashboard."""
+    try:
+        generated_at = datetime.now(timezone.utc)
+        recent_from = generated_at - timedelta(hours=DASHBOARD_RECENT_ALERT_WINDOW_HOURS)
+        assets_by_id = orchestrator.list_assets() or {}
+        assets = list(assets_by_id.values()) if isinstance(assets_by_id, dict) else []
+
+        data = {
+            "total_assets": len(assets),
+            "running_assets": sum(1 for asset in assets if asset.get("status") == "running"),
+            "total_connections": orchestrator.event_bus.count_events(event_type="connection_started"),
+            "recent_alerts": orchestrator.event_bus.count_events(
+                time_from=recent_from.isoformat(),
+                time_to=generated_at.isoformat(),
+            ),
+            "recent_alert_window": {
+                "hours": DASHBOARD_RECENT_ALERT_WINDOW_HOURS,
+                "from": recent_from.isoformat(),
+                "to": generated_at.isoformat(),
+            },
+            "generated_at": generated_at.isoformat(),
+        }
+        return ApiResponse(success=True, message="Dashboard summary retrieved successfully", data=data)
+    except Exception as e:
+        raise _internal_error(e, "Error generating dashboard summary")
+
+
 async def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dict) -> ApiResponse:
     """Shared deploy logic used by canonical and deprecated endpoints."""
     try:
@@ -527,7 +560,15 @@ async def get_alerts(
             "data": {
                 "alerts": events,
                 "count": len(events),
-                "total": orchestrator.event_bus.event_count,
+                "total": orchestrator.event_bus.count_events(
+                    event_type=event_type,
+                    honeypot_type=honeypot_type,
+                    severity=severity,
+                    time_from=time_from,
+                    time_to=time_to,
+                    source_ip=source_ip,
+                    session_id=session_id,
+                ),
             },
         }
     except Exception as e:

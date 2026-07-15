@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend,
@@ -6,7 +6,7 @@ import {
 } from 'recharts';
 import SourceIPTable from './SourceIPTable';
 import CredentialTable from './CredentialTable';
-import useAssets from '../hooks/useAssets';
+import useDashboardSummary from '../hooks/useDashboardSummary';
 import { apiFetch } from '../utils/api';
 import {
   TIME_RANGE_CONFIG,
@@ -62,15 +62,13 @@ const Dashboard = ({ role }) => {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [credentialsExpanded, setCredentialsExpanded] = useState(false);
 
-  // Use shared assets hook
-  const { assets, loading, error } = useAssets(30000);
-
-  const stats = useMemo(() => ({
-    totalAssets: assets.length,
-    runningAssets: assets.filter(a => a.status === 'running').length,
-    totalConnections: assets.reduce((sum, a) => sum + (a.connections || 0), 0),
-    recentAlerts: assets.reduce((sum, a) => sum + (a.alerts || 0), 0),
-  }), [assets]);
+  const {
+    summary,
+    loading: summaryLoading,
+    refreshing: summaryRefreshing,
+    error: summaryError,
+    refetch: refreshSummary,
+  } = useDashboardSummary(30000);
 
   const timeFrom = getTimeFromIso(timeRange);
   const chartDomain = getChartDomainDescription(timeRange, connectionData);
@@ -103,29 +101,45 @@ const Dashboard = ({ role }) => {
     return () => clearInterval(alertsInterval);
   }, [fetchAlerts]);
 
-  if (loading) {
-    return (
-      <div className="dashboard">
-        <div className="loading">Loading dashboard...</div>
-      </div>
-    );
+  const lastUpdated = summary
+    ? new Date(summary.generated_at).toLocaleTimeString()
+    : null;
+  const summaryState = summaryError ? (summary ? 'stale' : 'unavailable') : (summary ? 'current' : 'loading');
+  let refreshMessage = 'Loading summary...';
+  if (summaryError && summary) {
+    refreshMessage = `Refresh failed, showing data from ${lastUpdated}`;
+  } else if (summaryError) {
+    refreshMessage = 'Refresh failed, summary unavailable';
+  } else if (summaryRefreshing && summary) {
+    refreshMessage = `Refreshing, last updated ${lastUpdated}`;
+  } else if (summary) {
+    refreshMessage = `Last updated: ${lastUpdated}`;
   }
 
-  if (error) {
-    return (
-      <div className="dashboard">
-        <div className="error">Error loading dashboard: {error}</div>
-      </div>
-    );
-  }
+  const summaryValue = (field) => {
+    if (summary) return summary[field];
+    return summaryLoading ? '...' : 'Unavailable';
+  };
+  const summaryValueState = summary ? 'available' : (summaryLoading ? 'loading' : 'unavailable');
 
   return (
     <div className="dashboard">
       {/* Header */}
       <header className="dashboard-header">
         <h1>Dashboard Overview</h1>
-        <div className="last-updated">
-          Last updated: {new Date().toLocaleTimeString()}
+        <div className="dashboard-refresh">
+          <div
+            className={`last-updated ${summaryState}`}
+            data-testid="summary-refresh-state"
+            data-state={summaryState}
+            aria-live="polite"
+            title={summaryError || undefined}
+          >
+            {refreshMessage}
+          </div>
+          <button type="button" onClick={refreshSummary} disabled={summaryRefreshing}>
+            {summaryRefreshing ? 'Refreshing...' : 'Refresh summary'}
+          </button>
         </div>
       </header>
 
@@ -151,19 +165,27 @@ const Dashboard = ({ role }) => {
       <div className="stats-grid">
         <div className="stat-card">
           <h3>Total Assets</h3>
-          <div className="stat-value">{stats.totalAssets}</div>
+          <div className="stat-value" data-testid="total-assets" data-state={summaryValueState}>
+            {summaryValue('total_assets')}
+          </div>
         </div>
         <div className="stat-card">
           <h3>Running Assets</h3>
-          <div className="stat-value running">{stats.runningAssets}</div>
+          <div className="stat-value running" data-testid="running-assets" data-state={summaryValueState}>
+            {summaryValue('running_assets')}
+          </div>
         </div>
         <div className="stat-card">
           <h3>Total Connections</h3>
-          <div className="stat-value">{stats.totalConnections}</div>
+          <div className="stat-value" data-testid="total-connections" data-state={summaryValueState}>
+            {summaryValue('total_connections')}
+          </div>
         </div>
         <div className="stat-card">
-          <h3>Recent Alerts</h3>
-          <div className="stat-value alerts">{stats.recentAlerts}</div>
+          <h3>Recent Alerts ({summary?.recent_alert_window.hours || 24}h)</h3>
+          <div className="stat-value alerts" data-testid="recent-alerts" data-state={summaryValueState}>
+            {summaryValue('recent_alerts')}
+          </div>
         </div>
       </div>
 

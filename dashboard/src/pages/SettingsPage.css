@@ -73,8 +73,8 @@
 
 .retry-connection-btn {
   background: transparent;
-  color: #667eea;
-  border: 1px solid #667eea;
+  color: #4f5fbf;
+  border: 1px solid #4f5fbf;
   padding: 0.25rem 0.75rem;
   border-radius: 4px;
   cursor: pointer;
@@ -83,7 +83,7 @@
 }
 
 .retry-connection-btn:hover {
-  background: #667eea;
+  background: #4f5fbf;
   color: white;
 }
 
@@ -126,7 +126,7 @@
 }
 
 .toggle-switch input:checked + .toggle-slider {
-  background-color: #667eea;
+  background-color: #4f5fbf;
 }
 
 .toggle-switch input:checked + .toggle-slider::before {
@@ -152,7 +152,7 @@
 
 .interval-select:focus {
   outline: none;
-  border-color: #667eea;
+  border-color: #4f5fbf;
   box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2);
 }
 

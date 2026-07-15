@@ -91,10 +91,10 @@ const AlertList = () => {
 
   const getSeverityColor = (severity) => {
     switch (severity) {
-      case 'high': return '#f44336';
-      case 'medium': return '#ff9800';
-      case 'low': return '#4caf50';
-      default: return '#9e9e9e';
+      case 'high': return '#b91c1c';
+      case 'medium': return '#92400e';
+      case 'low': return '#166534';
+      default: return '#4b5563';
     }
   };
 

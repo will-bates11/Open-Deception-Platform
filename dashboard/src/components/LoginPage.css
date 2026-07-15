@@ -64,7 +64,7 @@
 
 .login-field input:focus {
   outline: none;
-  border-color: #667eea;
+  border-color: #4f5fbf;
   box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.15);
 }
 
@@ -73,7 +73,7 @@
 }
 
 .login-button {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, #4f5fbf 0%, #764ba2 100%);
   color: #ffffff;
   border: none;
   padding: 0.85rem 1rem;

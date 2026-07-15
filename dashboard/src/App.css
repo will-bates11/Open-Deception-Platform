@@ -6,7 +6,7 @@
   --bg-sidebar: #1a1a2e;
   --text-primary: #333333;
   --text-secondary: #666666;
-  --text-muted: #999999;
+  --text-muted: #595959;
   --border-color: #eeeeee;
   --border-color-light: #dddddd;
   --input-bg: #ffffff;
@@ -115,7 +115,7 @@
 .nav-link.active {
   background-color: rgba(102, 126, 234, 0.2);
   color: #ffffff;
-  border-left-color: #667eea;
+  border-left-color: #4f5fbf;
   font-weight: 500;
 }
 
@@ -275,7 +275,7 @@
   }
 
   .nav-link.active {
-    border-left-color: #667eea;
+    border-left-color: #4f5fbf;
     border-bottom-color: transparent;
   }
 

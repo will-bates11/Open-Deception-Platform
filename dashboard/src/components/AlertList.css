@@ -21,7 +21,7 @@
 }
 
 .alert-count {
-  background: #667eea;
+  background: #4f5fbf;
   color: white;
   padding: 0.25rem 0.75rem;
   border-radius: 20px;
@@ -64,24 +64,24 @@
 }
 
 .severity-filter-btn.active {
-  background: #667eea;
+  background: #4f5fbf;
   color: #ffffff;
-  border-color: #667eea;
+  border-color: #4f5fbf;
 }
 
 .severity-filter-btn.sev-high.active {
-  background: #f44336;
-  border-color: #f44336;
+  background: #b91c1c;
+  border-color: #b91c1c;
 }
 
 .severity-filter-btn.sev-medium.active {
-  background: #ff9800;
-  border-color: #ff9800;
+  background: #92400e;
+  border-color: #92400e;
 }
 
 .severity-filter-btn.sev-low.active {
-  background: #4caf50;
-  border-color: #4caf50;
+  background: #166534;
+  border-color: #166534;
 }
 
 /* Loading / error states */
@@ -96,7 +96,7 @@
 }
 
 .alert-list .error {
-  color: #f44336;
+  color: #b91c1c;
 }
 
 /* Empty state */
@@ -147,11 +147,11 @@
 .alert-item-clickable:hover {
   box-shadow: 0 2px 10px var(--shadow-color);
   transform: translateY(-1px);
-  border-color: #667eea;
+  border-color: #4f5fbf;
 }
 
 .alert-item-clickable:focus-visible {
-  outline: 2px solid #667eea;
+  outline: 2px solid #4f5fbf;
   outline-offset: 2px;
 }
 
@@ -241,7 +241,7 @@
 }
 
 .alert-item-clickable:hover .alert-chevron {
-  color: #667eea;
+  color: #4f5fbf;
 }
 
 /* Footer */
@@ -253,7 +253,7 @@
 }
 
 .view-all-btn {
-  background: #667eea;
+  background: #4f5fbf;
   color: white;
   border: none;
   padding: 0.75rem 1.5rem;

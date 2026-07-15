@@ -32,14 +32,12 @@ from api.auth import (
     get_password_hash,
     verify_password,
 )
+from api.config import settings, validate_startup_security
 from api.database import User, get_db, init_db
 from core.logging_service import setup_logging
 from core.orchestrator import DeploymentError, Orchestrator
 
 logger = logging.getLogger(__name__)
-
-# Environment configuration
-DEV_MODE = os.getenv("DEV_MODE", "true").lower() == "true"
 
 
 # Pydantic models for request/response validation
@@ -93,8 +91,8 @@ def _seed_users(db: Session) -> None:
     """Seed default users into the database if the users table is empty."""
     try:
         if db.query(User).count() == 0:
-            admin_pw = os.getenv("ADMIN_PASSWORD", "admin123")
-            viewer_pw = os.getenv("VIEWER_PASSWORD", "viewer123")
+            admin_pw = settings.ADMIN_PASSWORD or "admin123"
+            viewer_pw = settings.VIEWER_PASSWORD or "viewer123"
             db.add(
                 User(
                     username="admin",
@@ -120,31 +118,10 @@ def _seed_users(db: Session) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage application startup and shutdown."""
-    # Startup security checks: refuse to start with insecure defaults.
-    jwt_secret = os.getenv("JWT_SECRET_KEY", "your-secret-key-here")
-    if jwt_secret == "your-secret-key-here":
-        raise RuntimeError(
-            "FATAL: JWT_SECRET_KEY is set to the insecure default 'your-secret-key-here'. "
-            "Set the JWT_SECRET_KEY environment variable to a strong random secret before starting."
-        )
-
-    if not DEV_MODE:
-        _bad_passwords: list = []
-        _admin_pw_env = os.getenv("ADMIN_PASSWORD", "")
-        _viewer_pw_env = os.getenv("VIEWER_PASSWORD", "")
-        if not _admin_pw_env or _admin_pw_env == "admin123":
-            _bad_passwords.append("ADMIN_PASSWORD")
-        if not _viewer_pw_env or _viewer_pw_env == "viewer123":
-            _bad_passwords.append("VIEWER_PASSWORD")
-        if _bad_passwords:
-            raise RuntimeError(
-                f"FATAL: Running in production mode with insecure default passwords. "
-                f"Set secure values for: {', '.join(_bad_passwords)}"
-            )
+    validate_startup_security(settings)
 
     # Startup: configure structured logging
-    log_format = os.getenv("LOG_FORMAT", "")
-    setup_logging(json_format=(log_format.lower() == "json"))
+    setup_logging(json_format=(settings.LOG_FORMAT.lower() == "json"))
 
     # Startup: auto-create database tables and seed users
     try:
@@ -187,7 +164,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # ty
 # SameSite=lax on the auth cookie mitigates CSRF for state-changing endpoints:
 # cross-site POST/PUT/DELETE requests will not carry the lax cookie, so no
 # separate CSRF token is required.
-_cors_origins_raw = os.getenv("CORS_ORIGINS", "http://localhost:3000")
+_cors_origins_raw = settings.CORS_ORIGINS
 _cors_origins = [o.strip() for o in _cors_origins_raw.split(",") if o.strip()]
 
 app.add_middleware(
@@ -249,9 +226,9 @@ async def get_current_user(
 
 
 def _internal_error(e: Exception, context: str) -> HTTPException:
-    """Return a safe 500 HTTPException, hiding exception details outside dev mode."""
+    """Return a safe 500 HTTPException unless debug details are explicitly enabled."""
     logging.error(f"{context}: {e}")
-    detail = str(e) if DEV_MODE else "An internal error occurred"
+    detail = str(e) if settings.expose_error_details else "An internal error occurred"
     return HTTPException(status_code=500, detail=detail)
 
 
@@ -282,13 +259,14 @@ async def login(request: Request, response: Response, body: LoginRequest, db: Se
     access_token = create_access_token(data={"sub": user.username, "role": role})
 
     # Set httpOnly cookie. SameSite=lax prevents CSRF on cross-site POST requests
-    # while still allowing same-site navigation. secure=True is enforced in production.
+    # while still allowing same-site navigation. Production cookies are secure
+    # even when TLS terminates at a trusted reverse proxy.
     response.set_cookie(
         key="access_token",
         value=access_token,
         httponly=True,
         samesite="lax",
-        secure=not DEV_MODE,
+        secure=settings.is_production,
         max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",
     )

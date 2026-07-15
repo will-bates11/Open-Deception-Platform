@@ -107,6 +107,8 @@ All configuration is read from environment variables (`.env` file) and `config/c
 |----------|---------|-------------|
 | `API_HOST` | `0.0.0.0` | API bind address |
 | `API_PORT` | `5000` | API listen port |
+| `API_ENVIRONMENT` | `development` | Runtime mode: `development`, `testing`, or `production` |
+| `API_DEBUG` | `false` | Internal error details in development only |
 | `JWT_SECRET_KEY` | (generated) | HS256 signing secret |
 | `DATABASE_URL` | `sqlite:///data/open_deception.db` | SQLAlchemy connection string |
 | `LOG_LEVEL` | `INFO` | Logging verbosity |
@@ -159,7 +161,20 @@ If you see an execution policy error when activating the virtualenv, use the pyt
 
 1. Run `make setup` to generate a secure JWT secret, then edit `.env` to set strong admin and viewer passwords.
 2. Set `API_ENVIRONMENT=production` and `API_DEBUG=false`.
-3. Use PostgreSQL for the database (`DATABASE_URL=postgresql://...`).
-4. Place the API behind an nginx reverse proxy with TLS termination.
-5. Deploy honeypots in a network segment isolated from your internal infrastructure.
-6. Review [SECURITY.md](SECURITY.md) for the full hardening checklist.
+3. Set distinct `ADMIN_PASSWORD` and `VIEWER_PASSWORD` values of at least 12 characters.
+4. Set `CORS_ORIGINS` to the HTTPS origin used to access the dashboard.
+5. Use PostgreSQL for the database (`DATABASE_URL=postgresql://...`).
+6. Place the API behind an nginx reverse proxy with TLS termination. Production cookies are always marked `Secure`, so users must access the dashboard over HTTPS and the proxy must pass `X-Forwarded-Proto`.
+7. Deploy honeypots in a network segment isolated from your internal infrastructure.
+8. Review [SECURITY.md](SECURITY.md) for the full hardening checklist.
+
+Production startup rejects invalid environment names, debug mode, placeholder or short JWT secrets, missing or default passwords, shared account passwords, and non-HTTPS or wildcard CORS origins before accepting traffic.
+
+The Kubernetes manifest reads production credentials from an `open-deception-secrets` Secret. Create it before applying the deployment:
+
+```bash
+kubectl create secret generic open-deception-secrets \
+  --from-literal=jwt-secret-key="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
+  --from-literal=admin-password='replace-with-a-strong-admin-password' \
+  --from-literal=viewer-password='replace-with-a-different-viewer-password'
+```

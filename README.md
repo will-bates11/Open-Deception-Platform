@@ -2,6 +2,8 @@
 
 A self-hosted framework for deploying, managing, and monitoring honeypots. Capture attacker behaviour across 7 protocol types, stream real-time alerts, and visualise attack patterns through a built-in dashboard.
 
+![Dashboard overview showing deception coverage, activity metrics, and high-priority events](docs/images/dashboard-overview.png)
+
 ---
 
 ## Table of Contents
@@ -307,6 +309,20 @@ The React dashboard (served on port 3000 with Docker Compose) provides:
 - **Top credentials:** table of most frequently attempted username/password pairs
 - **Asset management:** deploy, inspect, filter, clone, export, start, stop, restart, and remove honeypots
 - **Alert investigation:** searchable and restorable views, severity and protocol filtering, pagination, correlation timelines, source/session/asset/protocol pivots, exact timestamps, and safe JSON evidence export
+
+### Screenshots
+
+#### Asset operations
+
+![Asset management workspace showing deployment health and honeypot lifecycle controls](docs/images/asset-operations.png)
+
+#### Alert investigation
+
+![Dark theme alert investigation queue with search, filters, severity, ownership, and live polling](docs/images/alert-investigation.png)
+
+#### Investigation detail
+
+![Investigation detail showing normalized evidence, correlation pivots, and role-based credential protection](docs/images/investigation-detail.png)
 
 The dashboard uses an HTTP-only session cookie and never receives its JWT in browser JavaScript. The CLI uses the explicit `/auth/token` API-client flow. Logout stores only the token identifier in the shared database until its natural expiry, so revocation survives API restarts and is enforced by every replica using that database.
 

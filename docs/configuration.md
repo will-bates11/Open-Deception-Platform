@@ -1,0 +1,67 @@
+# Runtime configuration status
+
+Open Deception Platform reads `.env` from the repository root. Docker Compose first loads `.env.example` for development defaults, then overlays an optional `.env` file. Run `python scripts/configure_env.py` to create `.env` without replacing an existing file.
+
+Configuration status has these meanings:
+
+- **Implemented**: the runtime consumes and enforces the value.
+- **Compose**: Docker Compose consumes the value before the container starts.
+- **Standalone**: only the standalone honeypot container runner consumes the value.
+- **Parsed only**: the settings model accepts the value, but current runtime behavior does not use it. Do not rely on it for enforcement.
+
+## Implemented and deployment settings
+
+| Variable | Status | Consumer and behavior |
+| --- | --- | --- |
+| `API_ENVIRONMENT` | Implemented | Selects `development`, `testing`, or `production` security behavior. |
+| `API_DEBUG` | Implemented | Allows detailed errors only in development. Production requires `false`. |
+| `JWT_SECRET_KEY` | Implemented | Signs session tokens. Production requires a nondefault value of at least 32 characters. |
+| `JWT_ALGORITHM` | Implemented | Selects the JWT signing algorithm. The supported deployment uses `HS256`. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Implemented | Controls session-token lifetime. |
+| `ADMIN_PASSWORD` | Implemented | Seeds the administrator password when the user database is empty. |
+| `VIEWER_PASSWORD` | Implemented | Seeds the viewer password when the user database is empty. |
+| `DATABASE_URL` | Implemented | Selects SQLite or PostgreSQL for users and assets. SQLite also enables the separate `data/events.db` event store. |
+| `CORS_ORIGINS` | Implemented | Comma-separated browser origins. Production requires explicit HTTPS origins. |
+| `LOG_FORMAT` | Implemented | Set to `json` for structured application logs. Any other value uses plain text. |
+| `CONFIG_PATH` | Implemented | Selects the YAML file. Only the root `log_level` key is currently consumed. |
+| `HONEYPOT_BIND_HOST` | Implemented | Overrides the bind address used for deployed honeypot listeners. |
+| `HONEYPOT_TCP_PORT_RANGE` | Implemented and Compose | Enforces and publishes the bounded custom TCP range. |
+| `HONEYPOT_UDP_PORT_RANGE` | Implemented and Compose | Enforces and publishes the bounded custom UDP range. |
+| `HONEYPOT_DNS_HOST_PORT` | Compose | Maps a host UDP port to container port 5353. |
+| `EVENT_TRUSTED_PROXY_CIDRS` | Implemented | Allows listed proxies to provide canonical client addresses through forwarding headers. |
+| `SIEM_WEBHOOK_URL` | Implemented | Enables event delivery by the bundled SIEM plugin. |
+| `SIEM_WEBHOOK_SECRET` | Implemented | Adds the shared secret to SIEM webhook requests. |
+| `GF_ADMIN_PASSWORD` | Compose | Sets the Grafana administrator password. |
+| `OPEN_DECEPTION_API_URL` | Implemented | Changes the default API URL used by the CLI. |
+| `HONEYPOT_TYPE` | Standalone | Selects the protocol for a standalone honeypot container. |
+| `HONEYPOT_ID` | Standalone | Sets the standalone honeypot identifier. |
+| `HONEYPOT_HOST` | Standalone | Sets the standalone listener bind address. |
+| `HONEYPOT_PORT` | Standalone | Sets the standalone listener port. |
+
+## Parsed but not enforced
+
+These names exist in the settings model for compatibility or planned work. Setting them does not currently change the corresponding runtime behavior.
+
+| Variable | Status | Current behavior |
+| --- | --- | --- |
+| `API_HOST` | Parsed only | Start commands explicitly bind the API. |
+| `API_PORT` | Parsed only | Start commands explicitly select port 5000. |
+| `LOG_LEVEL` | Parsed only | Use the root `log_level` key in `CONFIG_PATH`. |
+| `ENABLE_METRICS` | Parsed only | The `/metrics` endpoint is always registered. |
+| `METRICS_PORT` | Parsed only | Metrics are served by the API on its own port. |
+| `ASSET_DEPLOYMENT_TIMEOUT` | Parsed only | No deployment timeout currently consumes this value. |
+| `MAX_ASSETS_PER_USER` | Parsed only | Capacity enforcement is tracked in issue #47. |
+| `PLUGIN_DIR` | Parsed only | The plugin manager currently uses the repository `plugins` directory. |
+| `ENABLED_PLUGINS` | Parsed only | Plugins are discovered by the plugin manager instead. |
+
+Keys previously shown for Redis, database pools, application TLS certificate paths, file logging, nested YAML sections, email, and dashboard features are not implemented. They have been removed from active templates. Terminate TLS at the documented reverse proxy, and use the platform features that are explicitly described as implemented.
+
+## YAML configuration
+
+Both `config/config.yaml` and the packaged fallback `api/config/config.yaml` contain the same supported schema. Only this root key is consumed:
+
+```yaml
+log_level: INFO
+```
+
+All security, database, listener, and integration settings use the environment variables above. Unknown YAML keys may load without an error, but they have no runtime effect.

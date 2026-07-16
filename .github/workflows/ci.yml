@@ -39,6 +39,12 @@ jobs:
       - name: SAST scan
         run: bandit -r core/ api/ honeypots/ -ll -q --skip B104,B608
 
+      - name: Validate documentation and OpenAPI examples
+        if: matrix.python-version == '3.10'
+        run: |
+          python scripts/validate_docs.py
+          python examples/honeypot_example.py --duration 0.1 --port 18080
+
       - name: Test with coverage
         run: |
           python -m pytest tests/ -v --tb=short \
@@ -46,6 +52,30 @@ jobs:
             --cov-report=term-missing \
             --cov-report=xml \
             --cov-fail-under=60
+
+  local-setup:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install locked runtime
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements.lock
+
+      - name: Generate the documented environment file
+        run: python scripts/configure_env.py
+
+      - name: Exercise the documented local API setup
+        run: python scripts/local_setup_smoke.py
 
   dependency-audit:
     runs-on: ubuntu-latest

@@ -17,8 +17,8 @@ Please be respectful and considerate in all interactions. We aim to maintain a w
 
 ### Prerequisites
 
-- Python 3.9+
-- Node.js 16+
+- Python 3.10, 3.11, or 3.12
+- Node.js 22
 - Docker (optional, but recommended)
 
 ### Installation
@@ -29,10 +29,10 @@ python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 # Install dependencies
-pip install --require-hashes -r requirements.lock
+python -m pip install --require-hashes -r requirements.lock
+python -m pip install --require-hashes -r dev-requirements.lock
 
 # Set up pre-commit hooks (recommended)
-pip install pre-commit
 pre-commit install
 ```
 
@@ -66,7 +66,7 @@ make lint
 make check
 ```
 
-Type checking with mypy (optional):
+Type checking with mypy:
 ```bash
 python -m mypy core/ api/ honeypots/
 ```

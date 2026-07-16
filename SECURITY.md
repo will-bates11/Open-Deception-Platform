@@ -68,8 +68,8 @@ Please do **NOT** create public GitHub issues for security vulnerabilities.
 Authenticated users without a recognized role receive `403 Forbidden` for role-protected operations. Administrative successes and authorization denials are written to the application audit log.
 
 1. **Rate Limiting**:
-   - Implement rate limiting on all API endpoints
-   - Configure appropriate thresholds for your deployment
+   - Management request routes use explicit rate limits
+   - Streaming connections require separate proxy-level connection and duration controls
 
 2. **Input Validation**:
    - All user inputs are validated using Pydantic models
@@ -112,18 +112,18 @@ Lower-severity npm findings are reviewed during dependency updates. Any accepted
 ### Current Protections
 
 1. **JWT Authentication**: HS256-signed tokens with configurable expiry; admin and viewer roles
-2. **Rate Limiting**: slowapi middleware on all API endpoints
+2. **Rate Limiting**: slowapi limits on management request routes, with streaming controls delegated to the proxy
 3. **Type Safety**: Pydantic models validate all request inputs with pattern matching and length constraints
 4. **Exception Handling**: Structured error responses that avoid leaking internal details
-5. **Logging**: Structured JSON logging for all security events via structlog
+5. **Logging**: Optional structured JSON application logs plus explicit authentication, authorization, and administrative audit records
 6. **Metrics**: Prometheus metrics for request counts, error rates, and honeypot event volumes
 7. **Brute Force Detection**: Automatic detection and alerting for credential-stuffing patterns
 
 ### Planned Enhancements
 
 1. Enhanced RBAC (Role-Based Access Control) with fine-grained permissions
-2. Security headers middleware (HSTS, CSP, X-Frame-Options)
-3. Audit logging for all management actions
+2. API-level security headers in addition to the dashboard nginx headers
+3. Durable, queryable audit-log storage
 4. Advanced input sanitization pipeline
 5. mTLS support for inter-service communication
 

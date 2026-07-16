@@ -7,9 +7,25 @@ This module contains the core components of the Open Deception Platform:
 - PluginManager: Plugin system management
 """
 
-from .asset_manager import AssetManager
-from .event_bus import EventBus
-from .orchestrator import Orchestrator
-from .plugin_manager import Plugin, PluginManager
-
 __all__ = ["Orchestrator", "AssetManager", "EventBus", "PluginManager", "Plugin"]
+
+
+def __getattr__(name):
+    """Load public exports lazily so protocol modules can import core helpers safely."""
+    if name == "AssetManager":
+        from .asset_manager import AssetManager
+
+        return AssetManager
+    if name == "EventBus":
+        from .event_bus import EventBus
+
+        return EventBus
+    if name == "Orchestrator":
+        from .orchestrator import Orchestrator
+
+        return Orchestrator
+    if name in {"Plugin", "PluginManager"}:
+        from .plugin_manager import Plugin, PluginManager
+
+        return {"Plugin": Plugin, "PluginManager": PluginManager}[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

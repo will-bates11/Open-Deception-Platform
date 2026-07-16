@@ -15,6 +15,7 @@ import yaml
 sys.path.append(str(Path(__file__).parent.parent))
 
 from core.asset_manager import AssetManager
+from core.capacity import CapacityEvaluator
 from core.event_bus import EventBus
 from core.monitoring import monitoring
 from core.plugin_manager import PluginManager
@@ -55,12 +56,13 @@ class Orchestrator:
     # Honeypot types whose health is checked via .status == "running" (Twisted-based)
     REACTOR_BASED_TYPES = {"dns", "smtp", "mysql", "telnet"}
 
-    def __init__(self, config_path: Optional[str] = None):
+    def __init__(self, config_path: Optional[str] = None, capacity_evaluator: Optional[CapacityEvaluator] = None):
         self.logger = logging.getLogger(__name__)
         self.config = self._load_config(config_path)
         self._published_port_ranges = self._load_published_port_ranges()
         db_url = os.getenv("DATABASE_URL", "sqlite:///./data/app.db")
         self.asset_manager = AssetManager(db_url=db_url)
+        self.capacity_evaluator = capacity_evaluator or CapacityEvaluator(data_path=Path("data"))
         self.plugin_manager = PluginManager()
 
         # Derive events db path from DATABASE_URL when it points to SQLite
@@ -87,7 +89,6 @@ class Orchestrator:
             "log_level": "INFO",
             "api_timeout": 30,
             "plugins": {"enabled": True, "auto_reload": True},
-            "assets": {"max_count": 100, "cleanup_threshold": 90},
         }
 
         try:
@@ -133,7 +134,12 @@ class Orchestrator:
             return str(Path(__file__).parent.parent / "data" / "events.db")
         return None
 
-    def deploy_asset(self, asset_type: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def deploy_asset(
+        self,
+        asset_type: str,
+        config: Optional[Dict[str, Any]] = None,
+        actor: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         Deploy a new asset with the specified type and configuration.
 
@@ -148,9 +154,14 @@ class Orchestrator:
             DeploymentError: If deployment fails
         """
         with self._asset_lock:
-            return self._deploy_asset_locked(asset_type, config)
+            return self._deploy_asset_locked(asset_type, config, actor)
 
-    def _deploy_asset_locked(self, asset_type: str, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def _deploy_asset_locked(
+        self,
+        asset_type: str,
+        config: Optional[Dict[str, Any]] = None,
+        actor: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """Internal deploy implementation. Must be called with _asset_lock held."""
         started_at = time.perf_counter()
         outcome = "failure"
@@ -161,9 +172,9 @@ class Orchestrator:
             if not self._is_valid_asset_type(asset_type):
                 raise DeploymentError(f"Invalid asset type: {asset_type}")
 
-            # Check resource availability
-            if not self.asset_manager.can_deploy_new_asset():
-                raise DeploymentError("Maximum number of assets reached")
+            # Enforce quotas and host resource thresholds while the deployment
+            # lock is held so concurrent requests cannot pass the same boundary.
+            self.capacity_evaluator.require_available(self.asset_manager.assets, actor)
 
             # Generate unique ID
             asset_id = str(uuid.uuid4())
@@ -180,7 +191,14 @@ class Orchestrator:
             bind_host = os.getenv("HONEYPOT_BIND_HOST") or cfg.get("host", "0.0.0.0")
             self._check_socket_available(bind_host, requested_port, protocol)
 
-            asset_config = {"id": asset_id, "type": asset_type, "status": "pending", "config": cfg}
+            asset_config = {
+                "id": asset_id,
+                "type": asset_type,
+                "status": "pending",
+                "config": cfg,
+                "owner": (actor or {}).get("username"),
+                "owner_role": (actor or {}).get("role"),
+            }
 
             # Deploy asset
             try:
@@ -200,9 +218,9 @@ class Orchestrator:
                 honeypot.start()
 
                 # Add to asset manager
+                asset_config["status"] = "running"
                 asset = self.asset_manager.add_asset(asset_config)
                 self.plugin_manager.notify_deployment(asset)
-                asset["status"] = "running"
                 asset["honeypot_id"] = asset_id
 
                 self.logger.info(f"Successfully deployed asset {asset_id}")
@@ -217,6 +235,10 @@ class Orchestrator:
             raise
         finally:
             monitoring.record_deployment(asset_type, outcome, time.perf_counter() - started_at)
+
+    def get_capacity_status(self, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Return the same capacity evaluation used by deployment admission."""
+        return self.capacity_evaluator.status(self.asset_manager.assets, actor)
 
     def remove_asset(self, asset_id: str) -> Dict[str, Any]:
         """

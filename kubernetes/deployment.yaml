@@ -49,6 +49,26 @@ spec:
           value: "10000-10009"
         - name: HONEYPOT_UDP_PORT_RANGE
           value: "10000-10009"
+        # Admission defaults for the example pod. Reconcile these values with
+        # the requests and limits in the production overlay tracked by issue #49.
+        - name: MAX_ASSETS_GLOBAL
+          value: "100"
+        - name: MAX_ASSETS_ADMIN
+          value: "100"
+        - name: MAX_ASSETS_VIEWER
+          value: "0"
+        - name: MAX_ASSETS_PER_USER
+          value: "10"
+        - name: ASSET_MAX_CPU_PERCENT
+          value: "99"
+        - name: ASSET_MIN_MEMORY_AVAILABLE_MB
+          value: "128"
+        - name: ASSET_MIN_DISK_FREE_MB
+          value: "256"
+        - name: ASSET_MIN_FILE_DESCRIPTORS
+          value: "64"
+        - name: MAX_UNHEALTHY_ASSETS
+          value: "0"
         ports:
         - name: management
           containerPort: 5000

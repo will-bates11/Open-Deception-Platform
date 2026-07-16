@@ -51,7 +51,6 @@ class Settings(BaseSettings):
 
     # Asset settings
     ASSET_DEPLOYMENT_TIMEOUT: int = 300
-    MAX_ASSETS_PER_USER: int = 10
 
     # Plugin settings
     PLUGIN_DIR: str = "plugins"

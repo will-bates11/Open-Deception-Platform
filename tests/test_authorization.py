@@ -52,6 +52,7 @@ def _configure_orchestrator(mock_orchestrator) -> None:
     mock_orchestrator.event_bus.event_count = 0
     mock_orchestrator.event_bus.count_events.return_value = 0
     mock_orchestrator.event_bus.has_persistent_storage = False
+    mock_orchestrator.get_capacity_status.return_value = {"available": True, "reasons": []}
 
 
 @pytest.mark.parametrize("method,path,payload,audit_action", MUTATION_CASES)
@@ -110,6 +111,20 @@ def test_captured_credentials_are_admin_only(client, caplog):
     assert admin_response.status_code == 200
     assert "permission=credentials:read" in caplog.text
     assert "action=credential_analytics_read" in caplog.text
+
+
+def test_capacity_status_is_admin_only(client):
+    with patch("api.app.orchestrator") as mock_orchestrator:
+        _configure_orchestrator(mock_orchestrator)
+
+        _set_role("viewer")
+        viewer_response = client.get("/capacity")
+
+        _set_role("admin")
+        admin_response = client.get("/capacity")
+
+    assert viewer_response.status_code == 403
+    assert admin_response.status_code == 200
 
 
 @pytest.mark.parametrize("role", ("admin", "viewer"))

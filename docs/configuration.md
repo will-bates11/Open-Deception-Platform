@@ -28,6 +28,15 @@ Configuration status has these meanings:
 | `HONEYPOT_TCP_PORT_RANGE` | Implemented and Compose | Enforces and publishes the bounded custom TCP range. |
 | `HONEYPOT_UDP_PORT_RANGE` | Implemented and Compose | Enforces and publishes the bounded custom UDP range. |
 | `HONEYPOT_DNS_HOST_PORT` | Compose | Maps a host UDP port to container port 5353. |
+| `MAX_ASSETS_GLOBAL` | Implemented | Sets the platform-wide asset ceiling. Must be at least 1. |
+| `MAX_ASSETS_ADMIN` | Implemented | Sets the combined asset ceiling for administrator-owned assets. |
+| `MAX_ASSETS_VIEWER` | Implemented | Sets the viewer role ceiling. Viewers cannot deploy through the current authorization policy, and the safe default is 0. |
+| `MAX_ASSETS_PER_USER` | Implemented | Sets the optional per-user asset ceiling. Use `disabled` to turn off only this limit. |
+| `ASSET_MAX_CPU_PERCENT` | Implemented | Refuses deployment at or above this host CPU percentage. |
+| `ASSET_MIN_MEMORY_AVAILABLE_MB` | Implemented | Refuses deployment below this available-memory threshold. |
+| `ASSET_MIN_DISK_FREE_MB` | Implemented | Refuses deployment below this free-disk threshold. |
+| `ASSET_MIN_FILE_DESCRIPTORS` | Implemented | Refuses deployment below this remaining descriptor threshold on operating systems that expose descriptor limits. |
+| `MAX_UNHEALTHY_ASSETS` | Implemented | Refuses deployment when the number of unhealthy assets exceeds this threshold. The safe default requires unhealthy assets to be repaired or removed first. |
 | `EVENT_TRUSTED_PROXY_CIDRS` | Implemented | Allows listed proxies to provide canonical client addresses through forwarding headers. |
 | `SIEM_WEBHOOK_URL` | Implemented | Enables event delivery by the bundled SIEM plugin. |
 | `SIEM_WEBHOOK_SECRET` | Implemented | Adds the shared secret to SIEM webhook requests. |
@@ -50,7 +59,6 @@ These names exist in the settings model for compatibility or planned work. Setti
 | `ENABLE_METRICS` | Parsed only | The `/metrics` endpoint is always registered. |
 | `METRICS_PORT` | Parsed only | Metrics are served by the API on its own port. |
 | `ASSET_DEPLOYMENT_TIMEOUT` | Parsed only | No deployment timeout currently consumes this value. |
-| `MAX_ASSETS_PER_USER` | Parsed only | Capacity enforcement is tracked in issue #47. |
 | `PLUGIN_DIR` | Parsed only | The plugin manager currently uses the repository `plugins` directory. |
 | `ENABLED_PLUGINS` | Parsed only | Plugins are discovered by the plugin manager instead. |
 

@@ -10,6 +10,7 @@ try:
     from fastapi.testclient import TestClient
 
     from api.app import app, get_current_user
+    from core.capacity import CapacityError
     from core.orchestrator import DeploymentError
 
     FASTAPI_AVAILABLE = True
@@ -83,6 +84,33 @@ class TestAPI(unittest.TestCase):
         data = response.json()
         self.assertTrue(data["success"])
         self.assertIn("deployed successfully", data["message"])
+        mock_orchestrator.deploy_asset.assert_called_once_with(
+            "http",
+            {"port": 8080, "host": "0.0.0.0"},
+            actor={"username": "test-admin", "role": "admin", "_token": "mock-token"},
+        )
+
+    @patch("api.app.orchestrator")
+    def test_capacity_failure_returns_structured_error(self, mock_orchestrator):
+        capacity = {"available": False, "reasons": [{"code": "global_limit"}]}
+        mock_orchestrator.deploy_asset.side_effect = CapacityError(
+            "global_limit", "Global asset limit reached", 409, capacity
+        )
+
+        response = self.client.post("/assets", json={"type": "http"})
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["detail"]["code"], "global_limit")
+        self.assertEqual(response.json()["detail"]["capacity"], capacity)
+
+    @patch("api.app.orchestrator")
+    def test_capacity_status_endpoint(self, mock_orchestrator):
+        mock_orchestrator.get_capacity_status.return_value = {"available": True, "reasons": []}
+
+        response = self.client.get("/capacity")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["data"]["available"])
 
     @patch("api.app.orchestrator")
     def test_remove_asset_endpoint(self, mock_orchestrator):

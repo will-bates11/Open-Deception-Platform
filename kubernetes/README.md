@@ -10,6 +10,7 @@ The files in this directory are an architecture example for a single API pod on 
 - production environment selection
 - built-in listener declarations
 - a ClusterIP Service for the management API
+- explicit asset quota and host-pressure admission defaults
 
 ## Required before production
 
@@ -23,3 +24,5 @@ The files in this directory are an architecture example for a single API pod on 
 - validate the finished overlay in a real cluster
 
 The production-ready manifest set is tracked by issue #49. See [listener networking](../docs/networking.md) for the required host-network topology and firewall constraints. Do not apply these example files unchanged to a production cluster.
+
+The example uses the same conservative admission thresholds documented in `.env.template`. A production overlay must reconcile `ASSET_MIN_MEMORY_AVAILABLE_MB`, `ASSET_MIN_DISK_FREE_MB`, and the quota values with its pod resource requests, limits, persistent volume, and the number of listener ports exposed on the dedicated node. Check the live decision through the administrator-only `GET /capacity` endpoint before enabling deployments.

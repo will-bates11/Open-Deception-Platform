@@ -107,6 +107,12 @@ class AssetManager:
                         "type": row.type or "",
                         "status": row.status or "unknown",
                         "config": row.config or {},
+                        "owner": row.owner.username if row.owner else None,
+                        "owner_role": (
+                            (row.owner.permissions or {}).get("role")
+                            if row.owner and isinstance(row.owner.permissions, dict)
+                            else None
+                        ),
                     }
                 self.logger.info(f"Loaded {len(self.assets)} assets from database")
             finally:
@@ -119,23 +125,28 @@ class AssetManager:
         """Upsert a single asset into the database."""
         try:
             from api.database import Asset as AssetModel
+            from api.database import User
 
             session = self._SessionLocal()
             try:
                 asset_id = asset["id"]
                 row = session.query(AssetModel).filter(AssetModel.asset_id == asset_id).first()
+                owner_name = asset.get("owner")
+                owner = session.query(User).filter(User.username == owner_name).first() if owner_name else None
                 if row is None:
                     row = AssetModel(
                         asset_id=asset_id,
                         type=asset.get("type", ""),
                         config=asset.get("config", {}),
                         status=asset.get("status", "unknown"),
+                        owner_id=owner.id if owner else None,
                     )
                     session.add(row)
                 else:
                     row.type = asset.get("type", "")
                     row.config = asset.get("config", {})
                     row.status = asset.get("status", "unknown")
+                    row.owner_id = owner.id if owner else None
                 session.commit()
             except Exception:
                 session.rollback()
@@ -278,16 +289,6 @@ class AssetManager:
         except Exception as e:
             self.logger.error(f"Error updating asset: {e}")
             raise AssetManagerError(f"Failed to update asset: {e}")
-
-    def can_deploy_new_asset(self) -> bool:
-        """
-        Check if a new asset can be deployed.
-
-        Returns:
-            True if a new asset can be deployed, False otherwise
-        """
-        # TODO: Implement actual resource checking
-        return len(self.assets) < 100  # Example limit
 
     def get_asset_status(self, asset_id: str) -> Dict[str, Any]:
         """

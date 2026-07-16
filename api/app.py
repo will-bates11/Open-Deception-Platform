@@ -37,6 +37,7 @@ from api.auth import (
 from api.authorization import Permission, role_has_permission
 from api.config import settings, validate_startup_security
 from api.database import User, get_db, init_db
+from core.capacity import CapacityError
 from core.logging_service import setup_logging
 from core.monitoring import monitoring
 from core.orchestrator import DeploymentError, Orchestrator
@@ -437,9 +438,11 @@ async def dashboard_summary(request: Request, user: Dict = Depends(require_analy
 async def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dict) -> ApiResponse:
     """Shared deploy logic used by canonical and deprecated endpoints."""
     try:
-        result = orchestrator.deploy_asset(body.type, body.config)
+        result = orchestrator.deploy_asset(body.type, body.config, actor=user)
         _audit_admin_success(request, user, "asset_deploy", str(result.get("id") or body.type))
         return ApiResponse(success=True, message=f"Asset {body.type} deployed successfully", data=result)
+    except CapacityError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.as_dict())
     except DeploymentError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -461,6 +464,17 @@ async def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiRe
 async def create_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
     """Deploy a new asset."""
     return await _do_deploy_asset(request, body, user)
+
+
+@app.get("/capacity", response_model=ApiResponse)
+@limiter.limit("120/minute")
+async def capacity_status(request: Request, user: Dict = Depends(require_assets_manage)):
+    """Return current quota and resource admission status to administrators."""
+    try:
+        data = orchestrator.get_capacity_status(actor=user)
+        return ApiResponse(success=True, message="Capacity status retrieved successfully", data=data)
+    except Exception as e:
+        raise _internal_error(e, "Error retrieving capacity status")
 
 
 @app.delete("/assets/{asset_id}", response_model=ApiResponse)

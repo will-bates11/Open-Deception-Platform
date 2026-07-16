@@ -45,6 +45,11 @@ from core.orchestrator import DeploymentError, Orchestrator
 logger = logging.getLogger(__name__)
 
 DASHBOARD_RECENT_ALERT_WINDOW_HOURS = 24
+ASSET_LIFECYCLE_SUNSET = "Thu, 15 Oct 2026 00:00:00 GMT"
+DEPRECATED_ASSET_ROUTES = {
+    "/assets/deploy": '</assets>; rel="successor-version"',
+    "/assets/remove": '</assets>; rel="successor-version"; title="Use DELETE /assets/{asset_id}"',
+}
 
 
 # Pydantic models for request/response validation
@@ -182,6 +187,27 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def signal_deprecated_asset_routes(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Add lifecycle deprecation metadata to every legacy-route response."""
+    response = await call_next(request)
+    successor = DEPRECATED_ASSET_ROUTES.get(request.url.path)
+    if successor:
+        response.headers["Deprecation"] = "true"
+        response.headers["Sunset"] = ASSET_LIFECYCLE_SUNSET
+        response.headers["Link"] = successor
+        logger.warning(
+            "audit deprecated_endpoint method=%s path=%s successor=%s ip=%s",
+            request.method,
+            request.url.path,
+            successor,
+            request.client.host if request.client else "unknown",
+        )
+    return response
 
 
 @app.middleware("http")
@@ -444,7 +470,7 @@ async def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dic
     except CapacityError as e:
         raise HTTPException(status_code=e.status_code, detail=e.as_dict())
     except DeploymentError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail={"code": "deployment_failed", "message": str(e)})
     except Exception as e:
         raise _internal_error(e, "Error deploying asset")
 
@@ -453,8 +479,15 @@ async def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiRe
     """Shared remove logic used by canonical and deprecated endpoints."""
     try:
         result = orchestrator.remove_asset(asset_id)
+        if result.get("status") == "not_found":
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "asset_not_found", "message": f"Asset {asset_id} was not found"},
+            )
         _audit_admin_success(request, user, "asset_remove", asset_id)
         return ApiResponse(success=True, message=f"Asset {asset_id} removed successfully", data=result)
+    except HTTPException:
+        raise
     except Exception as e:
         raise _internal_error(e, "Error removing asset")
 
@@ -487,14 +520,14 @@ async def delete_asset(request: Request, asset_id: str, user: Dict = Depends(req
 @app.post("/assets/deploy", response_model=ApiResponse, deprecated=True)
 @limiter.limit("120/minute")
 async def deploy_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
-    """Deprecated: use POST /assets instead."""
+    """Deprecated compatibility route. Scheduled for removal after 2026-10-15."""
     return await _do_deploy_asset(request, body, user)
 
 
 @app.post("/assets/remove", response_model=ApiResponse, deprecated=True)
 @limiter.limit("120/minute")
 async def remove_asset(request: Request, body: AssetRemoveRequest, user: Dict = Depends(require_assets_manage)):
-    """Deprecated: use DELETE /assets/{id} instead."""
+    """Deprecated compatibility route. Scheduled for removal after 2026-10-15."""
     if not body.id or not isinstance(body.id, str):
         raise HTTPException(status_code=422, detail="Field 'id' is required")
     return await _do_remove_asset(request, body.id, user)

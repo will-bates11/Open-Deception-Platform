@@ -3,6 +3,7 @@ import getpass
 import os
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 
@@ -128,7 +129,7 @@ def deploy_asset(args):
         config["host"] = args.host
 
     response = requests.post(
-        f"{api_url}/assets/deploy",
+        f"{api_url}/assets",
         json={"type": args.type, "config": config},
         headers=headers,
         timeout=10,
@@ -143,9 +144,8 @@ def remove_asset(args):
     api_url = get_api_url(args)
     headers = get_auth_headers(args)
 
-    response = requests.post(
-        f"{api_url}/assets/remove",
-        json={"id": args.id},
+    response = requests.delete(
+        f"{api_url}/assets/{quote(args.id, safe='')}",
         headers=headers,
         timeout=10,
     )

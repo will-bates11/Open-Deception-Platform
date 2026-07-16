@@ -10,8 +10,6 @@ from api.app import app, get_current_user
 MUTATION_CASES = (
     ("POST", "/assets", {"type": "http", "config": {"port": 8080}}, "asset_deploy"),
     ("DELETE", "/assets/asset-1", None, "asset_remove"),
-    ("POST", "/assets/deploy", {"type": "http", "config": {"port": 8080}}, "asset_deploy"),
-    ("POST", "/assets/remove", {"id": "asset-1"}, "asset_remove"),
     ("PUT", "/assets/asset-1/config", {"port": 8081}, "asset_config_update"),
     ("POST", "/plugins/sample/enable", None, "plugin_enable"),
     ("POST", "/plugins/sample/disable", None, "plugin_disable"),

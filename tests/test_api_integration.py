@@ -36,7 +36,7 @@ class TestFullDeployLifecycle(unittest.TestCase):
         """Clean up any deployed assets after each test."""
         for asset_id in self._deployed_ids:
             try:
-                self.client.post("/assets/remove", json={"id": asset_id}, headers=self.auth_headers)
+                self.client.delete(f"/assets/{asset_id}", headers=self.auth_headers)
             except Exception:
                 pass
         # Also clean up via orchestrator directly
@@ -56,7 +56,7 @@ class TestFullDeployLifecycle(unittest.TestCase):
         """Test the complete lifecycle: deploy -> list -> status -> remove."""
         # Step 1: Deploy an HTTP honeypot on a unique high port
         deploy_resp = self.client.post(
-            "/assets/deploy",
+            "/assets",
             json={"type": "http", "config": {"port": 19200, "host": "127.0.0.1"}},
             headers=self.auth_headers,
         )
@@ -85,7 +85,7 @@ class TestFullDeployLifecycle(unittest.TestCase):
         self.assertEqual(status_data["data"]["type"], "http")
 
         # Step 4: Remove the asset
-        remove_resp = self.client.post("/assets/remove", json={"id": asset_id}, headers=self.auth_headers)
+        remove_resp = self.client.delete(f"/assets/{asset_id}", headers=self.auth_headers)
         self.assertEqual(remove_resp.status_code, 200)
         remove_data = remove_resp.json()
         self.assertTrue(remove_data["success"])
@@ -100,7 +100,7 @@ class TestFullDeployLifecycle(unittest.TestCase):
     def test_deploy_ssh_lifecycle(self):
         """Test deploy/remove lifecycle for SSH honeypot."""
         deploy_resp = self.client.post(
-            "/assets/deploy",
+            "/assets",
             json={"type": "ssh", "config": {"port": 19201, "host": "127.0.0.1"}},
             headers=self.auth_headers,
         )
@@ -114,7 +114,7 @@ class TestFullDeployLifecycle(unittest.TestCase):
         self.assertIn(asset_id, asset_ids)
 
         # Remove it
-        remove_resp = self.client.post("/assets/remove", json={"id": asset_id}, headers=self.auth_headers)
+        remove_resp = self.client.delete(f"/assets/{asset_id}", headers=self.auth_headers)
         self.assertEqual(remove_resp.status_code, 200)
 
 
@@ -132,7 +132,7 @@ class TestAlertsAfterDeployment(unittest.TestCase):
     def tearDown(self):
         for asset_id in self._deployed_ids:
             try:
-                self.client.post("/assets/remove", json={"id": asset_id}, headers=self.auth_headers)
+                self.client.delete(f"/assets/{asset_id}", headers=self.auth_headers)
             except Exception:
                 pass
         try:
@@ -151,7 +151,7 @@ class TestAlertsAfterDeployment(unittest.TestCase):
         """Deploying a honeypot should produce events visible in /alerts."""
         # Deploy a honeypot (its start will emit events via log_event -> EventBus)
         deploy_resp = self.client.post(
-            "/assets/deploy",
+            "/assets",
             json={"type": "http", "config": {"port": 19210, "host": "127.0.0.1"}},
             headers=self.auth_headers,
         )

@@ -23,7 +23,7 @@ const removeAssetsOnPort = async (page, port) => {
 
   for (const asset of assets) {
     if (Number(asset?.config?.port) === port) {
-      await page.request.post(`${API_URL}/assets/remove`, { data: { id: asset.id } });
+      await page.request.delete(`${API_URL}/assets/${encodeURIComponent(asset.id)}`);
     }
   }
 };

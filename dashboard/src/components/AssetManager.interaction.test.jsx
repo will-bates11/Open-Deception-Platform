@@ -28,7 +28,7 @@ describe('AssetManager interactions', () => {
     await user.selectOptions(screen.getByRole('combobox'), 'ftp');
     await user.click(screen.getByRole('button', { name: 'Deploy', exact: true }));
 
-    expect(apiFetchMock).toHaveBeenCalledWith('/assets/deploy', {
+    expect(apiFetchMock).toHaveBeenCalledWith('/assets', {
       method: 'POST',
       body: JSON.stringify({ type: 'ftp', config: { port: 2121, host: '0.0.0.0' } }),
     });
@@ -46,10 +46,10 @@ describe('AssetManager interactions', () => {
     await user.click(screen.getByRole('button', { name: 'Remove' }));
 
     expect(window.confirm).toHaveBeenCalledWith('Are you sure you want to remove this asset?');
-    expect(apiFetchMock).toHaveBeenCalledWith('/assets/remove', {
-      method: 'POST',
-      body: JSON.stringify({ id: 'asset-1' }),
+    expect(apiFetchMock).toHaveBeenCalledWith('/assets/asset-1', {
+      method: 'DELETE',
     });
     expect(await screen.findByText('Successfully removed asset asset-1')).toBeVisible();
   });
+
 });

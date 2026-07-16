@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { apiFetch } from '../utils/api';
+import { apiFetch, getApiErrorMessage } from '../utils/api';
 import DataState from './ui/DataState';
 import './AssetManager.css';
 
@@ -61,7 +61,7 @@ const AssetManager = ({
         ...deployForm.config
       };
 
-      const result = await apiFetch('/assets/deploy', {
+      const result = await apiFetch('/assets', {
         method: 'POST',
         body: JSON.stringify({
           type: deployForm.type,
@@ -83,7 +83,7 @@ const AssetManager = ({
         setMessage(`Failed to deploy asset: ${result.message || 'Unknown error'}`);
       }
     } catch (error) {
-      setMessage(`Error deploying asset: ${error.message}`);
+      setMessage(`Error deploying asset: ${getApiErrorMessage(error)}`);
     } finally {
       setLoading(false);
     }
@@ -98,9 +98,8 @@ const AssetManager = ({
     setMessage('');
 
     try {
-      const result = await apiFetch('/assets/remove', {
-        method: 'POST',
-        body: JSON.stringify({ id: assetId })
+      const result = await apiFetch(`/assets/${encodeURIComponent(assetId)}`, {
+        method: 'DELETE'
       });
 
       if (result.success) {
@@ -110,7 +109,7 @@ const AssetManager = ({
         setMessage(`Failed to remove asset: ${result.message || 'Unknown error'}`);
       }
     } catch (error) {
-      setMessage(`Error removing asset: ${error.message}`);
+      setMessage(`Error removing asset: ${getApiErrorMessage(error)}`);
     } finally {
       setLoading(false);
     }

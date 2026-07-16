@@ -152,7 +152,7 @@ The canonical lifecycle endpoints are:
 | GET | `/capacity` | Show administrator-only quota and host-resource admission status. |
 | GET | `/alerts` | Query events. |
 
-`POST /assets/deploy` and `POST /assets/remove` remain deprecated compatibility routes. New clients and documentation must use the canonical routes above.
+`POST /assets/deploy` and `POST /assets/remove` remain compatibility routes only. They return `Deprecation`, `Sunset`, and successor `Link` headers and are scheduled for removal in the first release after October 15, 2026. All bundled clients use the canonical routes above. External clients must migrate before the sunset date. See the [deprecation policy](docs/deprecations.md) for response compatibility and migration examples.
 
 Deployment admission enforces global, role, and optional per-user asset limits plus deployment health, host CPU, available memory, free disk space, and file descriptors where the operating system reports them. The defaults in `.env.example` and `.env.template` are suitable for local and Compose evaluation. A rejected deployment returns a structured capacity reason, and administrators can inspect the same decision data at `GET /capacity`. Tune thresholds only after measuring the target host or container, and keep the memory and disk minimums below the resources actually assigned to the API process.
 

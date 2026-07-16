@@ -5,8 +5,8 @@ Covers:
 - Deploy with port 0 or negative port
 - Deploy duplicate port (port conflict detection)
 - Remove non-existent asset
-- API: POST /assets/deploy with invalid JSON body (missing type field)
-- API: POST /assets/deploy with empty type string
+- API: POST /assets with invalid JSON body (missing type field)
+- API: POST /assets with empty type string
 - API: GET /assets/nonexistent-id (should return error)
 - Auth: POST /auth/login with wrong password (should return 401)
 - Auth: POST /auth/login with non-existent user (should return 401)
@@ -146,33 +146,33 @@ class TestAPIDeployInvalidBody(unittest.TestCase):
         app.dependency_overrides.clear()
 
     def test_deploy_missing_type_field(self):
-        """POST /assets/deploy with missing 'type' field should return 422."""
-        response = self.client.post("/assets/deploy", json={"config": {"port": 8080}})
+        """POST /assets with missing 'type' field should return 422."""
+        response = self.client.post("/assets", json={"config": {"port": 8080}})
         self.assertIn(response.status_code, [400, 422])
 
     def test_deploy_empty_type_string(self):
-        """POST /assets/deploy with empty type string should return 400 or 422."""
-        response = self.client.post("/assets/deploy", json={"type": ""})
+        """POST /assets with empty type string should return 400 or 422."""
+        response = self.client.post("/assets", json={"type": ""})
         self.assertIn(response.status_code, [400, 422])
 
     def test_deploy_type_too_short(self):
-        """POST /assets/deploy with a single-character type should return 422."""
-        response = self.client.post("/assets/deploy", json={"type": "x"})
+        """POST /assets with a single-character type should return 422."""
+        response = self.client.post("/assets", json={"type": "x"})
         self.assertIn(response.status_code, [400, 422])
 
     def test_deploy_type_with_special_chars(self):
-        """POST /assets/deploy with special characters in type should return 422."""
-        response = self.client.post("/assets/deploy", json={"type": "http!@#"})
+        """POST /assets with special characters in type should return 422."""
+        response = self.client.post("/assets", json={"type": "http!@#"})
         self.assertIn(response.status_code, [400, 422])
 
     def test_deploy_no_json_body(self):
-        """POST /assets/deploy with no body at all should return 422."""
-        response = self.client.post("/assets/deploy")
+        """POST /assets with no body at all should return 422."""
+        response = self.client.post("/assets")
         self.assertIn(response.status_code, [400, 422])
 
     def test_deploy_empty_json_body(self):
-        """POST /assets/deploy with empty JSON object should return 422."""
-        response = self.client.post("/assets/deploy", json={})
+        """POST /assets with empty JSON object should return 422."""
+        response = self.client.post("/assets", json={})
         self.assertIn(response.status_code, [400, 422])
 
 

@@ -163,13 +163,16 @@ test.describe('real platform smoke coverage', () => {
       await page.request.get(`http://127.0.0.1:${TEST_PROTOCOLS[0].port}/issue-55-smoke`);
 
       await page.getByRole('link', { name: 'Alerts' }).click();
-      await page.getByRole('button', { name: 'Refresh Alerts' }).click();
-      const event = page.getByRole('button', { name: /http request/i }).first();
+      await page.getByRole('button', { name: 'Refresh' }).click();
+      const event = page.getByRole('button', { name: /Investigate http request/i }).first();
       await expect(event).toBeVisible();
       await event.click();
-      await expect(page.getByRole('dialog', { name: 'Alert Details' })).toBeVisible();
-      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Investigation detail' })).toBeVisible();
+      await expect(page.getByText('Normalized evidence')).toBeVisible();
+      await page.getByRole('button', { name: 'Protocol activity' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByRole('combobox', { name: 'Protocol' })).toHaveValue('http');
+      await expect(page).toHaveURL(/protocol=http/);
 
       await page.getByRole('link', { name: 'Assets', exact: true }).click();
       const refreshedCard = page.locator('.asset-card').filter({ hasText: String(TEST_PROTOCOLS[0].port) });

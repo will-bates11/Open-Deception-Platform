@@ -34,7 +34,7 @@ function AppRoutes({ onLogout, session }) {
       <Routes>
         <Route path="/" element={<DashboardPage role={session.role} />} />
         <Route path="/assets" element={<AssetsPage role={session.role} />} />
-        <Route path="/alerts" element={<AlertsPage />} />
+        <Route path="/alerts" element={<AlertsPage role={session.role} />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/design-system" element={<DesignSystemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

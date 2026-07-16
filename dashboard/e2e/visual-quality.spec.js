@@ -11,7 +11,7 @@ const budgets = JSON.parse(
 const routeHeadings = {
   '/': 'Dashboard Overview',
   '/assets': 'Asset Management',
-  '/alerts': 'Recent Alerts',
+  '/alerts': 'Alert Investigation',
   '/settings': 'Settings',
   '/design-system': 'Design System',
 };
@@ -25,7 +25,7 @@ const waitForPopulatedRoute = async (page, path) => {
     await expect(page.locator('path.recharts-line-curve').first()).toBeVisible();
   }
   if (path === '/assets') await expect(page.locator('.asset-card')).toHaveCount(7);
-  if (path === '/alerts') await expect(page.locator('.alert-item')).toHaveCount(3);
+  if (path === '/alerts') await expect(page.locator('.event-table tbody tr')).toHaveCount(3);
   if (path === '/settings') {
     await expect(page.locator('.setting-value').filter({ hasText: 'Connected' })).toContainText('Connected');
   }
@@ -96,6 +96,16 @@ test.describe('responsive breakpoint baselines @responsive', () => {
       await page.goto('/assets');
       await waitForPopulatedRoute(page, '/assets');
       await expect(page).toHaveScreenshot(`responsive-assets-${width}-${theme}.png`, { fullPage: true });
+    });
+
+    test(`alerts ${theme}`, async ({ page }, testInfo) => {
+      const width = testInfo.project.use.viewport.width;
+      await installQualityFixture(page, { theme });
+      await page.goto('/alerts');
+      await waitForPopulatedRoute(page, '/alerts');
+      const dimensions = await page.evaluate(() => ({ documentWidth: document.documentElement.scrollWidth, viewportWidth: window.innerWidth }));
+      expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth);
+      await expect(page).toHaveScreenshot(`responsive-alerts-${width}-${theme}.png`, { fullPage: true });
     });
   }
 
@@ -201,6 +211,39 @@ test.describe('component and data-state baselines', () => {
     await expect(page.getByRole('button', { name: 'Deploy New Asset' })).toHaveCount(0);
     await expect(page.locator('.asset-manager')).toHaveScreenshot('component-assets-viewer.png');
   });
+
+  for (const scenario of ['loading', 'empty', 'error', 'offline', 'forbidden']) {
+    test(`alerts ${scenario} state`, async ({ page }) => {
+      await installQualityFixture(page, { scenario });
+      await page.goto('/alerts');
+      await expect(page.getByRole('heading', { name: 'Alert Investigation' })).toBeVisible();
+      if (scenario === 'empty') await expect(page.getByText('No alerts recorded')).toBeVisible();
+      else await expect(page.getByTestId(`data-state-${scenario === 'error' ? 'server-error' : scenario}`).first()).toBeVisible();
+      await expect(page.locator('.investigation-workspace')).toHaveScreenshot(`component-alerts-${scenario}.png`);
+    });
+  }
+
+  test('alerts stale state', async ({ page }) => {
+    await installQualityFixture(page, { scenario: 'stale' });
+    await page.goto('/alerts');
+    await waitForPopulatedRoute(page, '/alerts');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByText('Showing saved data')).toBeVisible();
+    await expect(page.locator('.investigation-workspace')).toHaveScreenshot('component-alerts-stale.png');
+  });
+
+  test('alert investigation detail and viewer boundary', async ({ page }) => {
+    await installQualityFixture(page, { role: 'viewer' });
+    await page.goto('/alerts');
+    await waitForPopulatedRoute(page, '/alerts');
+    await page.getByRole('button', { name: /Investigate Credential probe/ }).click();
+    await expect(page.getByText('Restricted to administrators')).toBeVisible();
+    await page.getByRole('button', { name: 'raw', exact: true }).click();
+    await expect(page.getByText('[redacted]', { exact: false })).toBeVisible();
+    await expect(page.getByText('captured-secret', { exact: false })).toHaveCount(0);
+    await page.getByRole('button', { name: 'summary', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Investigation detail' })).toHaveScreenshot('component-alerts-investigation-viewer.png');
+  });
 });
 
 test.describe('accessibility media readiness', () => {
@@ -300,12 +343,12 @@ test.describe('route and collection performance budgets', () => {
 
     startedAt = Date.now();
     await page.getByRole('link', { name: 'Alerts', exact: true }).click();
-    await expect(page.locator('.alert-item')).toHaveCount(budgets.collections.alerts);
+    await expect(page.locator('.event-table tbody tr')).toHaveCount(25);
     expect(Date.now() - startedAt).toBeLessThanOrEqual(budgets.routes.largeCollectionReadyMs);
 
     startedAt = Date.now();
-    await page.getByRole('button', { name: 'Medium', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Medium', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('combobox', { name: 'Severity' }).selectOption('medium');
+    await expect(page.getByRole('combobox', { name: 'Severity' })).toHaveValue('medium');
     expect(Date.now() - startedAt).toBeLessThanOrEqual(budgets.routes.filterInteractionMs);
   });
 });

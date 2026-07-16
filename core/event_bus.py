@@ -610,6 +610,100 @@ class EventBus:
 
         return sum(1 for event in events if matches(event))
 
+    def query_dashboard_activity(
+        self,
+        time_from: str,
+        time_to: str,
+        interval_seconds: int,
+        recent_limit: int = 6,
+    ) -> Dict[str, Any]:
+        """Aggregate an exact dashboard range without truncating event history."""
+        start = self._timestamp_value(time_from)
+        end = self._timestamp_value(time_to)
+        if start is None or end is None or end <= start or interval_seconds <= 0:
+            raise ValueError("Invalid dashboard activity range")
+
+        bucket_count = max(1, int((end - start + interval_seconds - 1) // interval_seconds))
+        buckets = [
+            {
+                "start": datetime.fromtimestamp(start + (index * interval_seconds), tz=timezone.utc).isoformat(),
+                "total": 0,
+                "protocols": {},
+            }
+            for index in range(bucket_count)
+        ]
+        severity_counts: Dict[str, int] = {"high": 0, "medium": 0, "low": 0, "unknown": 0}
+        protocol_counts: Dict[str, int] = {}
+        event_type_counts: Dict[str, int] = {}
+        unique_sources: Set[str] = set()
+
+        if self._conn is not None:
+            conditions = "julianday(timestamp) >= julianday(?) AND julianday(timestamp) <= julianday(?)"
+            params = (time_from, time_to)
+            try:
+                with self._db_lock:
+                    rows = self._conn.execute(
+                        "SELECT timestamp, COALESCE(NULLIF(protocol, ''), NULLIF(honeypot_type, ''), 'other'), "
+                        "COALESCE(NULLIF(severity, ''), 'unknown'), COALESCE(NULLIF(event_type, ''), 'unknown'), "
+                        "source_ip FROM events WHERE " + conditions,
+                        params,
+                    ).fetchall()
+            except Exception as exc:
+                self.logger.error("Failed to aggregate dashboard activity: %s", exc)
+                raise EventBusError("Failed to aggregate persisted dashboard activity") from exc
+        else:
+            events = self.get_events(limit=self.MAX_EVENTS, time_from=time_from, time_to=time_to)
+            rows = [
+                (
+                    event.get("timestamp"),
+                    event.get("protocol") or event.get("honeypot_type") or "other",
+                    event.get("severity") or "unknown",
+                    event.get("event_type") or "unknown",
+                    event.get("source_ip") or "",
+                )
+                for event in events
+            ]
+
+        for timestamp_value, protocol_value, severity_value, event_type_value, source_ip in rows:
+            timestamp = self._timestamp_value(timestamp_value)
+            if timestamp is None or timestamp < start or timestamp > end:
+                continue
+            protocol = str(protocol_value).lower()
+            severity = str(severity_value).lower()
+            event_type = str(event_type_value).lower()
+            bucket_index = min(bucket_count - 1, int((timestamp - start) // interval_seconds))
+            bucket = buckets[bucket_index]
+            bucket["total"] += 1
+            bucket["protocols"][protocol] = bucket["protocols"].get(protocol, 0) + 1
+            severity_key = severity if severity in severity_counts else "unknown"
+            severity_counts[severity_key] += 1
+            protocol_counts[protocol] = protocol_counts.get(protocol, 0) + 1
+            event_type_counts[event_type] = event_type_counts.get(event_type, 0) + 1
+            if source_ip:
+                unique_sources.add(str(source_ip))
+
+        return {
+            "total_events": sum(bucket["total"] for bucket in buckets),
+            "unique_sources": len(unique_sources),
+            "severity_counts": severity_counts,
+            "protocol_counts": [
+                {"name": name, "count": count}
+                for name, count in sorted(protocol_counts.items(), key=lambda item: (-item[1], item[0]))
+            ],
+            "event_type_counts": [
+                {"name": name, "count": count}
+                for name, count in sorted(event_type_counts.items(), key=lambda item: (-item[1], item[0]))
+            ],
+            "buckets": buckets,
+            "recent_high": self.get_events(
+                limit=recent_limit,
+                severity="high",
+                time_from=time_from,
+                time_to=time_to,
+            ),
+            "complete_history": self._conn is not None,
+        }
+
     # -- Analytics query methods ------------------------------------------
 
     def query_credentials(

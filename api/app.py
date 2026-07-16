@@ -45,6 +45,13 @@ from core.orchestrator import DeploymentError, Orchestrator
 logger = logging.getLogger(__name__)
 
 DASHBOARD_RECENT_ALERT_WINDOW_HOURS = 24
+DASHBOARD_ACTIVITY_RANGES = {
+    "1h": (timedelta(hours=1), 5 * 60),
+    "6h": (timedelta(hours=6), 15 * 60),
+    "24h": (timedelta(hours=24), 60 * 60),
+    "7d": (timedelta(days=7), 6 * 60 * 60),
+    "30d": (timedelta(days=30), 24 * 60 * 60),
+}
 ASSET_LIFECYCLE_SUNSET = "Thu, 15 Oct 2026 00:00:00 GMT"
 DEPRECATED_ASSET_ROUTES = {
     "/assets/deploy": '</assets>; rel="successor-version"',
@@ -506,6 +513,11 @@ async def dashboard_summary(request: Request, user: Dict = Depends(require_analy
         data = {
             "total_assets": len(assets),
             "running_assets": sum(1 for asset in assets if asset.get("status") == "running"),
+            "unhealthy_assets": sum(1 for asset in assets if asset.get("status") in {"unhealthy", "error"}),
+            "stopped_assets": sum(1 for asset in assets if asset.get("status") == "stopped"),
+            "unhealthy_asset_ids": [
+                str(asset.get("id")) for asset in assets if asset.get("status") in {"unhealthy", "error"}
+            ],
             "total_connections": orchestrator.event_bus.count_events(event_type="connection_started"),
             "recent_alerts": orchestrator.event_bus.count_events(
                 time_from=recent_from.isoformat(),
@@ -521,6 +533,49 @@ async def dashboard_summary(request: Request, user: Dict = Depends(require_analy
         return ApiResponse(success=True, message="Dashboard summary retrieved successfully", data=data)
     except Exception as e:
         raise _internal_error(e, "Error generating dashboard summary")
+
+
+@app.get("/dashboard/activity", response_model=ApiResponse)
+@limiter.limit("120/minute")
+async def dashboard_activity(
+    request: Request,
+    range_key: str = Query(default="24h", alias="range"),
+    user: Dict = Depends(require_analytics_read),
+):
+    """Return authoritative event aggregation for an operator-selected range."""
+    if range_key not in DASHBOARD_ACTIVITY_RANGES:
+        raise HTTPException(status_code=422, detail="Unsupported dashboard range")
+    try:
+        duration, interval_seconds = DASHBOARD_ACTIVITY_RANGES[range_key]
+        generated_at = datetime.now(timezone.utc)
+        current_from = generated_at - duration
+        previous_from = current_from - duration
+        previous_to = current_from - timedelta(microseconds=1)
+        activity = orchestrator.event_bus.query_dashboard_activity(
+            current_from.isoformat(),
+            generated_at.isoformat(),
+            interval_seconds,
+        )
+        activity.update(
+            {
+                "range": range_key,
+                "from": current_from.isoformat(),
+                "to": generated_at.isoformat(),
+                "interval_seconds": interval_seconds,
+                "previous_total_events": orchestrator.event_bus.count_events(
+                    time_from=previous_from.isoformat(), time_to=previous_to.isoformat()
+                ),
+                "previous_high_severity": orchestrator.event_bus.count_events(
+                    severity="high", time_from=previous_from.isoformat(), time_to=previous_to.isoformat()
+                ),
+                "generated_at": generated_at.isoformat(),
+            }
+        )
+        return ApiResponse(success=True, message="Dashboard activity retrieved successfully", data=activity)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise _internal_error(e, "Error aggregating dashboard activity")
 
 
 async def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dict) -> ApiResponse:

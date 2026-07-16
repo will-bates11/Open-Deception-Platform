@@ -48,8 +48,8 @@ test.describe('real platform smoke coverage', () => {
 
     await login(page);
 
-    await expect(page.getByTestId('total-assets')).not.toHaveText('Unavailable');
-    await expect(page.getByRole('heading', { name: 'Activity Overview' })).toBeVisible();
+    await expect(page.getByTestId('running-assets')).not.toHaveText('Unavailable');
+    await expect(page.getByRole('heading', { name: 'Activity trend' })).toBeVisible();
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
@@ -135,7 +135,7 @@ test.describe('real platform smoke coverage', () => {
     await removeAssetsOnPort(page, TEST_PORT);
 
     try {
-      await page.getByRole('link', { name: 'Assets' }).click();
+      await page.getByRole('link', { name: 'Assets', exact: true }).click();
       await page.getByRole('button', { name: 'Deploy New Asset' }).click();
       await page.getByRole('combobox').selectOption('http');
       await page.getByRole('spinbutton').fill(String(TEST_PORT));
@@ -155,7 +155,7 @@ test.describe('real platform smoke coverage', () => {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
-      await page.getByRole('link', { name: 'Assets' }).click();
+      await page.getByRole('link', { name: 'Assets', exact: true }).click();
       const refreshedCard = page.locator('.asset-card').filter({ hasText: String(TEST_PORT) });
       page.once('dialog', (dialog) => dialog.accept());
       await refreshedCard.getByRole('button', { name: 'Remove' }).click();

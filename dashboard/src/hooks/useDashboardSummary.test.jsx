@@ -7,6 +7,9 @@ const validResult = {
   data: {
     total_assets: 0,
     running_assets: 0,
+    unhealthy_assets: 0,
+    stopped_assets: 0,
+    unhealthy_asset_ids: [],
     total_connections: 12,
     recent_alerts: 4,
     recent_alert_window: {

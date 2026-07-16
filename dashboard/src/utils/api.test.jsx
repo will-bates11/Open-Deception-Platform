@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiFetch, ApiError, SESSION_EXPIRED_MESSAGE } from './api';
+import { apiFetch, ApiError, getApiErrorMessage, SESSION_EXPIRED_MESSAGE } from './api';
 import { setLoggedIn } from './auth';
 
 describe('cookie-authenticated API client', () => {
@@ -77,6 +77,32 @@ describe('cookie-authenticated API client', () => {
       technicalMessage: 'Insufficient permissions',
     });
     expect(window.location.href).toBe('/assets');
+  });
+
+  it('extracts lifecycle messages from structured API errors', async () => {
+    fetchMock.mockResolvedValue({
+      status: 400,
+      statusText: 'Bad Request',
+      ok: false,
+      json: async () => ({
+        detail: { code: 'deployment_failed', message: 'TCP port 8080 is unavailable' },
+      }),
+    });
+
+    await expect(apiFetch('/assets', { method: 'POST' })).rejects.toMatchObject({
+      kind: 'request-error',
+      status: 400,
+      message: 'TCP port 8080 is unavailable',
+      technicalMessage: 'TCP port 8080 is unavailable',
+    });
+  });
+
+  it('prefers a structured technical message for operator feedback', () => {
+    const error = Object.assign(new Error('The platform could not complete this request.'), {
+      technicalMessage: 'Available memory is below the deployment threshold',
+    });
+
+    expect(getApiErrorMessage(error)).toBe('Available memory is below the deployment threshold');
   });
 
   it('classifies an unreachable API without exposing the fetch implementation', async () => {

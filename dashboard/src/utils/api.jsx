@@ -13,9 +13,17 @@ export class ApiError extends Error {
   }
 }
 
+export const getApiErrorMessage = (error) => error?.technicalMessage || error?.message || 'Unknown error';
+
 const responseError = async (response) => {
   const errorData = await response.json().catch(() => ({}));
-  const technicalMessage = errorData.detail || errorData.message || response.statusText;
+  const detail = errorData.detail;
+  const technicalMessage = typeof detail === 'string'
+    ? detail
+    : detail?.message
+      || (Array.isArray(detail) ? detail.map(item => item?.msg).filter(Boolean).join('; ') : '')
+      || errorData.message
+      || response.statusText;
 
   if (response.status === 403) {
     return new ApiError('You do not have permission to view this data.', {

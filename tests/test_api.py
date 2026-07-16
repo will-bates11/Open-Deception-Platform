@@ -78,7 +78,7 @@ class TestAPI(unittest.TestCase):
 
         payload = {"type": "http", "config": {"port": 8080, "host": "0.0.0.0"}}
 
-        response = self.client.post("/assets/deploy", json=payload)
+        response = self.client.post("/assets", json=payload)
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
@@ -118,14 +118,71 @@ class TestAPI(unittest.TestCase):
         # Mock the orchestrator response
         mock_orchestrator.remove_asset.return_value = {"status": "removed", "id": "asset-1"}
 
-        payload = {"id": "asset-1"}
-
-        response = self.client.post("/assets/remove", json=payload)
+        response = self.client.delete("/assets/asset-1")
         self.assertEqual(response.status_code, 200)
 
         data = response.json()
         self.assertTrue(data["success"])
         self.assertIn("removed successfully", data["message"])
+
+    @patch("api.app.orchestrator")
+    def test_remove_missing_asset_returns_structured_not_found(self, mock_orchestrator):
+        mock_orchestrator.remove_asset.return_value = {"status": "not_found", "id": "missing"}
+
+        response = self.client.delete("/assets/missing")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"]["code"], "asset_not_found")
+
+    @patch("api.app.orchestrator")
+    def test_deprecated_lifecycle_routes_include_sunset_headers(self, mock_orchestrator):
+        mock_orchestrator.deploy_asset.return_value = {"id": "legacy", "type": "http", "status": "running"}
+        mock_orchestrator.remove_asset.return_value = {"status": "removed", "id": "legacy"}
+
+        with patch("api.app.logger") as mock_logger:
+            canonical_deploy = self.client.post("/assets", json={"type": "http"})
+            deploy = self.client.post("/assets/deploy", json={"type": "http"})
+            canonical_remove = self.client.delete("/assets/legacy")
+            remove = self.client.post("/assets/remove", json={"id": "legacy"})
+
+        for response in (deploy, remove):
+            self.assertEqual(response.headers["deprecation"], "true")
+            self.assertEqual(response.headers["sunset"], "Thu, 15 Oct 2026 00:00:00 GMT")
+            self.assertIn('rel="successor-version"', response.headers["link"])
+        self.assertEqual(deploy.json(), canonical_deploy.json())
+        self.assertEqual(remove.json(), canonical_remove.json())
+        deprecated_logs = [call for call in mock_logger.warning.call_args_list if "deprecated_endpoint" in call.args[0]]
+        self.assertEqual(len(deprecated_logs), 2)
+
+    def test_deprecated_validation_error_still_includes_sunset_headers(self):
+        response = self.client.post("/assets/deploy", json={})
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.headers["deprecation"], "true")
+        self.assertIn("sunset", response.headers)
+
+    @patch("api.app.orchestrator")
+    def test_deployment_failure_returns_structured_error(self, mock_orchestrator):
+        mock_orchestrator.deploy_asset.side_effect = DeploymentError("TCP port 8080 is unavailable")
+
+        response = self.client.post("/assets", json={"type": "http"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["detail"],
+            {"code": "deployment_failed", "message": "TCP port 8080 is unavailable"},
+        )
+
+    @patch("api.app.orchestrator")
+    def test_canonical_deploy_route_is_rate_limited(self, mock_orchestrator):
+        mock_orchestrator.deploy_asset.return_value = {"id": "rate-test", "type": "http", "status": "running"}
+
+        for _ in range(120):
+            response = self.client.post("/assets", json={"type": "http"})
+            self.assertEqual(response.status_code, 200)
+
+        response = self.client.post("/assets", json={"type": "http"})
+        self.assertEqual(response.status_code, 429)
 
     @patch("api.app.orchestrator")
     def test_get_asset_status_endpoint(self, mock_orchestrator):
@@ -180,7 +237,7 @@ class TestAPI(unittest.TestCase):
         # Missing required fields
         payload = {"type": ""}
 
-        response = self.client.post("/assets/deploy", json=payload)
+        response = self.client.post("/assets", json=payload)
         # Should return validation error
         self.assertIn(response.status_code, [400, 422])
 
@@ -227,27 +284,22 @@ class TestAPIValidation(unittest.TestCase):
     def test_deploy_asset_validation(self):
         """Test asset deployment request validation."""
         # Test with missing type
-        response = self.client.post("/assets/deploy", json={})
+        response = self.client.post("/assets", json={})
         self.assertIn(response.status_code, [400, 422])
 
         # Test with invalid type
-        response = self.client.post("/assets/deploy", json={"type": 123})
+        response = self.client.post("/assets", json={"type": 123})
         self.assertIn(response.status_code, [400, 422])
 
         # Test with valid minimal data
-        response = self.client.post("/assets/deploy", json={"type": "http"})
+        response = self.client.post("/assets", json={"type": "http"})
         # This might succeed or fail depending on orchestrator, but should not be a validation error
         self.assertNotIn(response.status_code, [422])
 
-    def test_remove_asset_validation(self):
-        """Test asset removal request validation."""
-        # Test with missing id
-        response = self.client.post("/assets/remove", json={})
-        self.assertIn(response.status_code, [400, 422])
-
-        # Test with invalid id type
-        response = self.client.post("/assets/remove", json={"id": 123})
-        self.assertIn(response.status_code, [400, 422])
+    def test_remove_asset_requires_path_identifier(self):
+        """The collection route does not accept DELETE without an asset ID."""
+        response = self.client.delete("/assets")
+        self.assertEqual(response.status_code, 405)
 
 
 if __name__ == "__main__":

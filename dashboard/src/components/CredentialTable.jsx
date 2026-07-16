@@ -125,8 +125,8 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
   const dataState = getCollectionState({ loading, error, hasData: credentials.length > 0 });
   if (!['ready', 'partial'].includes(dataState.kind)) {
     return (
-      <div className="analytics-card">
-        <h3 className="analytics-card-title">Top Credentials</h3>
+      <div className="analytics-card ui-card">
+        <h3 className="analytics-card-title ui-card__title">Top Credentials</h3>
         <DataState
           state={dataState}
           onRetry={fetchCredentials}
@@ -138,11 +138,11 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
   }
 
   return (
-    <div className="analytics-card">
-      <div className="analytics-card-header">
-        <h3 className="analytics-card-title">Top Credentials</h3>
+    <div className="analytics-card ui-card">
+      <div className="analytics-card-header ui-card__header">
+        <h3 className="analytics-card-title ui-card__title">Top Credentials</h3>
         {compact && onViewAll && (
-          <button className="analytics-view-all-btn" onClick={onViewAll}>
+          <button className="analytics-view-all-btn btn btn--secondary btn--sm" onClick={onViewAll}>
             View All
           </button>
         )}
@@ -157,7 +157,7 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
               aria-label="Filter by username or password"
             />
             <button
-              className="analytics-export-btn"
+              className="analytics-export-btn btn btn--secondary btn--sm"
               onClick={exportCSV}
               aria-label="Export credentials as CSV"
             >
@@ -171,8 +171,8 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
         <div className="analytics-empty">No credential data available</div>
       ) : (
         <>
-          <div className="analytics-table-wrapper" role="region" aria-label="Captured credentials table" tabIndex="0">
-            <table className="analytics-table">
+          <div className="analytics-table-wrapper data-table-wrap" role="region" aria-label="Captured credentials table" tabIndex="0">
+            <table className={`analytics-table data-table${compact ? ' data-table--compact' : ''}`}>
               <thead>
                 <tr>
                   <th

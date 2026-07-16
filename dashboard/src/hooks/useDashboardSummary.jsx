@@ -5,6 +5,8 @@ import { apiFetch } from '../utils/api';
 const COUNT_FIELDS = [
   'total_assets',
   'running_assets',
+  'unhealthy_assets',
+  'stopped_assets',
   'total_connections',
   'recent_alerts',
 ];
@@ -24,7 +26,8 @@ export const parseDashboardSummary = (result) => {
 
   const window = result.data.recent_alert_window;
   if (
-    !window
+    !Array.isArray(result.data.unhealthy_asset_ids)
+    || !window
     || !Number.isInteger(window.hours)
     || window.hours <= 0
     || !isValidDate(window.from)

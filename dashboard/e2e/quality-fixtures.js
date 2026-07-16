@@ -4,6 +4,9 @@ export const FIXED_TIME = '2026-07-15T18:00:00.000Z';
 const summary = {
   total_assets: 3,
   running_assets: 2,
+  unhealthy_assets: 0,
+  stopped_assets: 1,
+  unhealthy_asset_ids: [],
   total_connections: 1842,
   recent_alerts: 37,
   recent_alert_window: {
@@ -12,6 +15,54 @@ const summary = {
     to: FIXED_TIME,
   },
   generated_at: FIXED_TIME,
+};
+
+const buildActivity = (range, empty = false) => {
+  const settings = {
+    '1h': [300, 12],
+    '6h': [900, 24],
+    '24h': [3600, 24],
+    '7d': [21600, 28],
+    '30d': [86400, 30],
+  }[range] || [3600, 24];
+  const [intervalSeconds, bucketCount] = settings;
+  const end = new Date(FIXED_TIME);
+  const start = new Date(end.getTime() - (intervalSeconds * bucketCount * 1000));
+  const buckets = Array.from({ length: bucketCount }, (_, index) => ({
+    start: new Date(start.getTime() + (index * intervalSeconds * 1000)).toISOString(),
+    total: 0,
+    protocols: {},
+  }));
+  if (!empty) {
+    buckets[bucketCount - 8] = { ...buckets[bucketCount - 8], total: 1, protocols: { ftp: 1 } };
+    buckets[bucketCount - 3] = { ...buckets[bucketCount - 3], total: 1, protocols: { ssh: 1 } };
+    buckets[bucketCount - 1] = { ...buckets[bucketCount - 1], total: 1, protocols: { http: 1 } };
+  }
+  return {
+    range,
+    from: start.toISOString(),
+    to: FIXED_TIME,
+    interval_seconds: intervalSeconds,
+    generated_at: FIXED_TIME,
+    complete_history: true,
+    total_events: empty ? 0 : 3,
+    previous_total_events: empty ? 0 : 2,
+    previous_high_severity: empty ? 0 : 1,
+    unique_sources: empty ? 0 : 3,
+    severity_counts: { high: empty ? 0 : 1, medium: empty ? 0 : 1, low: empty ? 0 : 1, unknown: 0 },
+    buckets,
+    protocol_counts: empty ? [] : [
+      { name: 'http', count: 1 },
+      { name: 'ssh', count: 1 },
+      { name: 'ftp', count: 1 },
+    ],
+    event_type_counts: empty ? [] : [
+      { name: 'http_request', count: 1 },
+      { name: 'ssh_login_attempt', count: 1 },
+      { name: 'ftp_command', count: 1 },
+    ],
+    recent_high: empty ? [] : [baseAlerts[0]],
+  };
 };
 
 const baseAssets = [
@@ -110,7 +161,11 @@ export const installQualityFixture = async (
       await respond(route, 503, { detail: 'Fixture service unavailable' });
       return;
     }
-    if (scenario === 'stale' && path === '/assets' && calls.get(path) > 1) {
+    if (
+      scenario === 'stale'
+      && ['/assets', '/dashboard/summary', '/dashboard/activity'].includes(path)
+      && calls.get(path) > 1
+    ) {
       await respond(route, 503, { detail: 'Fixture refresh failed' });
       return;
     }
@@ -118,7 +173,9 @@ export const installQualityFixture = async (
     if (path === '/health') {
       await respond(route, 200, { status: 'healthy' });
     } else if (path === '/dashboard/summary') {
-      await respond(route, 200, { success: true, data: scenario === 'empty' ? { ...summary, total_assets: 0, running_assets: 0, total_connections: 0, recent_alerts: 0 } : summary });
+      await respond(route, 200, { success: true, data: scenario === 'empty' ? { ...summary, total_assets: 0, running_assets: 0, unhealthy_assets: 0, stopped_assets: 0, unhealthy_asset_ids: [], total_connections: 0, recent_alerts: 0 } : summary });
+    } else if (path === '/dashboard/activity') {
+      await respond(route, 200, { success: true, data: buildActivity(url.searchParams.get('range') || '24h', scenario === 'empty') });
     } else if (path === '/assets') {
       const assets = scenario === 'empty' ? [] : (assetCount ? buildAssets(assetCount) : baseAssets);
       await respond(route, 200, { success: true, data: { assets, count: assets.length } });

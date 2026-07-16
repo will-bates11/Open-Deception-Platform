@@ -123,8 +123,8 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
   const dataState = getCollectionState({ loading, error, hasData: sources.length > 0 });
   if (!['ready', 'partial'].includes(dataState.kind)) {
     return (
-      <div className="analytics-card">
-        <h3 className="analytics-card-title">Top Source IPs</h3>
+      <div className="analytics-card ui-card">
+        <h3 className="analytics-card-title ui-card__title">Top Source IPs</h3>
         <DataState
           state={dataState}
           onRetry={fetchSources}
@@ -136,11 +136,11 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
   }
 
   return (
-    <div className="analytics-card">
-      <div className="analytics-card-header">
-        <h3 className="analytics-card-title">Top Source IPs</h3>
+    <div className="analytics-card ui-card">
+      <div className="analytics-card-header ui-card__header">
+        <h3 className="analytics-card-title ui-card__title">Top Source IPs</h3>
         {compact && onViewAll && (
-          <button className="analytics-view-all-btn" onClick={onViewAll}>
+          <button className="analytics-view-all-btn btn btn--secondary btn--sm" onClick={onViewAll}>
             View All
           </button>
         )}
@@ -155,7 +155,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
               aria-label="Filter by IP address"
             />
             <button
-              className="analytics-export-btn"
+              className="analytics-export-btn btn btn--secondary btn--sm"
               onClick={exportCSV}
               aria-label="Export source IPs as CSV"
             >
@@ -169,8 +169,8 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
         <div className="analytics-empty">No source IP data available</div>
       ) : (
         <>
-          <div className="analytics-table-wrapper" role="region" aria-label="Source IP table" tabIndex="0">
-            <table className="analytics-table">
+          <div className="analytics-table-wrapper data-table-wrap" role="region" aria-label="Source IP table" tabIndex="0">
+            <table className={`analytics-table data-table${compact ? ' data-table--compact' : ''}`}>
               <thead>
                 <tr>
                   <th

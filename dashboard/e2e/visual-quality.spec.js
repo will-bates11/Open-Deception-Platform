@@ -19,9 +19,10 @@ const routeHeadings = {
 const waitForPopulatedRoute = async (page, path) => {
   await expect(page.getByRole('heading', { name: routeHeadings[path], exact: true })).toBeVisible();
   if (path === '/') {
-    await expect(page.getByTestId('total-assets')).toHaveText('3');
-    await expect(page.locator('.recharts-pie-sector')).toHaveCount(3);
-    await expect(page.locator('.recharts-pie-sector').first()).toBeVisible();
+    await expect(page.getByTestId('running-assets')).toHaveText('2/3');
+    await expect(page.getByTestId('range-events')).toHaveText('3');
+    await expect(page.getByRole('heading', { name: 'Activity trend' })).toBeVisible();
+    await expect(page.locator('path.recharts-line-curve').first()).toBeVisible();
   }
   if (path === '/assets') await expect(page.locator('.asset-card')).toHaveCount(3);
   if (path === '/alerts') await expect(page.locator('.alert-item')).toHaveCount(3);
@@ -116,6 +117,32 @@ test.describe('responsive breakpoint baselines @responsive', () => {
 });
 
 test.describe('component and data-state baselines', () => {
+  for (const scenario of ['loading', 'empty', 'error', 'offline']) {
+    test(`dashboard ${scenario} state`, async ({ page }) => {
+      await installQualityFixture(page, { scenario });
+      await page.goto('/');
+      await expect(page.getByRole('heading', { name: 'Dashboard Overview' })).toBeVisible();
+
+      if (scenario === 'empty') {
+        await expect(page.getByRole('heading', { name: 'No adversary activity in this range' })).toBeVisible();
+      } else {
+        const stateName = scenario === 'error' ? 'server-error' : scenario;
+        await expect(page.getByTestId(`data-state-${stateName}`).first()).toBeVisible();
+      }
+      await expect(page.locator('.dashboard')).toHaveScreenshot(`component-dashboard-${scenario}.png`);
+    });
+  }
+
+  test('dashboard stale state', async ({ page }) => {
+    await installQualityFixture(page, { scenario: 'stale' });
+    await page.goto('/');
+    await waitForPopulatedRoute(page, '/');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByText('Coverage data may be stale')).toBeVisible();
+    await expect(page.getByTestId('data-state-partial')).toBeVisible();
+    await expect(page.locator('.dashboard')).toHaveScreenshot('component-dashboard-stale.png');
+  });
+
   for (const scenario of ['loading', 'empty', 'populated', 'error', 'offline', 'forbidden']) {
     test(`assets ${scenario} state`, async ({ page }) => {
       await installQualityFixture(page, { scenario });

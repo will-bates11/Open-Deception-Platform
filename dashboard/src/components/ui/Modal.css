@@ -1,7 +1,7 @@
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--color-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -18,8 +18,8 @@
 .modal {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: 10px;
-  box-shadow: 0 8px 40px var(--shadow-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
   max-width: 560px;
   width: 100%;
   max-height: calc(100vh - 4rem);
@@ -60,6 +60,11 @@
   border-radius: 4px;
   transition: color 0.15s ease, background-color 0.15s ease;
   margin-left: auto;
+}
+
+.modal__close svg {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .modal__close:hover {

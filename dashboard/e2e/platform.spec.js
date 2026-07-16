@@ -125,7 +125,7 @@ test.describe('real platform smoke coverage', () => {
     await expectNoAccessibilityViolations(page);
     await login(page);
 
-    for (const path of ['/', '/assets', '/alerts', '/settings']) {
+    for (const path of ['/', '/assets', '/alerts', '/settings', '/design-system']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       await expectNoAccessibilityViolations(page);

@@ -8,6 +8,7 @@ import DashboardPage from './pages/DashboardPage';
 import AssetsPage from './pages/AssetsPage';
 import AlertsPage from './pages/AlertsPage';
 import SettingsPage from './pages/SettingsPage';
+import DesignSystemPage from './pages/DesignSystemPage';
 import LoginPage from './components/LoginPage';
 import './App.css';
 
@@ -171,6 +172,7 @@ const AppLayout = ({ onLogout, role }) => {
           <Route path="/assets" element={<AssetsPage role={role} />} />
           <Route path="/alerts" element={<AlertsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/design-system" element={<DesignSystemPage />} />
         </Routes>
       </main>
     </div>

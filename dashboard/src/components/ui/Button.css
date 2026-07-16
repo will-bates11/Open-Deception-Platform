@@ -4,10 +4,11 @@
   justify-content: center;
   gap: 0.4rem;
   border: none;
-  border-radius: 6px;
-  font-weight: 500;
+  min-height: var(--control-height-md);
+  border-radius: var(--radius-md);
+  font-weight: 650;
   cursor: pointer;
-  transition: opacity 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
   text-decoration: none;
   white-space: nowrap;
   font-family: inherit;
@@ -20,23 +21,23 @@
   pointer-events: none;
 }
 
-.btn--sm { padding: 0.35rem 0.75rem; font-size: 0.8rem; }
-.btn--md { padding: 0.55rem 1.1rem; font-size: 0.9rem; }
-.btn--lg { padding: 0.75rem 1.5rem; font-size: 1rem; }
+.btn--sm { min-height: var(--control-height-sm); padding: var(--space-1) var(--space-3); font-size: var(--font-size-xs); }
+.btn--md { padding: var(--space-2) var(--space-4); font-size: var(--font-size-sm); }
+.btn--lg { min-height: var(--control-height-lg); padding: var(--space-3) var(--space-5); font-size: var(--font-size-md); }
 
 .btn--primary {
-  background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-  color: #ffffff;
-  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn--primary:hover:not(:disabled) {
-  opacity: 0.9;
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+  background: var(--color-primary-hover);
+  box-shadow: var(--shadow-md);
 }
 
 .btn--secondary {
-  background: var(--bg-card);
+  background: var(--color-surface);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
 }
@@ -46,12 +47,16 @@
 }
 
 .btn--danger {
-  background: var(--accent-danger);
-  color: #ffffff;
+  background: var(--color-danger);
+  color: var(--color-on-danger);
 }
 
 .btn--danger:hover:not(:disabled) {
-  opacity: 0.88;
+  filter: brightness(0.88);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .btn--ghost {

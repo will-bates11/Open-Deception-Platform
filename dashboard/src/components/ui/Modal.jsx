@@ -1,14 +1,19 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
+import { X } from 'lucide-react';
 import './Modal.css';
 
 function Modal({ isOpen, onClose, title, children, className = '' }) {
   const dialogRef = useRef(null);
+  const restoreFocusRef = useRef(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (!isOpen) return;
 
     const dialog = dialogRef.current;
     if (!dialog) return;
+    restoreFocusRef.current = document.activeElement;
+    document.body.style.overflow = 'hidden';
 
     const focusableSelectors =
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -42,6 +47,8 @@ function Modal({ isOpen, onClose, title, children, className = '' }) {
     return () => {
       dialog.removeEventListener('keydown', trapFocus);
       document.removeEventListener('keydown', handleEsc);
+      document.body.style.overflow = '';
+      restoreFocusRef.current?.focus();
     };
   }, [isOpen, onClose]);
 
@@ -53,7 +60,7 @@ function Modal({ isOpen, onClose, title, children, className = '' }) {
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-labelledby={title ? 'modal-title' : undefined}
+      aria-labelledby={title ? titleId : undefined}
     >
       <div
         ref={dialogRef}
@@ -62,12 +69,12 @@ function Modal({ isOpen, onClose, title, children, className = '' }) {
       >
         <div className="modal__header">
           {title && (
-            <h2 className="modal__title" id="modal-title">
+            <h2 className="modal__title" id={titleId}>
               {title}
             </h2>
           )}
           <button className="modal__close" onClick={onClose} aria-label="Close dialog">
-            &times;
+            <X aria-hidden="true" />
           </button>
         </div>
         <div className="modal__body">{children}</div>

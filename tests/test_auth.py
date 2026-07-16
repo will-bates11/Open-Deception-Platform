@@ -97,6 +97,28 @@ class TestAuthLogin(unittest.TestCase):
         self.assertIn("HttpOnly", cookie)
         self.assertIn("Secure", cookie)
 
+    def test_browser_login_does_not_expose_access_token(self):
+        """Browser JavaScript receives role metadata but never the session JWT."""
+        response = self.client.post(
+            "/auth/login",
+            json={"username": "admin", "password": "admin123"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"role": "admin"})
+
+    def test_api_token_endpoint_explicitly_issues_bearer_token(self):
+        """Supported non-browser clients can explicitly request a bearer token."""
+        response = self.client.post(
+            "/auth/token",
+            json={"username": "admin", "password": "admin123"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["token_type"], "bearer")
+        self.assertTrue(response.json()["access_token"])
+        self.assertNotIn("set-cookie", response.headers)
+
 
 @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
 class TestJWTAuth(unittest.TestCase):
@@ -169,6 +191,7 @@ class TestJWTAuth(unittest.TestCase):
         payload = {
             "sub": "admin",
             "role": "admin",
+            "jti": "valid-jwt-test",
             "exp": datetime.now(timezone.utc) + timedelta(hours=1),
         }
         token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -182,15 +205,19 @@ class TestJWTAuth(unittest.TestCase):
 
 @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
 class TestTokenRevocation(unittest.TestCase):
-    """Test that logout revokes the token via the blacklist."""
+    """Test that logout revokes tokens through durable shared storage."""
 
     def setUp(self):
         app.dependency_overrides.clear()
         self.client = TestClient(app)
-        # Clear blacklist between tests
-        from api.app import _token_blacklist
+        from api.database import RevokedToken, get_session_factory
 
-        _token_blacklist.clear()
+        db = get_session_factory()()
+        try:
+            db.query(RevokedToken).delete()
+            db.commit()
+        finally:
+            db.close()
 
     def test_logout_revokes_token(self):
         """Test that a token is unusable after logout."""
@@ -203,6 +230,7 @@ class TestTokenRevocation(unittest.TestCase):
         payload = {
             "sub": "admin",
             "role": "admin",
+            "jti": "logout-replay-test",
             "exp": datetime.now(timezone.utc) + timedelta(hours=1),
         }
         token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -219,6 +247,76 @@ class TestTokenRevocation(unittest.TestCase):
         # Token is rejected after logout
         resp = self.client.get("/assets", headers=auth_headers)
         self.assertEqual(resp.status_code, 401)
+
+    def test_revocation_is_visible_to_new_clients(self):
+        """A new API client observes logout state from the shared database."""
+        from datetime import datetime, timedelta, timezone
+
+        import jwt
+
+        from api.auth import ALGORITHM, SECRET_KEY
+
+        payload = {
+            "sub": "admin",
+            "role": "admin",
+            "jti": "shared-instance-test",
+            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+        }
+        token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+        headers = {"Authorization": f"Bearer {token}"}
+
+        self.assertEqual(self.client.post("/auth/logout", headers=headers).status_code, 200)
+        second_client = TestClient(app)
+        self.assertEqual(second_client.get("/assets", headers=headers).status_code, 401)
+
+    def test_expired_revocations_are_removed(self):
+        """Expired records are purged so revocation storage remains bounded."""
+        from datetime import datetime, timedelta, timezone
+
+        from api.database import RevokedToken, get_session_factory
+        from api.session_store import purge_expired_revocations
+
+        db = get_session_factory()()
+        try:
+            db.add(
+                RevokedToken(
+                    token_id="expired-revocation",
+                    username="admin",
+                    expires_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1),
+                )
+            )
+            db.commit()
+
+            self.assertEqual(purge_expired_revocations(db), 1)
+            self.assertIsNone(db.get(RevokedToken, "expired-revocation"))
+        finally:
+            db.close()
+
+    def test_parallel_authenticated_requests_remain_read_only(self):
+        """Concurrent dashboard reads do not compete for a revocation-store write lock."""
+        from concurrent.futures import ThreadPoolExecutor
+        from datetime import datetime, timedelta, timezone
+
+        import jwt
+
+        from api.auth import ALGORITHM, SECRET_KEY
+
+        payload = {
+            "sub": "admin",
+            "role": "admin",
+            "jti": "parallel-read-test",
+            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+        }
+        token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+        headers = {"Authorization": f"Bearer {token}"}
+
+        def request_assets(_index):
+            return TestClient(app).get("/assets", headers=headers).status_code
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            statuses = list(pool.map(request_assets, range(16)))
+
+        self.assertEqual(statuses, [200] * 16)
 
 
 @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")

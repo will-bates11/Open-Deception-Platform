@@ -90,7 +90,7 @@ Add `-v` only when you intentionally want to delete API, Prometheus, and Grafana
 ```bash
 curl --fail http://127.0.0.1:5000/health
 
-TOKEN=$(curl --fail --silent -X POST http://127.0.0.1:5000/auth/login \
+TOKEN=$(curl --fail --silent -X POST http://127.0.0.1:5000/auth/token \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"admin123"}' \
   | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
@@ -115,7 +115,7 @@ curl --fail -X DELETE -H "Authorization: Bearer $TOKEN" \
 ```powershell
 $base = 'http://127.0.0.1:5000'
 Invoke-RestMethod -Uri "$base/health"
-$login = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
+$login = Invoke-RestMethod -Method Post -Uri "$base/auth/token" `
   -ContentType 'application/json' `
   -Body '{"username":"admin","password":"admin123"}'
 $headers = @{ Authorization = "Bearer $($login.access_token)" }
@@ -144,7 +144,9 @@ The canonical lifecycle endpoints are:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/auth/login` | Authenticate a user. |
+| POST | `/auth/login` | Start an HTTP-only browser cookie session. |
+| POST | `/auth/token` | Issue a bearer token for a supported API client. |
+| POST | `/auth/logout` | Revoke the current cookie or bearer session. |
 | GET | `/health` | Check API health. |
 | GET | `/assets` | List assets. |
 | POST | `/assets` | Deploy an asset. |
@@ -184,8 +186,8 @@ The Compose persistence smoke has a two-step interface because CI recreates the 
 1. Start from `.env.template`, not the development defaults.
 2. Replace every placeholder, including distinct administrator and viewer passwords.
 3. Use `API_ENVIRONMENT=production`, `API_DEBUG=false`, a signing secret of at least 32 characters, and explicit HTTPS CORS origins.
-4. Terminate TLS at a trusted reverse proxy. Production cookies include `Secure` and require browser access over HTTPS.
-5. Use persistent storage and a tested backup process. PostgreSQL is supported for users and assets; events currently use SQLite only when `DATABASE_URL` selects SQLite.
+4. Terminate TLS at a trusted reverse proxy. Production cookies include `Secure`, `HttpOnly`, `SameSite=Lax`, and path `/` by default. Override the cookie domain only when trusted subdomains must share a session.
+5. Use persistent storage and a tested backup process. PostgreSQL is supported for users, assets, and token revocation. Every API replica must use the same `DATABASE_URL`. Events currently use SQLite only when `DATABASE_URL` selects SQLite.
 6. Isolate deception listeners from management and internal application networks.
 7. Review [SECURITY.md](SECURITY.md) and [container policy](docs/CONTAINERS.md).
 

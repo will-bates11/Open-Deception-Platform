@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, create_engine
@@ -129,6 +129,21 @@ class Alert(Base):
     details = Column(JSON)
     created_at = Column(DateTime, default=datetime.utcnow)
     processed = Column(Boolean, default=False)
+
+
+class RevokedToken(Base):
+    """Durable JWT revocation record shared by every API instance."""
+
+    __tablename__ = "revoked_tokens"
+
+    token_id = Column(String, primary_key=True)
+    username = Column(String, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    revoked_at = Column(
+        DateTime,
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        nullable=False,
+    )
 
 
 def init_db():

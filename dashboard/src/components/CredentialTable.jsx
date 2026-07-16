@@ -171,7 +171,7 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
         <div className="analytics-empty">No credential data available</div>
       ) : (
         <>
-          <div className="analytics-table-wrapper">
+          <div className="analytics-table-wrapper" role="region" aria-label="Captured credentials table" tabIndex="0">
             <table className="analytics-table">
               <thead>
                 <tr>

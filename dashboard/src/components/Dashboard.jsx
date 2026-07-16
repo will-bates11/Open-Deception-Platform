@@ -149,9 +149,7 @@ const Dashboard = ({ role }) => {
 
   return (
     <div className="dashboard">
-      {/* Header */}
       <header className="dashboard-header">
-        <h1>Dashboard Overview</h1>
         <div className="dashboard-refresh">
           <div
             className={`last-updated ${summaryState}`}

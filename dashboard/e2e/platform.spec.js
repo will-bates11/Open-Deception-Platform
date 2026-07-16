@@ -50,8 +50,18 @@ test.describe('real platform smoke coverage', () => {
 
     await expect(page.getByTestId('total-assets')).not.toHaveText('Unavailable');
     await expect(page.getByRole('heading', { name: 'Activity Overview' })).toBeVisible();
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+    await page.getByRole('button', { name: 'Collapse navigation' }).click();
+    await expect(page.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('button', { name: 'Expand navigation' })).toBeVisible();
+    await page.getByRole('button', { name: 'Expand navigation' }).click();
 
-    await page.getByRole('link', { name: 'Settings' }).click();
+    await page.keyboard.press('Control+k');
+    await expect(page.getByRole('textbox', { name: 'Search routes' })).toBeFocused();
+    await page.getByRole('textbox', { name: 'Search routes' }).fill('settings');
+    await page.getByRole('option', { name: /Settings Manage platform connectivity/ }).click();
     await expect(page.getByText('Connected')).toBeVisible();
     await page.getByRole('combobox', { name: 'Refresh interval' }).selectOption('60');
     await page.locator('label.toggle-switch').click();
@@ -62,8 +72,30 @@ test.describe('real platform smoke coverage', () => {
     expect(consoleErrors).toEqual([]);
     expect(failedRequests).toEqual([]);
 
-    await page.getByRole('button', { name: 'Log out' }).click();
+    await page.getByRole('button', { name: 'Open administrator session menu' }).click();
+    await page.getByRole('menuitem', { name: 'Log out' }).click();
     await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
+  });
+
+  test('mobile shell preserves navigation access and page background', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await login(page);
+    const trigger = page.getByRole('button', { name: 'Open navigation menu' });
+    await expect(trigger).toBeVisible();
+    await trigger.click();
+    const drawer = page.getByRole('dialog', { name: 'Navigation' });
+    await expect(drawer).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close navigation panel' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(trigger).toBeFocused();
+    const layout = await page.evaluate(() => ({
+      background: getComputedStyle(document.body).backgroundColor,
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    }));
+    expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
+    expect(layout.background).not.toBe('rgba(0, 0, 0, 0)');
   });
 
   test('asset lifecycle produces an alert that can be investigated', async ({ page }) => {

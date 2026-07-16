@@ -169,7 +169,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
         <div className="analytics-empty">No source IP data available</div>
       ) : (
         <>
-          <div className="analytics-table-wrapper">
+          <div className="analytics-table-wrapper" role="region" aria-label="Source IP table" tabIndex="0">
             <table className="analytics-table">
               <thead>
                 <tr>

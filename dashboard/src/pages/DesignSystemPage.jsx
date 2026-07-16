@@ -60,9 +60,8 @@ export default function DesignSystemPage() {
     <div className="design-system-page">
       <header className="design-system-hero">
         <div>
-          <span className="design-system-eyebrow">Open Deception Platform</span>
-          <h1>Design System</h1>
-          <p>A high-signal visual and interaction foundation for trustworthy security operations.</p>
+          <span className="design-system-eyebrow">Living reference</span>
+          <p>Approved primitives and interaction states for trustworthy security operations.</p>
         </div>
         <Button variant="secondary" onClick={toggleTheme}>
           Use {theme === 'dark' ? 'light' : 'dark'} theme

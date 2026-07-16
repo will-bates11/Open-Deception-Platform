@@ -1,10 +1,10 @@
 {
   "bundle": {
-    "javascriptBytes": 635000,
-    "javascriptGzipBytes": 190000,
-    "cssBytes": 76000,
-    "cssGzipBytes": 14000,
-    "totalAssetBytes": 715000
+    "javascriptBytes": 645000,
+    "javascriptGzipBytes": 192000,
+    "cssBytes": 83000,
+    "cssGzipBytes": 15000,
+    "totalAssetBytes": 730000
   },
   "routes": {
     "readyMs": 3000,

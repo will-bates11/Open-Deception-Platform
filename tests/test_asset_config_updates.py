@@ -160,6 +160,50 @@ def test_persistence_failure_restores_existing_runtime(orchestrator):
     _wait_for_http(new_port, False)
 
 
+def test_lifecycle_stop_start_and_restart_keep_runtime_and_record_aligned(orchestrator):
+    port = _free_port()
+    deployed = orchestrator.deploy_asset("http", {"host": "127.0.0.1", "port": port})
+    asset_id = deployed["id"]
+
+    stopped = orchestrator.control_asset(asset_id, "stop")
+    assert stopped["status"] == "stopped"
+    assert stopped["last_action"] == "stop"
+    _wait_for_http(port, False)
+
+    started = orchestrator.control_asset(asset_id, "start")
+    assert started["status"] == "running"
+    assert started["last_action"] == "start"
+    assert b"HTTP/1.1" in _http_response(port)
+
+    restarted = orchestrator.control_asset(asset_id, "restart")
+    assert restarted["status"] == "running"
+    assert restarted["last_action"] == "restart"
+    assert b"HTTP/1.1" in _http_response(port)
+
+
+def test_lifecycle_rejects_unknown_actions(orchestrator):
+    port = _free_port()
+    deployed = orchestrator.deploy_asset("http", {"host": "127.0.0.1", "port": port})
+
+    with pytest.raises(DeploymentError, match="Unsupported asset action"):
+        orchestrator.control_asset(deployed["id"], "pause")
+
+
+def test_lifecycle_persistence_failure_restores_runtime_state(orchestrator):
+    port = _free_port()
+    deployed = orchestrator.deploy_asset("http", {"host": "127.0.0.1", "port": port})
+
+    with (
+        patch.object(orchestrator.asset_manager, "update_asset", side_effect=RuntimeError("storage failed")),
+        pytest.raises(OrchestratorError, match="previous runtime state restored"),
+    ):
+        orchestrator.control_asset(deployed["id"], "stop")
+
+    assert orchestrator.honeypot_factory.get_honeypot(deployed["id"]).status == "running"
+    assert orchestrator.asset_manager.get_asset(deployed["id"])["status"] == "running"
+    assert b"HTTP/1.1" in _http_response(port)
+
+
 def test_json_asset_updates_are_written_before_success(tmp_path):
     storage_path = tmp_path / "assets.json"
     manager = AssetManager(storage_path=str(storage_path))

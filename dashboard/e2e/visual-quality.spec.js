@@ -19,12 +19,12 @@ const routeHeadings = {
 const waitForPopulatedRoute = async (page, path) => {
   await expect(page.getByRole('heading', { name: routeHeadings[path], exact: true })).toBeVisible();
   if (path === '/') {
-    await expect(page.getByTestId('running-assets')).toHaveText('2/3');
+    await expect(page.getByTestId('running-assets')).toHaveText('5/7');
     await expect(page.getByTestId('range-events')).toHaveText('3');
     await expect(page.getByRole('heading', { name: 'Activity trend' })).toBeVisible();
     await expect(page.locator('path.recharts-line-curve').first()).toBeVisible();
   }
-  if (path === '/assets') await expect(page.locator('.asset-card')).toHaveCount(3);
+  if (path === '/assets') await expect(page.locator('.asset-card')).toHaveCount(7);
   if (path === '/alerts') await expect(page.locator('.alert-item')).toHaveCount(3);
   if (path === '/settings') {
     await expect(page.locator('.setting-value').filter({ hasText: 'Connected' })).toContainText('Connected');
@@ -89,6 +89,14 @@ test.describe('responsive breakpoint baselines @responsive', () => {
       await waitForPopulatedRoute(page, '/');
       await expect(page).toHaveScreenshot(`responsive-dashboard-${width}-${theme}.png`, { fullPage: true });
     });
+
+    test(`assets ${theme}`, async ({ page }, testInfo) => {
+      const width = testInfo.project.use.viewport.width;
+      await installQualityFixture(page, { theme });
+      await page.goto('/assets');
+      await waitForPopulatedRoute(page, '/assets');
+      await expect(page).toHaveScreenshot(`responsive-assets-${width}-${theme}.png`, { fullPage: true });
+    });
   }
 
   test('design system reference', async ({ page }, testInfo) => {
@@ -150,7 +158,7 @@ test.describe('component and data-state baselines', () => {
       await expect(page.getByRole('heading', { name: 'Asset Management' })).toBeVisible();
 
       if (scenario === 'populated') {
-        await expect(page.locator('.asset-card')).toHaveCount(3);
+        await expect(page.locator('.asset-card')).toHaveCount(7);
         await expect(page.locator('.asset-manager')).toHaveScreenshot('component-assets-populated.png');
         return;
       }
@@ -165,11 +173,33 @@ test.describe('component and data-state baselines', () => {
   test('assets stale state', async ({ page }) => {
     await installQualityFixture(page, { scenario: 'stale' });
     await page.goto('/assets');
-    await expect(page.locator('.asset-card')).toHaveCount(3);
+    await expect(page.locator('.asset-card')).toHaveCount(7);
     await page.getByRole('button', { name: 'Refresh assets' }).click();
     const partial = page.getByTestId('data-state-partial');
     await expect(partial).toBeVisible();
     await expect(partial).toHaveScreenshot('component-assets-stale.png');
+  });
+
+  test('asset deployment wizard review', async ({ page }) => {
+    await installQualityFixture(page);
+    await page.goto('/assets');
+    await waitForPopulatedRoute(page, '/assets');
+    await page.getByRole('button', { name: 'Deploy New Asset' }).click();
+    await page.getByRole('radio', { name: /DNS/ }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await page.getByRole('spinbutton', { name: 'Listener port' }).fill('10003');
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await expect(page.getByText('Preflight passed')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Deploy deception asset' })).toHaveScreenshot('component-assets-deployment-review.png');
+  });
+
+  test('viewer asset capabilities', async ({ page }) => {
+    await installQualityFixture(page, { role: 'viewer' });
+    await page.goto('/assets');
+    await waitForPopulatedRoute(page, '/assets');
+    await expect(page.getByText('Viewer access:')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Deploy New Asset' })).toHaveCount(0);
+    await expect(page.locator('.asset-manager')).toHaveScreenshot('component-assets-viewer.png');
   });
 });
 
@@ -190,7 +220,7 @@ test.describe('accessibility media readiness', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await installQualityFixture(page);
     await page.goto('/assets');
-    await expect(page.locator('.asset-card')).toHaveCount(3);
+    await expect(page.locator('.asset-card')).toHaveCount(7);
     const durations = await page.locator('.app-shell').evaluate((root) => {
       const values = [];
       for (const element of [root, ...root.querySelectorAll('*')]) {
@@ -214,7 +244,7 @@ test.describe('accessibility media readiness', () => {
     await page.emulateMedia({ forcedColors: 'active' });
     await installQualityFixture(page);
     await page.goto('/assets');
-    await expect(page.locator('.asset-card')).toHaveCount(3);
+    await expect(page.locator('.asset-card')).toHaveCount(7);
     await expect(page).toHaveScreenshot('forced-colors-assets.png', { fullPage: true });
   });
 

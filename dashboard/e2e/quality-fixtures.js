@@ -2,11 +2,11 @@ const API_URL = 'http://quality-api.test';
 export const FIXED_TIME = '2026-07-15T18:00:00.000Z';
 
 const summary = {
-  total_assets: 3,
-  running_assets: 2,
-  unhealthy_assets: 0,
+  total_assets: 7,
+  running_assets: 5,
+  unhealthy_assets: 1,
   stopped_assets: 1,
-  unhealthy_asset_ids: [],
+  unhealthy_asset_ids: ['mysql-ledger'],
   total_connections: 1842,
   recent_alerts: 37,
   recent_alert_window: {
@@ -66,16 +66,28 @@ const buildActivity = (range, empty = false) => {
 };
 
 const baseAssets = [
-  { id: 'http-edge', type: 'http', status: 'running', config: { host: '0.0.0.0', port: 8080 }, created_at: '2026-07-14T12:00:00.000Z' },
-  { id: 'ssh-admin', type: 'ssh', status: 'running', config: { host: '0.0.0.0', port: 2222 }, created_at: '2026-07-14T12:30:00.000Z' },
-  { id: 'ftp-archive', type: 'ftp', status: 'stopped', config: { host: '0.0.0.0', port: 2121 }, created_at: '2026-07-14T13:00:00.000Z' },
+  { id: 'http-edge', type: 'http', status: 'running', config: { host: '0.0.0.0', port: 8080, response_type: 'apache' }, owner: 'admin', created_at: '2026-07-14T12:00:00.000Z', last_updated: '2026-07-15T17:40:00.000Z' },
+  { id: 'ssh-admin', type: 'ssh', status: 'running', config: { host: '0.0.0.0', port: 2222 }, owner: 'admin', created_at: '2026-07-14T12:30:00.000Z', last_updated: '2026-07-15T16:30:00.000Z' },
+  { id: 'ftp-archive', type: 'ftp', status: 'stopped', config: { host: '0.0.0.0', port: 2121 }, owner: 'admin', created_at: '2026-07-14T13:00:00.000Z', last_updated: '2026-07-15T15:00:00.000Z', last_action: 'stop' },
+  { id: 'dns-resolver', type: 'dns', status: 'running', config: { host: '0.0.0.0', port: 5353 }, owner: 'admin', created_at: '2026-07-14T13:30:00.000Z', last_updated: '2026-07-15T14:00:00.000Z' },
+  { id: 'smtp-relay', type: 'smtp', status: 'running', config: { host: '0.0.0.0', port: 2525 }, owner: 'admin', created_at: '2026-07-14T14:00:00.000Z', last_updated: '2026-07-15T13:00:00.000Z' },
+  { id: 'mysql-ledger', type: 'mysql', status: 'unhealthy', config: { host: '0.0.0.0', port: 3307 }, owner: 'admin', created_at: '2026-07-14T14:30:00.000Z', last_updated: '2026-07-15T12:00:00.000Z' },
+  { id: 'telnet-switch', type: 'telnet', status: 'running', config: { host: '0.0.0.0', port: 2323 }, owner: 'admin', created_at: '2026-07-14T15:00:00.000Z', last_updated: '2026-07-15T11:00:00.000Z' },
 ];
 
 const baseAlerts = [
-  { id: 'alert-1', event_type: 'http_request', honeypot_type: 'http', protocol: 'http', severity: 'high', source_ip: '203.0.113.10', timestamp: '2026-07-15T17:58:00.000Z', message: 'Credential probe against admin portal' },
-  { id: 'alert-2', event_type: 'ssh_login_attempt', honeypot_type: 'ssh', protocol: 'ssh', severity: 'medium', source_ip: '198.51.100.24', timestamp: '2026-07-15T17:52:00.000Z', message: 'Repeated SSH login attempts' },
-  { id: 'alert-3', event_type: 'ftp_command', honeypot_type: 'ftp', protocol: 'ftp', severity: 'low', source_ip: '192.0.2.44', timestamp: '2026-07-15T17:45:00.000Z', message: 'FTP directory enumeration' },
+  { id: 'alert-1', honeypot_id: 'http-edge', event_type: 'http_request', honeypot_type: 'http', protocol: 'http', severity: 'high', source_ip: '203.0.113.10', timestamp: '2026-07-15T17:58:00.000Z', message: 'Credential probe against admin portal' },
+  { id: 'alert-2', honeypot_id: 'ssh-admin', event_type: 'ssh_login_attempt', honeypot_type: 'ssh', protocol: 'ssh', severity: 'medium', source_ip: '198.51.100.24', timestamp: '2026-07-15T17:52:00.000Z', message: 'Repeated SSH login attempts' },
+  { id: 'alert-3', honeypot_id: 'ftp-archive', event_type: 'ftp_command', honeypot_type: 'ftp', protocol: 'ftp', severity: 'low', source_ip: '192.0.2.44', timestamp: '2026-07-15T17:45:00.000Z', message: 'FTP directory enumeration' },
 ];
+
+const capacity = {
+  available: true,
+  limits: { global_assets: 100 },
+  usage: { global_assets: 7, role_assets: 7, user_assets: 7, unhealthy_assets: 1, role: 'admin', username: 'admin' },
+  resources: { cpu_percent: 8, memory_available_bytes: 536870912, disk_free_bytes: 10737418240, file_descriptors_available: 512 },
+  reasons: [],
+};
 
 const sources = [
   { ip: '203.0.113.10', event_count: 42, protocols: ['http', 'ssh'], last_seen: '2026-07-15T17:58:00.000Z' },
@@ -163,7 +175,7 @@ export const installQualityFixture = async (
     }
     if (
       scenario === 'stale'
-      && ['/assets', '/dashboard/summary', '/dashboard/activity'].includes(path)
+      && ['/assets', '/alerts', '/capacity', '/dashboard/summary', '/dashboard/activity'].includes(path)
       && calls.get(path) > 1
     ) {
       await respond(route, 503, { detail: 'Fixture refresh failed' });
@@ -179,6 +191,8 @@ export const installQualityFixture = async (
     } else if (path === '/assets') {
       const assets = scenario === 'empty' ? [] : (assetCount ? buildAssets(assetCount) : baseAssets);
       await respond(route, 200, { success: true, data: { assets, count: assets.length } });
+    } else if (path === '/capacity') {
+      await respond(route, 200, { success: true, data: capacity });
     } else if (path === '/alerts') {
       const alerts = scenario === 'empty' ? [] : (alertCount ? buildAlerts(alertCount) : baseAlerts);
       await respond(route, 200, { success: true, data: { alerts, count: alerts.length, total: alerts.length } });

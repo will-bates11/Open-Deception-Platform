@@ -152,6 +152,8 @@ The canonical lifecycle endpoints are:
 | GET | `/assets` | List assets. |
 | POST | `/assets` | Deploy an asset. |
 | DELETE | `/assets/{asset_id}` | Remove an asset. |
+| POST | `/assets/{asset_id}/actions/{action}` | Start, stop, or restart an asset. |
+| PUT | `/assets/{asset_id}/config` | Replace configuration with rollback protection. |
 | GET | `/capacity` | Show administrator-only quota and host-resource admission status. |
 | GET | `/alerts` | Query events. |
 

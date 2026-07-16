@@ -135,6 +135,25 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(response.json()["detail"]["code"], "asset_not_found")
 
     @patch("api.app.orchestrator")
+    def test_asset_lifecycle_action_endpoint(self, mock_orchestrator):
+        mock_orchestrator.control_asset.return_value = {
+            "id": "asset-1",
+            "status": "running",
+            "last_action": "restart",
+        }
+
+        response = self.client.post("/assets/asset-1/actions/restart")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["last_action"], "restart")
+        mock_orchestrator.control_asset.assert_called_once_with("asset-1", "restart")
+
+    def test_asset_lifecycle_rejects_unknown_action(self):
+        response = self.client.post("/assets/asset-1/actions/pause")
+
+        self.assertEqual(response.status_code, 422)
+
+    @patch("api.app.orchestrator")
     def test_deprecated_lifecycle_routes_include_sunset_headers(self, mock_orchestrator):
         mock_orchestrator.deploy_asset.return_value = {"id": "legacy", "type": "http", "status": "running"}
         mock_orchestrator.remove_asset.return_value = {"status": "removed", "id": "legacy"}

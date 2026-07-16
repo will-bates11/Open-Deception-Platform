@@ -298,6 +298,7 @@ class EventBus:
         self,
         limit: int = 50,
         offset: int = 0,
+        honeypot_id: Optional[str] = None,
         event_type: Optional[str] = None,
         honeypot_type: Optional[str] = None,
         protocol: Optional[str] = None,
@@ -334,12 +335,13 @@ class EventBus:
             source_ip = normalize_ip(source_ip)
             if not source_ip:
                 return []
-        use_sqlite = (time_from or time_to or source_ip or source_port or session_id) and self._conn is not None
+        use_sqlite = (honeypot_id or time_from or time_to or source_ip or source_port or session_id) and self._conn is not None
 
         if use_sqlite:
             return self._query_sqlite(
                 limit=limit,
                 offset=offset,
+                honeypot_id=honeypot_id,
                 event_type=event_type,
                 honeypot_type=honeypot_type,
                 protocol=protocol,
@@ -356,6 +358,8 @@ class EventBus:
             events = list(self._events)
 
         # Apply filters
+        if honeypot_id:
+            events = [e for e in events if e.get("honeypot_id") == honeypot_id]
         if event_type:
             events = [e for e in events if e.get("event_type") == event_type]
         if honeypot_type:
@@ -399,6 +403,7 @@ class EventBus:
         self,
         limit: int = 50,
         offset: int = 0,
+        honeypot_id: Optional[str] = None,
         event_type: Optional[str] = None,
         honeypot_type: Optional[str] = None,
         protocol: Optional[str] = None,
@@ -417,6 +422,9 @@ class EventBus:
         conditions = []
         params: list = []
 
+        if honeypot_id:
+            conditions.append("honeypot_id = ?")
+            params.append(honeypot_id)
         if event_type:
             conditions.append("event_type = ?")
             params.append(event_type)
@@ -537,6 +545,7 @@ class EventBus:
 
     def count_events(
         self,
+        honeypot_id: Optional[str] = None,
         event_type: Optional[str] = None,
         honeypot_type: Optional[str] = None,
         protocol: Optional[str] = None,
@@ -557,6 +566,7 @@ class EventBus:
             if not source_ip:
                 return 0
         filters = {
+            "honeypot_id": honeypot_id,
             "event_type": event_type,
             "honeypot_type": honeypot_type,
             "protocol": protocol,

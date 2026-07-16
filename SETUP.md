@@ -145,6 +145,7 @@ The canonical lifecycle endpoints are:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/auth/login` | Start an HTTP-only browser cookie session. |
+| GET | `/auth/session` | Read safe metadata for the active session. |
 | POST | `/auth/token` | Issue a bearer token for a supported API client. |
 | POST | `/auth/logout` | Revoke the current cookie or bearer session. |
 | GET | `/health` | Check API health. |

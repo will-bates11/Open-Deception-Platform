@@ -1,26 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  clearLoggedIn,
+  clearObservedSession,
   consumeAuthMessage,
-  getRole,
-  isLoggedIn,
+  consumeReturnPath,
+  hasObservedSession,
+  loadSession,
+  sanitizeReturnPath,
   setAuthMessage,
-  setLoggedIn,
+  setReturnPath,
 } from './auth';
 
-describe('role-aware browser session state', () => {
-  const values = new Map();
+describe('cookie-backed browser session state', () => {
   const sessionValues = new Map();
 
   beforeEach(() => {
-    values.clear();
     sessionValues.clear();
-    vi.stubGlobal('localStorage', {
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => values.set(key, value),
-      removeItem: (key) => values.delete(key),
-    });
+    vi.stubGlobal('fetch', vi.fn());
     vi.stubGlobal('sessionStorage', {
       getItem: (key) => sessionValues.get(key) ?? null,
       setItem: (key, value) => sessionValues.set(key, value),
@@ -28,24 +24,43 @@ describe('role-aware browser session state', () => {
     });
   });
 
-  it('stores an admin role with the routing flag', () => {
-    setAuthMessage('Old message');
-    setLoggedIn('admin');
-    expect(isLoggedIn()).toBe(true);
-    expect(getRole()).toBe('admin');
-    expect(consumeAuthMessage()).toBe('');
+  it('loads authoritative session metadata without persistent auth state', async () => {
+    fetch.mockResolvedValue({
+      status: 200,
+      ok: true,
+      json: async () => ({ username: 'admin', role: 'admin', expires_at: '2026-07-16T12:00:00Z' }),
+    });
+
+    await expect(loadSession()).resolves.toEqual({
+      username: 'admin',
+      role: 'admin',
+      expiresAt: '2026-07-16T12:00:00Z',
+    });
+    expect(fetch).toHaveBeenCalledWith('http://localhost:5000/auth/session', { credentials: 'include' });
+    expect(hasObservedSession()).toBe(true);
   });
 
-  it('fails unknown roles closed to viewer affordances', () => {
-    setLoggedIn('operator');
-    expect(getRole()).toBe('viewer');
+  it('treats a missing cookie as anonymous and fails unknown roles closed', async () => {
+    fetch.mockResolvedValueOnce({ status: 401, ok: false });
+    await expect(loadSession()).resolves.toBeNull();
+
+    fetch.mockResolvedValueOnce({
+      status: 200,
+      ok: true,
+      json: async () => ({ username: 'operator', role: 'operator', expires_at: '2026-07-16T12:00:00Z' }),
+    });
+    await expect(loadSession()).resolves.toMatchObject({ role: 'viewer' });
+    clearObservedSession();
+    expect(hasObservedSession()).toBe(false);
   });
 
-  it('clears both session values on logout', () => {
-    setLoggedIn('admin');
-    clearLoggedIn();
-    expect(isLoggedIn()).toBe(false);
-    expect(getRole()).toBe('viewer');
+  it('preserves only safe same-origin return paths for one use', () => {
+    expect(sanitizeReturnPath('https://attacker.example')).toBe('/');
+    expect(sanitizeReturnPath('//attacker.example/path')).toBe('/');
+    expect(sanitizeReturnPath('/login')).toBe('/');
+    setReturnPath('/assets?state=running#coverage');
+    expect(consumeReturnPath()).toBe('/assets?state=running#coverage');
+    expect(consumeReturnPath()).toBe('/');
   });
 
   it('consumes a login message once', () => {

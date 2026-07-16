@@ -20,6 +20,33 @@
   border: 0;
 }
 
+.session-status {
+  display: grid;
+  min-height: 100dvh;
+  place-content: center;
+  justify-items: center;
+  padding: var(--space-6);
+  background: var(--color-canvas);
+  text-align: center;
+}
+
+.session-status__mark {
+  display: grid;
+  width: 4rem;
+  height: 4rem;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.session-status__mark svg { width: 2rem; }
+.session-status h1 { margin: var(--space-5) 0 var(--space-2); font-size: var(--font-size-xl); }
+.session-status p { max-width: 32rem; margin: 0; color: var(--color-text-muted); }
+.session-status button { display: flex; min-height: 2.75rem; align-items: center; gap: var(--space-2); margin-top: var(--space-5); padding: 0 var(--space-4); border: 0; border-radius: var(--radius-md); background: var(--color-primary); color: var(--color-on-primary); font-weight: 700; cursor: pointer; }
+.session-status button svg { width: 1rem; }
+
 @media (max-width: 30rem) {
   .page-container {
     padding: var(--space-3);

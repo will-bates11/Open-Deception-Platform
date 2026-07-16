@@ -19,7 +19,14 @@ except ImportError:
 
 
 async def _mock_admin_user():
-    return {"username": "admin", "role": "admin", "_token": "mock-token"}
+    from datetime import datetime, timedelta, timezone
+
+    return {
+        "username": "admin",
+        "role": "admin",
+        "_token": "mock-token",
+        "_expires_at": datetime.now(timezone.utc) + timedelta(minutes=30),
+    }
 
 
 @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")
@@ -118,6 +125,16 @@ class TestAuthLogin(unittest.TestCase):
         self.assertEqual(response.json()["token_type"], "bearer")
         self.assertTrue(response.json()["access_token"])
         self.assertNotIn("set-cookie", response.headers)
+
+    def test_session_endpoint_returns_safe_authoritative_metadata(self):
+        """Browser clients can restore role context without reading the cookie."""
+        response = self.client.get("/auth/session")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["username"], "admin")
+        self.assertEqual(response.json()["role"], "admin")
+        self.assertIn("expires_at", response.json())
+        self.assertNotIn("access_token", response.json())
 
 
 @unittest.skipUnless(FASTAPI_AVAILABLE, "FastAPI not available")

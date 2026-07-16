@@ -82,6 +82,12 @@ class LoginResponse(BaseModel):
     role: str
 
 
+class SessionResponse(BaseModel):
+    username: str
+    role: str
+    expires_at: datetime
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str
@@ -409,6 +415,16 @@ async def issue_api_token(request: Request, body: LoginRequest, db: Session = De
         "audit api_token_issued user=%s ip=%s", user.username, request.client.host if request.client else "unknown"
     )
     return TokenResponse(access_token=access_token, token_type="bearer", role=role)
+
+
+@app.get("/auth/session", response_model=SessionResponse)
+async def get_session(user: Dict = Depends(get_current_user)):
+    """Return safe metadata for the active browser or API session."""
+    return SessionResponse(
+        username=user["username"],
+        role=user.get("role") if user.get("role") in {"admin", "viewer"} else "viewer",
+        expires_at=user["_expires_at"],
+    )
 
 
 @app.post("/auth/logout")

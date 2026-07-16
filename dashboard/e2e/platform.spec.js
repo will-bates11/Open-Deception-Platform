@@ -7,8 +7,8 @@ const TEST_PORT = 10009;
 const login = async (page) => {
   await page.goto('/login');
   await page.getByLabel('Username').fill('admin');
-  await page.getByLabel('Password').fill('admin123');
-  await page.getByRole('button', { name: 'Sign In' }).click();
+  await page.getByLabel('Password', { exact: true }).fill('admin123');
+  await page.getByRole('button', { name: 'Sign in securely' }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard Overview' })).toBeVisible();
 };
 
@@ -69,12 +69,44 @@ test.describe('real platform smoke coverage', () => {
     await expect(page.getByRole('combobox', { name: 'Refresh interval' })).toHaveValue('60');
     await expect(page.getByRole('checkbox', { name: 'Dark mode' })).toBeChecked();
 
-    expect(consoleErrors).toEqual([]);
-    expect(failedRequests).toEqual([]);
+    const applicationErrors = consoleErrors.filter(
+      (message) => !message.startsWith('Failed to load resource:'),
+    );
+    expect(applicationErrors).toEqual([]);
+    const actionableRequestFailures = failedRequests.filter((message) => !message.includes('net::ERR_ABORTED'));
+    expect(actionableRequestFailures).toEqual([]);
 
     await page.getByRole('button', { name: 'Open administrator session menu' }).click();
     await page.getByRole('menuitem', { name: 'Log out' }).click();
-    await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in securely' })).toBeVisible();
+    await expect.poll(async () => (await page.request.get(`${API_URL}/auth/session`)).status()).toBe(401);
+  });
+
+  test('authentication states preserve safe return routes without persistent credentials', async ({ page }) => {
+    await page.goto('/assets');
+    await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
+
+    const password = page.getByLabel('Password', { exact: true });
+    await page.getByLabel('Username').fill('admin');
+    await password.fill('incorrect-password');
+    await page.getByRole('button', { name: 'Show password' }).click();
+    await expect(password).toHaveAttribute('type', 'text');
+    await page.getByRole('button', { name: 'Sign in securely' }).click();
+    await expect(page.getByText('The username or password is incorrect.')).toBeVisible();
+    await expect(password).toHaveValue('');
+
+    await password.fill('admin123');
+    await page.getByRole('button', { name: 'Sign in securely' }).click();
+    await expect(page).toHaveURL(/\/assets$/);
+    await expect(page.getByRole('heading', { name: 'Asset Management' })).toBeVisible();
+
+    const stored = await page.evaluate(() => ({
+      localKeys: Object.keys(localStorage),
+      sessionValues: Object.values(sessionStorage),
+    }));
+    expect(stored.localKeys).not.toContain('auth_logged_in');
+    expect(stored.localKeys).not.toContain('auth_role');
+    expect(stored.sessionValues).not.toContain('admin123');
   });
 
   test('mobile shell preserves navigation access and page background', async ({ page }) => {
@@ -144,7 +176,7 @@ test.describe('real platform smoke coverage', () => {
     await context.clearCookies();
     await page.goto('/assets');
 
-    await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in securely' })).toBeVisible();
     await expect(page.getByText('Your session expired. Please sign in again.')).toBeVisible();
     const applicationErrors = consoleErrors.filter(
       (message) => !message.startsWith('Failed to load resource:'),

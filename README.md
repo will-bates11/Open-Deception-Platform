@@ -258,6 +258,7 @@ curl http://localhost:5000/assets \
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/auth/login` | Start an HTTP-only browser cookie session |
+| GET | `/auth/session` | Read safe metadata for the active session |
 | POST | `/auth/token` | Issue a bearer token for a supported API client |
 | POST | `/auth/logout` | Revoke the current session and clear its cookie |
 | GET | `/assets` | List all deployed honeypots |

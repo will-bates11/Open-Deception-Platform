@@ -39,8 +39,13 @@ test.describe('approved full-route baselines', () => {
         sessionStorage.clear();
         localStorage.setItem('theme', selectedTheme);
       }, theme);
+      await page.route('http://quality-api.test/auth/session', (route) => route.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Authentication required' }),
+      }));
       await page.goto('/login');
-      await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Sign in securely' })).toBeVisible();
       await expect(page).toHaveScreenshot(`route-login-${theme}.png`, { fullPage: true });
     });
 
@@ -57,6 +62,24 @@ test.describe('approved full-route baselines', () => {
 });
 
 test.describe('responsive breakpoint baselines @responsive', () => {
+  test('authentication experience', async ({ page }, testInfo) => {
+    const width = testInfo.project.use.viewport.width;
+    await page.clock.setFixedTime(new Date(FIXED_TIME));
+    await page.route('http://quality-api.test/auth/session', (route) => route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ detail: 'Authentication required' }),
+    }));
+    await page.goto('/login');
+    await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
+    const dimensions = await page.evaluate(() => ({
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    }));
+    expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth);
+    await expect(page).toHaveScreenshot(`responsive-login-${width}.png`, { fullPage: true });
+  });
+
   for (const theme of ['light', 'dark']) {
     test(`dashboard ${theme}`, async ({ page }, testInfo) => {
       const width = testInfo.project.use.viewport.width;

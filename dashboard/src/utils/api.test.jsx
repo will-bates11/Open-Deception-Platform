@@ -7,7 +7,6 @@ import {
   isUnauthorizedError,
   SESSION_EXPIRED_MESSAGE,
 } from './api';
-import { setLoggedIn } from './auth';
 
 describe('cookie-authenticated API client', () => {
   const localValues = new Map();
@@ -29,7 +28,15 @@ describe('cookie-authenticated API client', () => {
       setItem: (key, value) => sessionValues.set(key, value),
       removeItem: (key) => sessionValues.delete(key),
     });
-    vi.stubGlobal('window', { location: { pathname: '/assets', href: '/assets' } });
+    vi.stubGlobal('window', {
+      location: {
+        origin: 'http://localhost',
+        pathname: '/assets',
+        search: '',
+        hash: '',
+        href: '/assets',
+      },
+    });
   });
 
   it('sends cookies and preserves request options for protected calls', async () => {
@@ -57,14 +64,13 @@ describe('cookie-authenticated API client', () => {
   });
 
   it('clears the local session and redirects with an explanatory message on 401', async () => {
-    setLoggedIn('admin');
+    sessionValues.set('auth_session_seen', '1');
     fetchMock.mockResolvedValue({ status: 401, ok: false });
 
     await expect(apiFetch('/assets')).rejects.toThrow(SESSION_EXPIRED_MESSAGE);
 
-    expect(localValues.has('auth_logged_in')).toBe(false);
-    expect(localValues.has('auth_role')).toBe(false);
     expect(sessionValues.get('auth_message')).toBe(SESSION_EXPIRED_MESSAGE);
+    expect(sessionValues.get('auth_return_path')).toBe('/assets');
     expect(window.location.href).toBe('/login');
   });
 

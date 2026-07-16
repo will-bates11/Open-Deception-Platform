@@ -50,7 +50,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run start -- --host 127.0.0.1 --port 4173',
-    env: { VITE_API_URL: 'http://quality-api.test' },
+    env: { VITE_API_URL: 'http://quality-api.test', VITE_ENVIRONMENT: 'testing' },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     url: 'http://127.0.0.1:4173/login',

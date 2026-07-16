@@ -66,6 +66,10 @@ The shell uses persistent expanded navigation on wide screens, a user-controlled
 
 Operators can open global route search with Ctrl+K or Command+K. Route changes move focus to the main landmark, while the mobile drawer traps focus, closes with Escape, and restores focus to its trigger. The top bar exposes environment, system health, theme, role, and session context without requiring navigation to another page.
 
+## Authentication and session experience
+
+The sign-in route pairs product and environment context with a focused, keyboard-complete credential form. Password visibility is user controlled, authentication failures identify the next safe action, and insecure production transport prevents credential submission. Protected routes render only after the API verifies the HTTP-only cookie through `GET /auth/session`. Role and login state remain in application memory, while session storage is limited to one-time messages, a safe same-origin return path, and a non-sensitive session-observed marker. Logout revokes the server token before clearing the client session.
+
 ## Verification
 
 Run `npm test`, `npm run lint`, `npm run build`, `npm run e2e`, and `npm run e2e:visual`. Visual coverage protects primary routes in both themes and the component reference across approved desktop, tablet, and mobile widths. Automated accessibility coverage checks primary routes and the component reference against WCAG A and AA rules.

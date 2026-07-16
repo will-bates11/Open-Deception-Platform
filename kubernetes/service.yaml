@@ -3,6 +3,7 @@ kind: Service
 metadata:
   name: open-deception-api-service
 spec:
+  # Management API only. Dynamic honeypot listeners use hostNetwork.
   selector:
     app: open-deception-api
   ports:

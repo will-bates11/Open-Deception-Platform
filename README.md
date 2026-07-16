@@ -88,7 +88,7 @@ Open-Deception-Platform/
 
 ### Local (Python)
 
-**Prerequisites:** Python 3.9 or later, pip
+**Prerequisites:** Python 3.10 through 3.12 and pip. CI verifies all three versions.
 
 ```bash
 # 1. Clone the repo
@@ -96,19 +96,17 @@ git clone https://github.com/will-bates11/Open-Deception-Platform.git
 cd Open-Deception-Platform
 
 # 2. Create and activate a virtual environment
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
+python -m venv .venv
+source .venv/bin/activate
 
 # 3. Install dependencies
-pip install --require-hashes -r requirements.lock
+python -m pip install --require-hashes -r requirements.lock
 
 # 4. Create your environment file
-cp .env.example .env
-# Edit .env: set JWT_SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD
+python scripts/configure_env.py
 
 # 5. Start the API
-make run
-# Or: uvicorn api.app:app --host 0.0.0.0 --port 5000 --reload
+python -m uvicorn api.app:app --host 127.0.0.1 --port 5000
 ```
 
 Verify the API is running:
@@ -120,7 +118,7 @@ curl http://localhost:5000/health
 
 ### Docker Compose
 
-**Prerequisites:** Docker and Docker Compose
+**Prerequisites:** Docker Engine or Docker Desktop with Docker Compose v2
 
 ```bash
 # 1. Clone the repo
@@ -128,11 +126,10 @@ git clone https://github.com/will-bates11/Open-Deception-Platform.git
 cd Open-Deception-Platform
 
 # 2. Create your environment file
-cp .env.example .env
-# Edit .env: set JWT_SECRET_KEY, ADMIN_PASSWORD, VIEWER_PASSWORD
+python scripts/configure_env.py
 
 # 3. Start all services
-docker-compose up -d
+docker compose up -d --build --wait --wait-timeout 180
 ```
 
 | Service    | URL                         |
@@ -145,7 +142,7 @@ docker-compose up -d
 To stop all services:
 
 ```bash
-docker-compose down
+docker compose down
 ```
 
 The Compose stack publishes every built-in honeypot port plus bounded custom TCP and UDP ranges. See [Honeypot listener networking](docs/networking.md) before exposing a deception host to untrusted networks.
@@ -154,7 +151,7 @@ The Compose stack publishes every built-in honeypot port plus bounded custom TCP
 
 ## Configuration
 
-All runtime settings are controlled via environment variables. Copy `.env.example` to `.env` and edit before starting.
+Runtime settings use environment variables, plus one supported YAML logging key. Run `python scripts/configure_env.py` to create `.env` without replacing an existing file. [Runtime configuration status](docs/configuration.md) distinguishes implemented, Compose-only, standalone, and parsed-only settings.
 
 ### Core Variables
 
@@ -165,10 +162,10 @@ All runtime settings are controlled via environment variables. Copy `.env.exampl
 | `API_DEBUG` | `false` | Show internal error details only in development. Production requires `false`. |
 | `ADMIN_PASSWORD` | `admin123` | Password for the admin account (required in production). |
 | `VIEWER_PASSWORD` | `viewer123` | Password for the read-only viewer account (required in production). |
-| `DATABASE_URL` | SQLite (in-memory) | SQLite (`sqlite:///data/open_deception.db`) or PostgreSQL URL. |
+| `DATABASE_URL` | `sqlite:///data/open_deception.db` | SQLite or PostgreSQL URL for users and assets. SQLite also enables persistent events. |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of allowed CORS origins. |
 | `LOG_FORMAT` | plain text | Set to `json` for structured JSON logging. |
-| `CONFIG_PATH` | `config/config.yaml` | Path to the YAML honeypot configuration file. |
+| `CONFIG_PATH` | `config/config.yaml` | Path to YAML configuration. Only the root `log_level` key is consumed. |
 | `HONEYPOT_TCP_PORT_RANGE` | `10000-10009` | Custom TCP listener range published by Compose and enforced by the API. |
 | `HONEYPOT_UDP_PORT_RANGE` | `10000-10009` | Custom UDP listener range published by Compose and enforced by the API. |
 | `HONEYPOT_DNS_HOST_PORT` | `15353` | Host UDP port mapped to DNS port 5353, avoiding common mDNS conflicts. |
@@ -262,8 +259,8 @@ curl http://localhost:5000/assets \
 |--------|------|-------------|
 | POST | `/auth/login` | Authenticate, returns JWT |
 | GET | `/assets` | List all deployed honeypots |
-| POST | `/assets/deploy` | Deploy a new honeypot |
-| POST | `/assets/remove` | Remove a honeypot by ID |
+| POST | `/assets` | Deploy a new honeypot |
+| DELETE | `/assets/{asset_id}` | Remove a honeypot by ID |
 | GET | `/alerts` | Query recorded events (supports filtering) |
 | GET | `/alerts/stream` | Server-Sent Events stream of live alerts |
 | GET | `/analytics/credentials` | Top username/password combinations |
@@ -282,10 +279,12 @@ The `/alerts` endpoint accepts the following query parameters:
 | `offset` | int | Pagination offset |
 | `event_type` | string | Filter by event type |
 | `honeypot_type` | string | Filter by honeypot type |
+| `protocol` | string | Filter by canonical protocol |
 | `severity` | string | Filter by severity |
 | `time_from` | ISO8601 | Events from this timestamp |
 | `time_to` | ISO8601 | Events up to this timestamp |
 | `source_ip` | string | Filter by attacker IP |
+| `source_port` | int | Filter by canonical source port |
 | `session_id` | string | Filter by session |
 
 ---
@@ -301,7 +300,7 @@ The React dashboard (served on port 3000 with Docker Compose) provides:
 - **Top credentials:** table of most frequently attempted username/password pairs
 - **Asset management:** deploy and remove honeypots from the browser
 
-The dashboard authenticates with the same JWT credentials as the CLI and API.
+The dashboard uses the API's HTTP-only session cookie. The CLI uses the bearer token returned by the same login endpoint.
 
 ---
 
@@ -346,7 +345,7 @@ The bundled `siem_integration` plugin forwards events to a webhook endpoint (Spl
 
 ```bash
 SIEM_WEBHOOK_URL=https://your-siem/collector
-SIEM_WEBHOOK_TOKEN=your-token
+SIEM_WEBHOOK_SECRET=your-shared-secret
 ```
 
 Enable or disable plugins via the API:

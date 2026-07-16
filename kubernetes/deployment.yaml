@@ -3,6 +3,7 @@ kind: Deployment
 metadata:
   name: open-deception-api
 spec:
+  # Architecture example only. Read kubernetes/README.md before use.
   replicas: 1
   strategy:
     type: Recreate

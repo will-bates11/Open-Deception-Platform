@@ -65,7 +65,8 @@ def test_production_template_parses_and_rejects_placeholders():
         config = Settings(_env_file=template)
 
     assert config.API_ENVIRONMENT == Environment.PRODUCTION
-    assert config.ENABLED_PLUGINS == ["siem_integration"]
+    assert config.ENABLED_PLUGINS == []
+    assert config.CORS_ORIGINS == "https://dashboard.example.com"
     with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
         validate_startup_security(config)
 

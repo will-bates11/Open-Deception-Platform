@@ -1,43 +1,48 @@
-# Open Deception Platform - Setup Guide
+# Open Deception Platform setup guide
 
-This guide covers installation and initial configuration for development and production use.
+This guide covers the supported development setup, Docker Compose stack, verification flow, and current production constraints.
 
-## Prerequisites
+## Supported toolchain
 
-- Python 3.9 or higher
-- pip
-- Node.js 16 or higher (only needed to run the dashboard)
-- Docker and Docker Compose (optional, recommended for production)
+- Python 3.10, 3.11, or 3.12. The container image uses Python 3.11.
+- Node.js 22 and npm for dashboard development.
+- Docker Engine or Docker Desktop with Docker Compose v2 for the full stack.
+- Git and curl for the command examples.
 
-## Quick Start
+Python 3.9 is not supported because the package metadata requires Python 3.10 or newer. CI verifies Python 3.10 through 3.12 and Node.js 22.
 
-### 1. Clone and install
+## Local Python setup on Linux or macOS
 
 ```bash
 git clone https://github.com/will-bates11/Open-Deception-Platform.git
 cd Open-Deception-Platform
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
-pip install --require-hashes -r requirements.lock
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install --require-hashes -r requirements.lock
+python scripts/configure_env.py
+python -m uvicorn api.app:app --host 127.0.0.1 --port 5000
 ```
 
-### 2. Configure
+The environment generator creates `.env` with a random JWT signing secret. It preserves an existing `.env` unless `--force` is supplied.
 
-```bash
-# Copies .env.example to .env and generates a random JWT secret
-make setup
+## Local Python setup on Windows PowerShell
+
+```powershell
+git clone https://github.com/will-bates11/Open-Deception-Platform.git
+Set-Location Open-Deception-Platform
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements.lock
+.\.venv\Scripts\python.exe scripts\configure_env.py
+.\.venv\Scripts\python.exe -m uvicorn api.app:app --host 127.0.0.1 --port 5000
 ```
 
-Review `.env` and adjust any values (ports, log level, database URL) before starting the server.
+Use `py -3.11` or an explicit Python executable if Python 3.12 is not installed. Activating the environment is optional when commands use `.\.venv\Scripts\python.exe` directly.
 
-### 3. Start the API
+## Dashboard development
 
-```bash
-make run
-# Equivalent: uvicorn api.app:app --host 0.0.0.0 --port 5000 --reload
-```
-
-### 4. Start the dashboard (optional)
+Start the API first. In another terminal:
 
 ```bash
 cd dashboard
@@ -45,136 +50,149 @@ npm ci
 npm start
 ```
 
-The dashboard is available at `http://localhost:3000`. The API is at `http://localhost:5000`.
+The dashboard is available at `http://localhost:3000` and calls the API at `http://localhost:5000`.
 
 ## Docker Compose
 
-The easiest way to run the full stack (API, dashboard, Prometheus, Grafana):
+Docker Compose is the supported full-stack evaluation path on Windows and Linux:
 
 ```bash
-make setup          # generate .env with a random JWT secret
-docker-compose up -d
+git clone https://github.com/will-bates11/Open-Deception-Platform.git
+cd Open-Deception-Platform
+python scripts/configure_env.py
+docker compose up -d --build --wait --wait-timeout 180
+docker compose ps
 ```
 
-Services:
-- API: `http://localhost:5000`
-- Dashboard: `http://localhost:3000`
-- Prometheus: `http://localhost:9090`
-- Grafana: `http://localhost:3001`
+PowerShell uses the same commands. If `python` is not registered, run `py -3.12 scripts\configure_env.py`.
 
-## Testing the Setup
+| Service | Host URL | Exposure |
+| --- | --- | --- |
+| API | `http://127.0.0.1:5000` | Management loopback only |
+| Dashboard | `http://127.0.0.1:3000` | Management loopback only |
+| Prometheus | `http://127.0.0.1:9090` | Monitoring loopback only |
+| Grafana | `http://127.0.0.1:3001` | Monitoring loopback only |
+
+Compose loads development defaults from `.env.example` and overlays `.env` when it exists. Passing `--env-file .env.example` is unnecessary and does not replace the service environment configuration.
+
+Stop the stack without deleting persistent volumes:
 
 ```bash
-# Health check
-curl http://localhost:5000/health
+docker compose down
+```
 
-# Get an auth token (default dev credentials)
-TOKEN=$(curl -s -X POST http://localhost:5000/login \
-  -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "admin123"}' \
-  | python -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+Add `-v` only when you intentionally want to delete API, Prometheus, and Grafana data.
 
-# List assets
-curl -H "Authorization: Bearer $TOKEN" http://localhost:5000/assets
+## Verify the running platform
 
-# Deploy an HTTP honeypot
-curl -X POST http://localhost:5000/assets/deploy \
+### Bash
+
+```bash
+curl --fail http://127.0.0.1:5000/health
+
+TOKEN=$(curl --fail --silent -X POST http://127.0.0.1:5000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"admin123"}' \
+  | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
+
+curl --fail -H "Authorization: Bearer $TOKEN" http://127.0.0.1:5000/assets
+
+ASSET_ID=$(curl --fail --silent -X POST http://127.0.0.1:5000/assets \
   -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"type": "http", "config": {"port": 8080, "host": "0.0.0.0"}}'
+  -H 'Content-Type: application/json' \
+  -d '{"type":"http","config":{"port":10000}}' \
+  | python -c "import json,sys; print(json.load(sys.stdin)['data']['id'])")
+
+curl --fail http://127.0.0.1:10000/setup-check
+curl --fail -H "Authorization: Bearer $TOKEN" \
+  'http://127.0.0.1:5000/alerts?protocol=http&event_type=http_request'
+curl --fail -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:5000/assets/$ASSET_ID"
 ```
 
-### Test Honeypots Directly
-
-After deploying, probe the honeypot ports to confirm they are listening:
-
-```bash
-# HTTP honeypot
-curl http://localhost:8080
-
-# FTP honeypot
-telnet localhost 2121
-
-# SSH honeypot
-ssh -p 2222 test@localhost
-```
-
-## Configuration
-
-All configuration is read from environment variables (`.env` file) and `config/config.yaml`. Key settings:
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `API_HOST` | `0.0.0.0` | API bind address |
-| `API_PORT` | `5000` | API listen port |
-| `API_ENVIRONMENT` | `development` | Runtime mode: `development`, `testing`, or `production` |
-| `API_DEBUG` | `false` | Internal error details in development only |
-| `JWT_SECRET_KEY` | (generated) | HS256 signing secret |
-| `DATABASE_URL` | `sqlite:///data/open_deception.db` | SQLAlchemy connection string |
-| `LOG_LEVEL` | `INFO` | Logging verbosity |
-| `ENABLE_METRICS` | `true` | Expose Prometheus `/metrics` |
-
-See `.env.example` for the full list.
-
-## Development
-
-```bash
-# Run tests
-make test
-
-# Lint
-make lint
-
-# Format code
-make format
-
-# Run all checks
-make check
-```
-
-## Windows Notes
-
-On Windows with Python from the Microsoft Store, long path names may cause issues. Use a short-path virtual environment to avoid this:
+### Windows PowerShell
 
 ```powershell
-python -m venv C:\venv-odp
-C:\venv-odp\Scripts\python.exe -m pip install --upgrade pip setuptools wheel
-C:\venv-odp\Scripts\python.exe -m pip install --require-hashes -r requirements.lock
-C:\venv-odp\Scripts\uvicorn.exe api.app:app --host 0.0.0.0 --port 5000 --reload
+$base = 'http://127.0.0.1:5000'
+Invoke-RestMethod -Uri "$base/health"
+$login = Invoke-RestMethod -Method Post -Uri "$base/auth/login" `
+  -ContentType 'application/json' `
+  -Body '{"username":"admin","password":"admin123"}'
+$headers = @{ Authorization = "Bearer $($login.access_token)" }
+Invoke-RestMethod -Uri "$base/assets" -Headers $headers
+$body = @{ type = 'http'; config = @{ port = 10000 } } | ConvertTo-Json -Depth 3
+$asset = Invoke-RestMethod -Method Post -Uri "$base/assets" -Headers $headers `
+  -ContentType 'application/json' -Body $body
+curl.exe --fail http://127.0.0.1:10000/setup-check
+Invoke-RestMethod -Uri "$base/alerts?protocol=http&event_type=http_request" -Headers $headers
+Invoke-RestMethod -Method Delete -Uri "$base/assets/$($asset.data.id)" -Headers $headers
 ```
 
-If you see an execution policy error when activating the virtualenv, use the python.exe path directly as shown above.
+Development credentials are `admin` with `admin123` and `viewer` with `viewer123` only when the database is first created without password overrides. Delete or migrate an existing development database if you intentionally need to reseed users.
+
+## Published honeypot listeners
+
+Compose publishes the built-in TCP listener ports 2121, 2222, 2323, 2525, 3307, and 8080. It publishes custom TCP and UDP ports 10000 through 10009 by default. DNS listens on container UDP 5353 and maps to host UDP 15353 by default.
+
+Changing a custom range requires editing `.env` and recreating the API container. Docker cannot add published ports to a running container. See [listener networking](docs/networking.md) for firewall, collision, and Kubernetes details.
+
+## Configuration truth
+
+Environment variables control security, persistence, listener networking, and integrations. The YAML configuration currently consumes only the root `log_level` key. [Runtime configuration status](docs/configuration.md) identifies every implemented, Compose-only, standalone, and parsed-only variable.
+
+The canonical lifecycle endpoints are:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/auth/login` | Authenticate a user. |
+| GET | `/health` | Check API health. |
+| GET | `/assets` | List assets. |
+| POST | `/assets` | Deploy an asset. |
+| DELETE | `/assets/{asset_id}` | Remove an asset. |
+| GET | `/alerts` | Query events. |
+
+`POST /assets/deploy` and `POST /assets/remove` remain deprecated compatibility routes. New clients and documentation must use the canonical routes above.
+
+## Local verification commands
+
+After installing `dev-requirements.lock`:
+
+```bash
+python -m pip install --require-hashes -r dev-requirements.lock
+python scripts/validate_docs.py
+python -m ruff check .
+python -m ruff format --check .
+python -m mypy core api honeypots
+python -m bandit -r core api honeypots -ll -q --skip B104,B608
+python -m pytest tests
+```
+
+For a running Compose stack:
+
+```bash
+python scripts/compose_smoke.py create
+python scripts/monitoring_smoke.py
+```
+
+The Compose persistence smoke has a two-step interface because CI recreates the API container between `create` and `verify`. Follow the exact sequence in `.github/workflows/ci.yml` when testing persistence manually.
+
+## Production constraints
+
+1. Start from `.env.template`, not the development defaults.
+2. Replace every placeholder, including distinct administrator and viewer passwords.
+3. Use `API_ENVIRONMENT=production`, `API_DEBUG=false`, a signing secret of at least 32 characters, and explicit HTTPS CORS origins.
+4. Terminate TLS at a trusted reverse proxy. Production cookies include `Secure` and require browser access over HTTPS.
+5. Use persistent storage and a tested backup process. PostgreSQL is supported for users and assets; events currently use SQLite only when `DATABASE_URL` selects SQLite.
+6. Isolate deception listeners from management and internal application networks.
+7. Review [SECURITY.md](SECURITY.md) and [container policy](docs/CONTAINERS.md).
+
+The Kubernetes manifests demonstrate the current single-node, host-networked API listener topology only. They do not provide the dashboard, monitoring, storage, backup, ingress, immutable image selection, or complete production security controls. Production-ready Kubernetes work is tracked in issue #49.
 
 ## Troubleshooting
 
-**Port conflicts**: Change the port in the deploy request or set alternative ports in `.env`.
-
-**Permission errors**: Use ports above 1024 or run with appropriate OS-level permissions.
-
-**Module import errors**: Ensure the virtual environment is activated and `pip install --require-hashes -r requirements.lock` completed without errors.
-
-**Dashboard not loading**: Confirm both the API (`localhost:5000/health`) and the dashboard dev server (`localhost:3000`) are running.
-
-**Logs**: API logs appear on stdout by default. Set `LOG_DIR` in `.env` to write JSON logs to a file.
-
-## Production Deployment
-
-1. Run `make setup` to generate a secure JWT secret, then edit `.env` to set strong admin and viewer passwords.
-2. Set `API_ENVIRONMENT=production` and `API_DEBUG=false`.
-3. Set distinct `ADMIN_PASSWORD` and `VIEWER_PASSWORD` values of at least 12 characters.
-4. Set `CORS_ORIGINS` to the HTTPS origin used to access the dashboard.
-5. Use PostgreSQL for the database (`DATABASE_URL=postgresql://...`).
-6. Place the API behind an nginx reverse proxy with TLS termination. Production cookies are always marked `Secure`, so users must access the dashboard over HTTPS and the proxy must pass `X-Forwarded-Proto`.
-7. Deploy honeypots in a network segment isolated from your internal infrastructure.
-8. Review [SECURITY.md](SECURITY.md) for the full hardening checklist.
-
-Production startup rejects invalid environment names, debug mode, placeholder or short JWT secrets, missing or default passwords, shared account passwords, and non-HTTPS or wildcard CORS origins before accepting traffic.
-
-The Kubernetes manifest reads production credentials from an `open-deception-secrets` Secret. Create it before applying the deployment:
-
-```bash
-kubectl create secret generic open-deception-secrets \
-  --from-literal=jwt-secret-key="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')" \
-  --from-literal=admin-password='replace-with-a-strong-admin-password' \
-  --from-literal=viewer-password='replace-with-a-different-viewer-password'
-```
+- **Port conflict**: stop the conflicting service or deploy on an available published port.
+- **A deployed Compose listener is unreachable**: confirm the requested port is built in or inside the configured published range, then recreate the stack after range changes.
+- **Login returns 401 after changing `.env` passwords**: credentials seed only into an empty user database. Existing users are not overwritten at restart.
+- **Dashboard returns 401**: sign in through the dashboard. Browser sessions use an HTTP-only cookie and should not depend on a manually copied token.
+- **Python command is missing on Windows**: use the Python launcher, such as `py -3.12`, or the virtual environment executable directly.
+- **Docker reports an unhealthy service**: run `docker compose ps` and `docker compose logs SERVICE`.

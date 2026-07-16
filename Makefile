@@ -29,16 +29,4 @@ clean:
 	rm -rf .pytest_cache .ruff_cache
 
 setup:
-	@if [ ! -f .env ]; then \
-		cp .env.example .env; \
-		echo "Created .env from .env.example"; \
-	else \
-		echo ".env already exists, skipping copy"; \
-	fi
-	@JWT_SECRET=$$(python -c "import secrets; print(secrets.token_urlsafe(32))"); \
-	if sed --version 2>/dev/null | grep -q GNU; then \
-		sed -i "s|^JWT_SECRET_KEY=.*|JWT_SECRET_KEY=$$JWT_SECRET|" .env; \
-	else \
-		sed -i '' "s|^JWT_SECRET_KEY=.*|JWT_SECRET_KEY=$$JWT_SECRET|" .env; \
-	fi; \
-	echo "Generated random JWT_SECRET_KEY in .env"
+	python scripts/configure_env.py

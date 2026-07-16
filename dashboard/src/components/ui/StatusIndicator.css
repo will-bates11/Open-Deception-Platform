@@ -5,11 +5,9 @@
   font-size: 0.875rem;
 }
 
-.status-indicator__dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.status-indicator__icon {
+  width: 1rem;
+  height: 1rem;
   flex-shrink: 0;
 }
 
@@ -17,10 +15,10 @@
   font-weight: 500;
 }
 
-.status-indicator--online .status-indicator__dot  { background: var(--accent-success); }
-.status-indicator--offline .status-indicator__dot { background: var(--text-muted); }
-.status-indicator--warning .status-indicator__dot { background: var(--accent-warning); }
-.status-indicator--error .status-indicator__dot   { background: var(--accent-danger); }
+.status-indicator--online .status-indicator__icon  { color: var(--accent-success); }
+.status-indicator--offline .status-indicator__icon { color: var(--text-muted); }
+.status-indicator--warning .status-indicator__icon { color: var(--accent-warning); }
+.status-indicator--error .status-indicator__icon   { color: var(--accent-danger); }
 
 .status-indicator--online .status-indicator__label  { color: var(--accent-success); }
 .status-indicator--offline .status-indicator__label { color: var(--text-muted); }

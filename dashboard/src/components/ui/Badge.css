@@ -1,12 +1,24 @@
 .badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.2rem 0.55rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
+  gap: var(--space-1);
+  min-height: 1.5rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
+}
+
+.badge__icon {
+  display: inline-flex;
+}
+
+.badge__icon svg {
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
 .badge--success {

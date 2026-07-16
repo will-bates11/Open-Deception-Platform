@@ -4,7 +4,7 @@
   gap: 0.85rem;
   padding: 1.5rem;
   border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg-card);
   color: var(--text-primary);
 }
@@ -19,20 +19,20 @@
   height: 0.7rem;
   margin-top: 0.35rem;
   border-radius: 50%;
-  background: #4f5fbf;
+  background: var(--color-info);
   flex: 0 0 auto;
 }
 
 .data-state--partial .data-state__marker,
 .data-state--request-error .data-state__marker {
-  background: #ff9800;
+  background: var(--color-warning);
 }
 
 .data-state--offline .data-state__marker,
 .data-state--unauthorized .data-state__marker,
 .data-state--forbidden .data-state__marker,
 .data-state--server-error .data-state__marker {
-  background: #f44336;
+  background: var(--color-danger);
 }
 
 .data-state__content {
@@ -61,10 +61,10 @@
 }
 
 .data-state button {
-  border: 1px solid #4f5fbf;
-  border-radius: 6px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: #4f5fbf;
+  color: var(--color-primary);
   padding: 0.45rem 0.75rem;
   font: inherit;
   font-weight: 600;
@@ -73,8 +73,8 @@
 
 .data-state button:hover,
 .data-state button:focus-visible {
-  background: #4f5fbf;
-  color: white;
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
 }
 
 @media (max-width: 600px) {

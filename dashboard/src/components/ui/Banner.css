@@ -1,0 +1,48 @@
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+}
+
+.banner--info { color: var(--color-info); background: var(--color-info-soft); }
+.banner--success { color: var(--color-success); background: var(--color-success-soft); }
+.banner--warning { color: var(--color-warning); background: var(--color-warning-soft); }
+.banner--danger { color: var(--color-danger); background: var(--color-danger-soft); }
+
+.banner__icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: 0 0 auto;
+}
+
+.banner__content {
+  flex: 1;
+}
+
+.banner__title {
+  display: block;
+  margin-bottom: var(--space-1);
+}
+
+.banner__message {
+  line-height: var(--line-height-normal);
+}
+
+.banner__dismiss {
+  display: inline-flex;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.banner__dismiss svg {
+  width: 1rem;
+  height: 1rem;
+}

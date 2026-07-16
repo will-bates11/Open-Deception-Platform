@@ -1,4 +1,5 @@
 import React from 'react';
+import Spinner from './Spinner';
 import './Button.css';
 
 function Button({
@@ -9,17 +10,23 @@ function Button({
   onClick,
   type = 'button',
   className = '',
+  loading = false,
+  leadingIcon,
+  trailingIcon,
   ...rest
 }) {
   return (
     <button
       type={type}
       className={`btn btn--${variant} btn--${size}${className ? ' ' + className : ''}`}
-      disabled={disabled}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       onClick={onClick}
       {...rest}
     >
-      {children}
+      {loading ? <Spinner size="sm" label="Working" /> : leadingIcon}
+      <span>{children}</span>
+      {!loading && trailingIcon}
     </button>
   );
 }

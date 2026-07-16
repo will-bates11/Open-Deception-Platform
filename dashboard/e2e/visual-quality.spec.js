@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 
 import { FIXED_TIME, installQualityFixture } from './quality-fixtures.js';
@@ -12,6 +13,7 @@ const routeHeadings = {
   '/assets': 'Asset Management',
   '/alerts': 'Recent Alerts',
   '/settings': 'Settings',
+  '/design-system': 'Design System',
 };
 
 const waitForPopulatedRoute = async (page, path) => {
@@ -64,6 +66,14 @@ test.describe('responsive breakpoint baselines @responsive', () => {
       await expect(page).toHaveScreenshot(`responsive-dashboard-${width}-${theme}.png`, { fullPage: true });
     });
   }
+
+  test('design system reference', async ({ page }, testInfo) => {
+    const width = testInfo.project.use.viewport.width;
+    await installQualityFixture(page);
+    await page.goto('/design-system');
+    await expect(page.getByRole('heading', { name: 'Design System', exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot(`responsive-design-system-${width}.png`, { fullPage: true });
+  });
 });
 
 test.describe('component and data-state baselines', () => {
@@ -98,6 +108,18 @@ test.describe('component and data-state baselines', () => {
 });
 
 test.describe('accessibility media readiness', () => {
+  for (const theme of ['light', 'dark']) {
+    test(`design system has no automated WCAG A or AA violations in ${theme} theme`, async ({ page }) => {
+      await installQualityFixture(page, { theme });
+      await page.goto('/design-system');
+      await expect(page.getByRole('heading', { name: 'Design System', exact: true })).toBeVisible();
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      expect(results.violations).toEqual([]);
+    });
+  }
+
   test('reduced motion disables nonessential animation', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await installQualityFixture(page);
@@ -128,6 +150,14 @@ test.describe('accessibility media readiness', () => {
     await page.goto('/assets');
     await expect(page.locator('.asset-card')).toHaveCount(3);
     await expect(page).toHaveScreenshot('forced-colors-assets.png', { fullPage: true });
+  });
+
+  test('forced colors preserve the design system hierarchy', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await installQualityFixture(page);
+    await page.goto('/design-system');
+    await expect(page.getByRole('heading', { name: 'Design System', exact: true })).toBeVisible();
+    await expect(page).toHaveScreenshot('forced-colors-design-system.png', { fullPage: true });
   });
 });
 

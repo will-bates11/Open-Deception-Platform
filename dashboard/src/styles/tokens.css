@@ -1,0 +1,209 @@
+:root {
+  color-scheme: light;
+
+  /* Typography */
+  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.5rem;
+  --font-size-2xl: 2rem;
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+
+  /* Spacing */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* Shape, elevation, and motion */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.25rem;
+  --radius-full: 999px;
+  --shadow-sm: 0 1px 2px rgba(20, 32, 51, 0.08);
+  --shadow-md: 0 8px 24px rgba(20, 32, 51, 0.1);
+  --shadow-lg: 0 20px 48px rgba(20, 32, 51, 0.16);
+  --duration-fast: 120ms;
+  --duration-normal: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Breakpoint reference tokens. CSS media queries use the matching fixed values. */
+  --breakpoint-mobile: 30rem;
+  --breakpoint-tablet: 48rem;
+  --breakpoint-desktop: 64rem;
+  --breakpoint-wide: 90rem;
+
+  /* Semantic surfaces and text */
+  --color-canvas: #f3f6fb;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-surface-subtle: #eaf0f8;
+  --color-surface-inverse: #101a2c;
+  --color-text: #172033;
+  --color-text-secondary: #4b586d;
+  --color-text-muted: #5f6d82;
+  --color-text-inverse: #f7f9fc;
+  --color-border: #c8d2e1;
+  --color-border-strong: #8795aa;
+  --color-overlay: rgba(7, 13, 24, 0.68);
+
+  /* Brand and interaction */
+  --color-primary: #3157d5;
+  --color-on-primary: #ffffff;
+  --color-primary-hover: #2445b2;
+  --color-primary-active: #1b378f;
+  --color-primary-soft: #e7ecff;
+  --color-secondary: #6842a0;
+  --color-focus: #0b67d1;
+  --focus-ring: 0 0 0 3px rgba(11, 103, 209, 0.28);
+
+  /* Operational status */
+  --color-success: #176b45;
+  --color-success-soft: #e5f6ed;
+  --color-warning: #7a4b00;
+  --color-warning-soft: #fff2cf;
+  --color-danger: #a52b37;
+  --color-on-danger: #ffffff;
+  --color-danger-soft: #ffeaed;
+  --color-info: #185f8c;
+  --color-info-soft: #e5f3fb;
+  --color-neutral: #536176;
+  --color-neutral-soft: #e8edf4;
+
+  /* Data visualization */
+  --chart-1: #3157d5;
+  --chart-2: #087f8c;
+  --chart-3: #7a4b00;
+  --chart-4: #7a3ea1;
+  --chart-5: #a52b37;
+  --chart-6: #176b45;
+  --chart-grid: #c8d2e1;
+
+  /* Density */
+  --control-height-sm: 2rem;
+  --control-height-md: 2.5rem;
+  --control-height-lg: 3rem;
+  --table-cell-block: 0.75rem;
+  --table-cell-inline: 1rem;
+
+  /* Compatibility aliases used throughout the current application. */
+  --bg-primary: var(--color-canvas);
+  --bg-secondary: var(--color-surface);
+  --bg-card: var(--color-surface);
+  --card-bg: var(--color-surface);
+  --bg-sidebar: var(--color-surface-inverse);
+  --text-primary: var(--color-text);
+  --text-secondary: var(--color-text-secondary);
+  --text-muted: var(--color-text-muted);
+  --border-color: var(--color-border);
+  --border-color-light: var(--color-border);
+  --input-bg: var(--color-surface);
+  --input-border: var(--color-border-strong);
+  --form-bg: var(--color-surface-subtle);
+  --hover-bg: var(--color-primary-soft);
+  --shadow-color: rgba(20, 32, 51, 0.14);
+  --stat-card-bg: var(--color-surface);
+  --chart-bg: var(--color-surface);
+  --alert-item-bg: var(--color-surface);
+  --badge-bg: var(--color-neutral-soft);
+  --ip-bg: var(--color-surface-subtle);
+  --accent-primary: var(--color-primary);
+  --accent-secondary: var(--color-secondary);
+  --accent-success: var(--color-success);
+  --accent-warning: var(--color-warning);
+  --accent-danger: var(--color-danger);
+  --accent-info: var(--color-info);
+  --badge-success-bg: var(--color-success-soft);
+  --badge-success-text: var(--color-success);
+  --badge-warning-bg: var(--color-warning-soft);
+  --badge-warning-text: var(--color-warning);
+  --badge-danger-bg: var(--color-danger-soft);
+  --badge-danger-text: var(--color-danger);
+  --badge-info-bg: var(--color-info-soft);
+  --badge-info-text: var(--color-info);
+  --toast-success-bg: var(--color-success-soft);
+  --toast-success-text: var(--color-success);
+  --toast-warning-bg: var(--color-warning-soft);
+  --toast-warning-text: var(--color-warning);
+  --toast-error-bg: var(--color-danger-soft);
+  --toast-error-text: var(--color-danger);
+  --toast-info-bg: var(--color-info-soft);
+  --toast-info-text: var(--color-info);
+  --skeleton-base: #dce4ef;
+  --skeleton-highlight: #f5f8fc;
+  --scrollbar-track: var(--color-surface-subtle);
+  --scrollbar-thumb: #9aa8ba;
+  --scrollbar-thumb-hover: #6f7e92;
+}
+
+:root[data-theme='dark'],
+.dark-theme {
+  color-scheme: dark;
+  --color-canvas: #09111f;
+  --color-surface: #111c2f;
+  --color-surface-raised: #17243a;
+  --color-surface-subtle: #1b2940;
+  --color-surface-inverse: #070d18;
+  --color-text: #f2f5fa;
+  --color-text-secondary: #c1cada;
+  --color-text-muted: #9eabc0;
+  --color-text-inverse: #f7f9fc;
+  --color-border: #3a4a62;
+  --color-border-strong: #687991;
+  --color-overlay: rgba(2, 6, 12, 0.78);
+  --color-primary: #91a8ff;
+  --color-on-primary: #09111f;
+  --color-primary-hover: #b3c2ff;
+  --color-primary-active: #d0d9ff;
+  --color-primary-soft: #223461;
+  --color-secondary: #c7a8ee;
+  --color-focus: #8bc2ff;
+  --focus-ring: 0 0 0 3px rgba(139, 194, 255, 0.4);
+  --color-success: #72d6a7;
+  --color-success-soft: #173b31;
+  --color-warning: #ffd078;
+  --color-warning-soft: #463515;
+  --color-danger: #ff9da7;
+  --color-on-danger: #09111f;
+  --color-danger-soft: #49242b;
+  --color-info: #8fd3ff;
+  --color-info-soft: #17384d;
+  --color-neutral: #c1cada;
+  --color-neutral-soft: #26354b;
+  --chart-1: #91a8ff;
+  --chart-2: #54d3dc;
+  --chart-3: #ffd078;
+  --chart-4: #d4a9f4;
+  --chart-5: #ff9da7;
+  --chart-6: #72d6a7;
+  --chart-grid: #3a4a62;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.38);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.5);
+  --shadow-color: rgba(0, 0, 0, 0.38);
+  --skeleton-base: #26354b;
+  --skeleton-highlight: #3a4a62;
+  --scrollbar-thumb: #687991;
+  --scrollbar-thumb-hover: #91a0b4;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --color-border: var(--color-text);
+    --color-border-strong: var(--color-text);
+    --focus-ring: 0 0 0 4px var(--color-focus);
+    --shadow-sm: none;
+    --shadow-md: none;
+    --shadow-lg: none;
+  }
+}

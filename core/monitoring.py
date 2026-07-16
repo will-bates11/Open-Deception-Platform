@@ -196,8 +196,8 @@ class PlatformMetrics:
         return ":".join(
             (
                 str(event.get("honeypot_id", "")),
-                str(data.get("source_ip", event.get("source_ip", ""))),
-                str(data.get("source_port", "")),
+                str(event.get("source_ip", data.get("source_ip", ""))),
+                str(event.get("source_port") or data.get("source_port", "")),
             )
         )
 

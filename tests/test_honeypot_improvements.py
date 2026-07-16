@@ -919,6 +919,9 @@ class TestHTTPRequestContentFields(unittest.TestCase):
         data = http_events[0]["data"]
         self.assertEqual(data["content_type"], "application/x-www-form-urlencoded")
         self.assertEqual(data["content_length"], 10)
+        self.assertEqual(http_events[0]["source_ip"], "10.0.0.7")
+        self.assertEqual(http_events[0]["source_port"], 54600)
+        self.assertEqual(http_events[0]["protocol"], "http")
 
     def test_content_fields_default_for_get(self):
         config = {

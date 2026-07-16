@@ -173,6 +173,7 @@ All runtime settings are controlled via environment variables. Copy `.env.exampl
 | `HONEYPOT_UDP_PORT_RANGE` | `10000-10009` | Custom UDP listener range published by Compose and enforced by the API. |
 | `HONEYPOT_DNS_HOST_PORT` | `15353` | Host UDP port mapped to DNS port 5353, avoiding common mDNS conflicts. |
 | `HONEYPOT_BIND_HOST` | `0.0.0.0` in containers | Listener bind address forced by the container deployment. |
+| `EVENT_TRUSTED_PROXY_CIDRS` | empty | Comma-separated proxy addresses allowed to provide the canonical client address through `Forwarded` or `X-Forwarded-For`. |
 
 ## Honeypot Listener Networking
 

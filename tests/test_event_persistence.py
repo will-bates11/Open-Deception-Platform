@@ -72,8 +72,10 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
         expected = {
             "idx_events_timestamp",
             "idx_events_source_ip",
+            "idx_events_source_port",
             "idx_events_event_type",
             "idx_events_honeypot_type",
+            "idx_events_protocol",
             "idx_events_severity",
             "idx_events_session_id",
         }
@@ -119,6 +121,7 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
                 event_type="auth_attempt",
                 severity="high",
                 source_ip="10.0.0.1",
+                source_port=4567,
                 session_id="sess-abc",
             )
         )
@@ -130,9 +133,11 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
 
         self.assertEqual(row["honeypot_id"], "hp-99")
         self.assertEqual(row["honeypot_type"], "http")
+        self.assertEqual(row["protocol"], "http")
         self.assertEqual(row["event_type"], "auth_attempt")
         self.assertEqual(row["severity"], "high")
         self.assertEqual(row["source_ip"], "10.0.0.1")
+        self.assertEqual(row["source_port"], 4567)
         self.assertEqual(row["session_id"], "sess-abc")
 
     def test_publish_still_populates_deque(self):
@@ -151,8 +156,8 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
         events = self.event_bus.get_events(time_from="2024-06-01T00:00:00Z")
         self.assertEqual(len(events), 2)
         # Newest first
-        self.assertEqual(events[0]["timestamp"], "2024-12-01T00:00:00Z")
-        self.assertEqual(events[1]["timestamp"], "2024-06-01T00:00:00Z")
+        self.assertEqual(events[0]["timestamp"], "2024-12-01T00:00:00+00:00")
+        self.assertEqual(events[1]["timestamp"], "2024-06-01T00:00:00+00:00")
 
     def test_get_events_time_to(self):
         """time_to filter should return only events at or before the timestamp."""
@@ -162,8 +167,8 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
 
         events = self.event_bus.get_events(time_to="2024-06-01T00:00:00Z")
         self.assertEqual(len(events), 2)
-        self.assertEqual(events[0]["timestamp"], "2024-06-01T00:00:00Z")
-        self.assertEqual(events[1]["timestamp"], "2024-01-01T00:00:00Z")
+        self.assertEqual(events[0]["timestamp"], "2024-06-01T00:00:00+00:00")
+        self.assertEqual(events[1]["timestamp"], "2024-01-01T00:00:00+00:00")
 
     def test_get_events_time_range(self):
         """Combined time_from + time_to should return events in the range."""
@@ -176,7 +181,7 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
             time_to="2024-09-01T00:00:00Z",
         )
         self.assertEqual(len(events), 1)
-        self.assertEqual(events[0]["timestamp"], "2024-06-01T00:00:00Z")
+        self.assertEqual(events[0]["timestamp"], "2024-06-01T00:00:00+00:00")
 
     def test_get_events_source_ip_filter(self):
         """source_ip filter should query SQLite and return matching events."""
@@ -216,7 +221,7 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
         )
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["event_type"], "connection_started")
-        self.assertEqual(events[0]["timestamp"], "2024-06-02T00:00:00Z")
+        self.assertEqual(events[0]["timestamp"], "2024-06-02T00:00:00+00:00")
 
     def test_get_events_sqlite_pagination(self):
         """limit and offset should work correctly with SQLite queries."""

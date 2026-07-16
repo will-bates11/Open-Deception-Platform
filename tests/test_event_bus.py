@@ -335,9 +335,12 @@ class TestEventBusWithAlerts(unittest.TestCase):
                 "timestamp": "2024-01-01T00:00:00+00:00",
                 "honeypot_id": "ssh-1",
                 "honeypot_type": "ssh",
+                "protocol": "ssh",
                 "event_type": "connection_started",
                 "severity": "low",
                 "source_ip": "192.168.1.1",
+                "source_port": 2222,
+                "session_id": "session-1",
                 "data": {},
             }
         ]
@@ -353,6 +356,10 @@ class TestEventBusWithAlerts(unittest.TestCase):
         self.assertEqual(data["data"]["count"], 1)
         self.assertEqual(len(data["data"]["alerts"]), 1)
         self.assertEqual(data["data"]["alerts"][0]["honeypot_type"], "ssh")
+        self.assertEqual(data["data"]["alerts"][0]["protocol"], "ssh")
+        self.assertEqual(data["data"]["alerts"][0]["source_ip"], "192.168.1.1")
+        self.assertEqual(data["data"]["alerts"][0]["source_port"], 2222)
+        self.assertEqual(data["data"]["alerts"][0]["session_id"], "session-1")
 
     @patch("api.app.orchestrator")
     def test_get_alerts_with_filters(self, mock_orchestrator):
@@ -371,10 +378,12 @@ class TestEventBusWithAlerts(unittest.TestCase):
             offset=5,
             event_type="auth_attempt",
             honeypot_type="ssh",
+            protocol=None,
             severity="high",
             time_from=None,
             time_to=None,
             source_ip=None,
+            source_port=None,
             session_id=None,
         )
 
@@ -766,11 +775,36 @@ class TestAlertsSessionIdFilter(unittest.TestCase):
             offset=0,
             event_type=None,
             honeypot_type=None,
+            protocol=None,
             severity=None,
             time_from=None,
             time_to=None,
             source_ip=None,
+            source_port=None,
             session_id="abc-123",
+        )
+
+    @patch("api.app.orchestrator")
+    def test_get_alerts_with_canonical_protocol_and_source_port_filters(self, mock_orchestrator):
+        mock_event_bus = MagicMock()
+        mock_event_bus.get_events.return_value = []
+        mock_event_bus.count_events.return_value = 0
+        mock_orchestrator.event_bus = mock_event_bus
+
+        response = self.client.get("/alerts?protocol=http&source_port=54321")
+        self.assertEqual(response.status_code, 200)
+        mock_event_bus.get_events.assert_called_once_with(
+            limit=50,
+            offset=0,
+            event_type=None,
+            honeypot_type=None,
+            protocol="http",
+            severity=None,
+            time_from=None,
+            time_to=None,
+            source_ip=None,
+            source_port=54321,
+            session_id=None,
         )
 
 

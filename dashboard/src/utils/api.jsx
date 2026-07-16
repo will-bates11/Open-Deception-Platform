@@ -14,6 +14,14 @@ export class ApiError extends Error {
 }
 
 export const getApiErrorMessage = (error) => error?.technicalMessage || error?.message || 'Unknown error';
+export const isUnauthorizedError = (error) => error?.kind === 'unauthorized' || error?.status === 401;
+
+let sessionRedirectPending = false;
+
+const unauthorizedError = () => new ApiError(SESSION_EXPIRED_MESSAGE, {
+  kind: 'unauthorized',
+  status: 401,
+});
 
 const responseError = async (response) => {
   const errorData = await response.json().catch(() => ({}));
@@ -59,6 +67,7 @@ export async function apiFetch(path, options = {}) {
       },
     });
   } catch (error) {
+    if (sessionRedirectPending) throw unauthorizedError();
     throw new ApiError('The platform is offline or unreachable.', {
       kind: 'offline',
       technicalMessage: error.message,
@@ -66,16 +75,16 @@ export async function apiFetch(path, options = {}) {
     });
   }
 
+  if (response.status !== 401) sessionRedirectPending = false;
+
   if (response.status === 401) {
+    sessionRedirectPending = true;
     clearLoggedIn();
     setAuthMessage(SESSION_EXPIRED_MESSAGE);
     if (window.location.pathname !== '/login') {
       window.location.href = '/login';
     }
-    throw new ApiError(SESSION_EXPIRED_MESSAGE, {
-      kind: 'unauthorized',
-      status: response.status,
-    });
+    throw unauthorizedError();
   }
 
   if (!response.ok) {

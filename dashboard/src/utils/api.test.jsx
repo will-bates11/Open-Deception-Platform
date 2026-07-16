@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { apiFetch, ApiError, getApiErrorMessage, SESSION_EXPIRED_MESSAGE } from './api';
+import {
+  apiFetch,
+  ApiError,
+  getApiErrorMessage,
+  isUnauthorizedError,
+  SESSION_EXPIRED_MESSAGE,
+} from './api';
 import { setLoggedIn } from './auth';
 
 describe('cookie-authenticated API client', () => {
@@ -103,6 +109,17 @@ describe('cookie-authenticated API client', () => {
     });
 
     expect(getApiErrorMessage(error)).toBe('Available memory is below the deployment threshold');
+  });
+
+  it('identifies expected authentication failures for quiet redirect handling', () => {
+    expect(isUnauthorizedError(new ApiError(SESSION_EXPIRED_MESSAGE, {
+      kind: 'unauthorized',
+      status: 401,
+    }))).toBe(true);
+    expect(isUnauthorizedError(new ApiError('Unavailable', {
+      kind: 'server-error',
+      status: 503,
+    }))).toBe(false);
   });
 
   it('classifies an unreachable API without exposing the fetch implementation', async () => {

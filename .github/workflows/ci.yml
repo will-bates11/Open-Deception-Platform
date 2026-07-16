@@ -156,11 +156,17 @@ jobs:
 
       - name: Build frontend
         working-directory: dashboard
-        run: npm run build
+        run: |
+          npm run build
+          npm run quality:budgets
 
       - name: Install Chromium
         working-directory: dashboard
         run: npm run e2e:install
+
+      - name: Verify visual baselines, breakpoints, states, and performance budgets
+        working-directory: dashboard
+        run: npm run e2e:visual
 
       - name: Start real platform stack
         run: docker compose up -d --build --wait --wait-timeout 180
@@ -181,6 +187,7 @@ jobs:
           path: |
             dashboard/test-results/**/*.png
             dashboard/test-results/e2e.xml
+            dashboard/test-results/visual.xml
           if-no-files-found: ignore
           retention-days: 7
 

@@ -8,7 +8,7 @@ import SourceIPTable from './SourceIPTable';
 import CredentialTable from './CredentialTable';
 import DataState from './ui/DataState';
 import useDashboardSummary from '../hooks/useDashboardSummary';
-import { apiFetch } from '../utils/api';
+import { apiFetch, isUnauthorizedError } from '../utils/api';
 import { getCollectionState } from '../utils/dataState';
 import {
   TIME_RANGE_CONFIG,
@@ -54,6 +54,9 @@ const processAttackTypeData = (alerts) => {
 };
 
 const Dashboard = ({ role }) => {
+  const [reduceMotion, setReduceMotion] = useState(
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
   const [connectionData, setConnectionData] = useState([]);
   const [attackTypeData, setAttackTypeData] = useState([]);
   const [honeypotTypes, setHoneypotTypes] = useState([]);
@@ -76,7 +79,6 @@ const Dashboard = ({ role }) => {
 
   const timeFrom = getTimeFromIso(timeRange);
   const chartDomain = getChartDomainDescription(timeRange, connectionData);
-  const xAxisInterval = Math.max(0, Math.ceil(connectionData.length / 6) - 1);
   const chartState = getCollectionState({
     loading: chartLoading,
     error: chartError,
@@ -99,7 +101,7 @@ const Dashboard = ({ role }) => {
       chartRangeRef.current = timeRange;
       setChartError(null);
     } catch (err) {
-      console.error('Error fetching alerts:', err);
+      if (!isUnauthorizedError(err)) console.error('Error fetching alerts:', err);
       setChartError(err);
       if (chartRangeRef.current !== timeRange) {
         setConnectionData(buildEmptyTimeSeries(timeRange));
@@ -110,6 +112,13 @@ const Dashboard = ({ role }) => {
       setChartLoading(false);
     }
   }, [timeRange]);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handleChange = (event) => setReduceMotion(event.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
 
   useEffect(() => {
     fetchAlerts();
@@ -228,7 +237,8 @@ const Dashboard = ({ role }) => {
                 <XAxis
                   dataKey="time"
                   tick={{ fill: 'var(--text-secondary)', fontSize: 12 }}
-                  interval={xAxisInterval}
+                  interval="preserveStartEnd"
+                  minTickGap={24}
                 />
                 <YAxis tick={{ fill: 'var(--text-secondary)', fontSize: 12 }} />
                 <Tooltip
@@ -252,14 +262,15 @@ const Dashboard = ({ role }) => {
                       }
                       strokeWidth={2}
                       dot={false}
+                      isAnimationActive={!reduceMotion}
                       name={htype.toUpperCase()}
                     />
                   ))
                 ) : (
                   <>
-                    <Line type="monotone" dataKey="ssh" stroke="#667eea" strokeWidth={2} dot={false} name="SSH" />
-                    <Line type="monotone" dataKey="http" stroke="#764ba2" strokeWidth={2} dot={false} name="HTTP" />
-                    <Line type="monotone" dataKey="ftp" stroke="#f093fb" strokeWidth={2} dot={false} name="FTP" />
+                    <Line type="monotone" dataKey="ssh" stroke="#667eea" strokeWidth={2} dot={false} isAnimationActive={!reduceMotion} name="SSH" />
+                    <Line type="monotone" dataKey="http" stroke="#764ba2" strokeWidth={2} dot={false} isAnimationActive={!reduceMotion} name="HTTP" />
+                    <Line type="monotone" dataKey="ftp" stroke="#f093fb" strokeWidth={2} dot={false} isAnimationActive={!reduceMotion} name="FTP" />
                   </>
                 )}
               </LineChart>
@@ -292,6 +303,7 @@ const Dashboard = ({ role }) => {
                   cy="50%"
                   outerRadius={100}
                   dataKey="value"
+                  isAnimationActive={!reduceMotion}
                   label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                 >
                   {attackTypeData.map((entry, index) => (

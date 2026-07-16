@@ -1,0 +1,19 @@
+{
+  "bundle": {
+    "javascriptBytes": 625000,
+    "javascriptGzipBytes": 190000,
+    "cssBytes": 40000,
+    "cssGzipBytes": 10000,
+    "totalAssetBytes": 700000
+  },
+  "routes": {
+    "readyMs": 3000,
+    "interactionMs": 1000,
+    "largeCollectionReadyMs": 3500,
+    "filterInteractionMs": 500
+  },
+  "collections": {
+    "assets": 250,
+    "alerts": 500
+  }
+}

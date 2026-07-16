@@ -1,0 +1,185 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import { FIXED_TIME, installQualityFixture } from './quality-fixtures.js';
+
+const budgets = JSON.parse(
+  readFileSync(new URL('../quality-budgets.json', import.meta.url), 'utf8'),
+);
+
+const routeHeadings = {
+  '/': 'Dashboard Overview',
+  '/assets': 'Asset Management',
+  '/alerts': 'Recent Alerts',
+  '/settings': 'Settings',
+};
+
+const waitForPopulatedRoute = async (page, path) => {
+  await expect(page.getByRole('heading', { name: routeHeadings[path], exact: true })).toBeVisible();
+  if (path === '/') {
+    await expect(page.getByTestId('total-assets')).toHaveText('3');
+    await expect(page.locator('.recharts-pie-sector')).toHaveCount(3);
+    await expect(page.locator('.recharts-pie-sector').first()).toBeVisible();
+  }
+  if (path === '/assets') await expect(page.locator('.asset-card')).toHaveCount(3);
+  if (path === '/alerts') await expect(page.locator('.alert-item')).toHaveCount(3);
+  if (path === '/settings') {
+    await expect(page.locator('.setting-value').filter({ hasText: 'Connected' })).toContainText('Connected');
+  }
+};
+
+test.describe('approved full-route baselines', () => {
+  for (const theme of ['light', 'dark']) {
+    test(`login route, ${theme} theme`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date(FIXED_TIME));
+      await page.addInitScript((selectedTheme) => {
+        localStorage.clear();
+        sessionStorage.clear();
+        localStorage.setItem('theme', selectedTheme);
+      }, theme);
+      await page.goto('/login');
+      await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
+      await expect(page).toHaveScreenshot(`route-login-${theme}.png`, { fullPage: true });
+    });
+
+    for (const path of Object.keys(routeHeadings)) {
+      const routeName = path === '/' ? 'dashboard' : path.slice(1);
+      test(`${routeName} route, ${theme} theme`, async ({ page }) => {
+        await installQualityFixture(page, { theme });
+        await page.goto(path);
+        await waitForPopulatedRoute(page, path);
+        await expect(page).toHaveScreenshot(`route-${routeName}-${theme}.png`, { fullPage: true });
+      });
+    }
+  }
+});
+
+test.describe('responsive breakpoint baselines @responsive', () => {
+  for (const theme of ['light', 'dark']) {
+    test(`dashboard ${theme}`, async ({ page }, testInfo) => {
+      const width = testInfo.project.use.viewport.width;
+      await installQualityFixture(page, { theme });
+      await page.goto('/');
+      await waitForPopulatedRoute(page, '/');
+      await expect(page).toHaveScreenshot(`responsive-dashboard-${width}-${theme}.png`, { fullPage: true });
+    });
+  }
+});
+
+test.describe('component and data-state baselines', () => {
+  for (const scenario of ['loading', 'empty', 'populated', 'error', 'offline', 'forbidden']) {
+    test(`assets ${scenario} state`, async ({ page }) => {
+      await installQualityFixture(page, { scenario });
+      await page.goto('/assets');
+      await expect(page.getByRole('heading', { name: 'Asset Management' })).toBeVisible();
+
+      if (scenario === 'populated') {
+        await expect(page.locator('.asset-card')).toHaveCount(3);
+        await expect(page.locator('.asset-manager')).toHaveScreenshot('component-assets-populated.png');
+        return;
+      }
+
+      const expectedState = scenario === 'error' ? 'server-error' : scenario;
+      const state = page.getByTestId(`data-state-${expectedState}`);
+      await expect(state).toBeVisible();
+      await expect(state).toHaveScreenshot(`component-assets-${scenario}.png`);
+    });
+  }
+
+  test('assets stale state', async ({ page }) => {
+    await installQualityFixture(page, { scenario: 'stale' });
+    await page.goto('/assets');
+    await expect(page.locator('.asset-card')).toHaveCount(3);
+    await page.getByRole('button', { name: 'Refresh assets' }).click();
+    const partial = page.getByTestId('data-state-partial');
+    await expect(partial).toBeVisible();
+    await expect(partial).toHaveScreenshot('component-assets-stale.png');
+  });
+});
+
+test.describe('accessibility media readiness', () => {
+  test('reduced motion disables nonessential animation', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await installQualityFixture(page);
+    await page.goto('/assets');
+    await expect(page.locator('.asset-card')).toHaveCount(3);
+    const durations = await page.locator('.app-container').evaluate((root) => {
+      const values = [];
+      for (const element of [root, ...root.querySelectorAll('*')]) {
+        const style = getComputedStyle(element);
+        values.push(style.animationDuration, style.transitionDuration);
+      }
+      return values;
+    });
+    const durationToMs = (duration) => {
+      const value = Number.parseFloat(duration);
+      return duration.endsWith('ms') ? value : value * 1000;
+    };
+    expect(
+      durations.every((durationList) => durationList
+        .split(',')
+        .every((duration) => durationToMs(duration.trim()) <= 1)),
+    ).toBe(true);
+  });
+
+  test('forced colors preserve the assets hierarchy', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await installQualityFixture(page);
+    await page.goto('/assets');
+    await expect(page.locator('.asset-card')).toHaveCount(3);
+    await expect(page).toHaveScreenshot('forced-colors-assets.png', { fullPage: true });
+  });
+});
+
+test.describe('route and collection performance budgets', () => {
+  test('happy-path routes stay within loading and interaction budgets', async ({ page }) => {
+    const consoleErrors = [];
+    const failedRequests = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('requestfailed', (request) => {
+      if (request.url().startsWith('http://quality-api.test')) {
+        failedRequests.push(`${request.method()} ${request.url()}`);
+      }
+    });
+
+    await installQualityFixture(page);
+    let startedAt = Date.now();
+    await page.goto('/');
+    await waitForPopulatedRoute(page, '/');
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(budgets.routes.readyMs);
+
+    for (const [linkName, path] of [['Assets', '/assets'], ['Alerts', '/alerts'], ['Settings', '/settings']]) {
+      startedAt = Date.now();
+      await page.getByRole('link', { name: linkName, exact: true }).click();
+      await waitForPopulatedRoute(page, path);
+      expect(Date.now() - startedAt).toBeLessThanOrEqual(budgets.routes.interactionMs);
+    }
+
+    expect(consoleErrors).toEqual([]);
+    expect(failedRequests).toEqual([]);
+  });
+
+  test('realistic asset and event volumes remain responsive', async ({ page }) => {
+    await installQualityFixture(page, {
+      assetCount: budgets.collections.assets,
+      alertCount: budgets.collections.alerts,
+    });
+
+    let startedAt = Date.now();
+    await page.goto('/assets');
+    await expect(page.locator('.asset-card')).toHaveCount(budgets.collections.assets);
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(budgets.routes.largeCollectionReadyMs);
+
+    startedAt = Date.now();
+    await page.getByRole('link', { name: 'Alerts', exact: true }).click();
+    await expect(page.locator('.alert-item')).toHaveCount(budgets.collections.alerts);
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(budgets.routes.largeCollectionReadyMs);
+
+    startedAt = Date.now();
+    await page.getByRole('button', { name: 'Medium', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Medium', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(budgets.routes.filterInteractionMs);
+  });
+});

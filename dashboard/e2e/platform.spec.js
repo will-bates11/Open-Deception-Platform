@@ -37,6 +37,15 @@ const expectNoAccessibilityViolations = async (page) => {
 
 test.describe('real platform smoke coverage', () => {
   test('login, dashboard, settings, and logout', async ({ page }) => {
+    const consoleErrors = [];
+    const failedRequests = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('requestfailed', (request) => {
+      failedRequests.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText || 'failed'}`);
+    });
+
     await login(page);
 
     await expect(page.getByTestId('total-assets')).not.toHaveText('Unavailable');
@@ -49,6 +58,9 @@ test.describe('real platform smoke coverage', () => {
     await page.reload();
     await expect(page.getByRole('combobox', { name: 'Refresh interval' })).toHaveValue('60');
     await expect(page.getByRole('checkbox', { name: 'Dark mode' })).toBeChecked();
+
+    expect(consoleErrors).toEqual([]);
+    expect(failedRequests).toEqual([]);
 
     await page.getByRole('button', { name: 'Log out' }).click();
     await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
@@ -90,12 +102,22 @@ test.describe('real platform smoke coverage', () => {
   });
 
   test('missing session cookie redirects with expiry context', async ({ page, context }) => {
+    const consoleErrors = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+
     await login(page);
+    await page.waitForLoadState('networkidle');
     await context.clearCookies();
     await page.goto('/assets');
 
     await expect(page.getByRole('button', { name: 'Sign In' })).toBeVisible();
     await expect(page.getByText('Your session expired. Please sign in again.')).toBeVisible();
+    const applicationErrors = consoleErrors.filter(
+      (message) => !message.startsWith('Failed to load resource:'),
+    );
+    expect(applicationErrors).toEqual([]);
   });
 
   test('critical routes have no automated WCAG A or AA violations', async ({ page }) => {

@@ -22,6 +22,7 @@ import {
 
 import { useTheme } from '../../ThemeContext';
 import { apiFetch } from '../../utils/api';
+import { getEnvironmentLabel } from '../../utils/config';
 import Modal from '../ui/Modal';
 import './AppShell.css';
 
@@ -71,11 +72,6 @@ const ROUTES = [
 
 const NAV_ROUTES = ROUTES.filter((route) => !route.utility);
 
-const getEnvironmentLabel = () => {
-  if (import.meta.env.VITE_ENVIRONMENT) return import.meta.env.VITE_ENVIRONMENT;
-  return ['localhost', '127.0.0.1'].includes(window.location.hostname) ? 'Local' : 'Production';
-};
-
 function NavigationLinks({ onNavigate }) {
   return (
     <ul className="shell-nav__list" role="list">
@@ -114,7 +110,7 @@ function ProductIdentity({ compact = false }) {
   );
 }
 
-export default function AppShell({ children, onLogout, role }) {
+export default function AppShell({ children, onLogout, role, session }) {
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -303,14 +299,14 @@ export default function AppShell({ children, onLogout, role }) {
               aria-label={`Open ${role === 'admin' ? 'administrator' : 'viewer'} session menu`}
             >
               <span className="shell-user__avatar" aria-hidden="true">{role === 'admin' ? 'AD' : 'VW'}</span>
-              <span className="shell-user__copy"><strong>{role === 'admin' ? 'Administrator' : 'Viewer'}</strong><span>Active session</span></span>
+              <span className="shell-user__copy"><strong>{role === 'admin' ? 'Administrator' : 'Viewer'}</strong><span>{session?.username || 'Active session'}</span></span>
               <ChevronDown aria-hidden="true" />
             </button>
             {userOpen && (
               <div className="shell-user__menu" role="menu">
                 <div className="shell-user__summary">
                   <UserRound aria-hidden="true" />
-                  <span><strong>{role === 'admin' ? 'Administrator' : 'Viewer'}</strong><small>{role === 'admin' ? 'Full platform access' : 'Read-only access'}</small></span>
+                  <span><strong>{session?.username || (role === 'admin' ? 'Administrator' : 'Viewer')}</strong><small>{role === 'admin' ? 'Administrator, full platform access' : 'Viewer, read-only access'}</small></span>
                 </div>
                 <button type="button" role="menuitem" onClick={toggleTheme}>{theme === 'dark' ? <Sun /> : <Moon />}Use {theme === 'dark' ? 'light' : 'dark'} theme</button>
                 <button type="button" role="menuitem" onClick={onLogout}>Log out</button>
@@ -331,7 +327,7 @@ export default function AppShell({ children, onLogout, role }) {
             <h2 id="mobile-navigation-title">Navigation</h2>
             <nav aria-label="Mobile primary"><NavigationLinks onNavigate={() => setMobileOpen(false)} /></nav>
             <div className="shell-mobile-panel__footer">
-              <span><UserRound aria-hidden="true" />{role === 'admin' ? 'Administrator' : 'Viewer'}</span>
+              <span><UserRound aria-hidden="true" />{session?.username || (role === 'admin' ? 'Administrator' : 'Viewer')} · {role === 'admin' ? 'Administrator' : 'Viewer'}</span>
               <button type="button" onClick={onLogout}>Log out</button>
             </div>
           </aside>

@@ -1,35 +1,24 @@
-/**
- * Returns true if the user has an active login session.
- * The JWT itself is stored in an httpOnly cookie (set by the server) and is
- * not accessible from JavaScript. This flag is a lightweight indicator used
- * only for client-side routing decisions.
- */
-export const isLoggedIn = () => !!localStorage.getItem('auth_logged_in');
+import { API_BASE_URL } from './config';
 
 const AUTH_MESSAGE_KEY = 'auth_message';
+const AUTH_RETURN_KEY = 'auth_return_path';
+const AUTH_SESSION_SEEN_KEY = 'auth_session_seen';
 
-/**
- * Mark the user as logged in (call after a successful /auth/login response).
- */
-export const setLoggedIn = (role) => {
-  localStorage.setItem('auth_logged_in', '1');
-  localStorage.setItem('auth_role', role === 'admin' ? 'admin' : 'viewer');
-  sessionStorage.removeItem(AUTH_MESSAGE_KEY);
+const normalizeRole = (role) => (role === 'admin' ? 'admin' : 'viewer');
+
+export const loadSession = async () => {
+  const response = await fetch(`${API_BASE_URL}/auth/session`, { credentials: 'include' });
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error('The platform could not verify this session.');
+
+  const data = await response.json();
+  if (!data?.username || !data?.expires_at) throw new Error('The platform returned invalid session metadata.');
+  sessionStorage.setItem(AUTH_SESSION_SEEN_KEY, '1');
+  return { username: data.username, role: normalizeRole(data.role), expiresAt: data.expires_at };
 };
 
-/**
- * Return the server-provided role used for interface affordances.
- * API authorization remains authoritative.
- */
-export const getRole = () => localStorage.getItem('auth_role') || 'viewer';
-
-/**
- * Clear the login flag (call on logout).
- */
-export const clearLoggedIn = () => {
-  localStorage.removeItem('auth_logged_in');
-  localStorage.removeItem('auth_role');
-};
+export const hasObservedSession = () => sessionStorage.getItem(AUTH_SESSION_SEEN_KEY) === '1';
+export const clearObservedSession = () => sessionStorage.removeItem(AUTH_SESSION_SEEN_KEY);
 
 /**
  * Store a one-time message that explains why the user returned to login.
@@ -45,4 +34,26 @@ export const consumeAuthMessage = () => {
   const message = sessionStorage.getItem(AUTH_MESSAGE_KEY) || '';
   sessionStorage.removeItem(AUTH_MESSAGE_KEY);
   return message;
+};
+
+export const sanitizeReturnPath = (value) => {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
+  try {
+    const origin = typeof window === 'undefined' ? 'http://localhost' : window.location.origin;
+    const target = new URL(value, origin);
+    if (target.origin !== origin || target.pathname === '/login') return '/';
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    return '/';
+  }
+};
+
+export const setReturnPath = (value) => {
+  sessionStorage.setItem(AUTH_RETURN_KEY, sanitizeReturnPath(value));
+};
+
+export const consumeReturnPath = (fallback = '/') => {
+  const value = sessionStorage.getItem(AUTH_RETURN_KEY);
+  sessionStorage.removeItem(AUTH_RETURN_KEY);
+  return sanitizeReturnPath(value || fallback);
 };

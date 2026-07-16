@@ -71,12 +71,10 @@ export const installQualityFixture = async (
   { scenario = 'populated', theme = 'light', role = 'admin', assetCount, alertCount } = {},
 ) => {
   await page.clock.setFixedTime(new Date(FIXED_TIME));
-  await page.addInitScript(({ selectedTheme, selectedRole }) => {
-    localStorage.setItem('auth_logged_in', '1');
-    localStorage.setItem('auth_role', selectedRole);
+  await page.addInitScript(({ selectedTheme }) => {
     localStorage.setItem('theme', selectedTheme);
     localStorage.setItem('refreshInterval', '60');
-  }, { selectedTheme: theme, selectedRole: role });
+  }, { selectedTheme: theme });
 
   const calls = new Map();
   await page.route(`${API_URL}/**`, async (route) => {
@@ -89,6 +87,15 @@ export const installQualityFixture = async (
     const url = new URL(request.url());
     const path = url.pathname;
     calls.set(path, (calls.get(path) || 0) + 1);
+
+    if (path === '/auth/session') {
+      await respond(route, 200, {
+        username: role === 'admin' ? 'admin' : 'viewer',
+        role,
+        expires_at: '2026-07-15T18:30:00.000Z',
+      });
+      return;
+    }
 
     if (scenario === 'loading' && path !== '/health') return;
     if (scenario === 'offline' && path !== '/health') {

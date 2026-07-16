@@ -6,6 +6,8 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from core.event_schema import normalize_event
+
 # Severity mapping: event_type -> severity level
 SEVERITY_MAP: Dict[str, str] = {
     "connection_started": "low",
@@ -122,20 +124,17 @@ class BaseHoneypot(ABC):
         ``_current_session_id`` on the instance for single-threaded /
         Twisted-based honeypots.
         """
-        severity = SEVERITY_MAP.get(event_type, "low")
-        source_ip = data.get("source_ip", data.get("client_info", {}).get("ip", ""))
-        session_id = data.get("session_id", "") or getattr(self._session_local, "session_id", None) or ""
-
-        event = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "honeypot_id": self.id,
-            "honeypot_type": self.type,
-            "event_type": event_type,
-            "severity": severity,
-            "source_ip": source_ip,
-            "session_id": session_id,
-            "data": data,
-        }
+        event = normalize_event(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "honeypot_id": self.id,
+                "honeypot_type": self.type,
+                "event_type": event_type,
+                "severity": SEVERITY_MAP.get(event_type, "low"),
+                "session_id": data.get("session_id", "") or getattr(self._session_local, "session_id", None) or "",
+                "data": data,
+            }
+        )
         self.logger.info(f"Event: {event}")
 
         if self.event_callback:

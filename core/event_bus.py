@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import sqlite3
 import threading
 from collections import deque
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from core.brute_force_detector import BruteForceDetector
+from core.event_schema import normalize_event, normalize_ip, parse_trusted_proxies
 from core.monitoring import monitoring
 
 
@@ -28,7 +30,12 @@ class EventBus:
 
     MAX_EVENTS = 1000
 
-    def __init__(self, plugin_manager: Optional[Any] = None, db_path: Optional[str] = None):
+    def __init__(
+        self,
+        plugin_manager: Optional[Any] = None,
+        db_path: Optional[str] = None,
+        trusted_proxy_cidrs: Optional[List[str]] = None,
+    ):
         self.logger = logging.getLogger(__name__)
         self._events: deque = deque(maxlen=self.MAX_EVENTS)
         self._lock = threading.Lock()
@@ -39,6 +46,10 @@ class EventBus:
         self._db_path = db_path
         self._conn: Optional[sqlite3.Connection] = None
         self._db_lock = threading.Lock()
+        proxy_values = trusted_proxy_cidrs
+        if proxy_values is None:
+            proxy_values = os.getenv("EVENT_TRUSTED_PROXY_CIDRS", "").split(",")
+        self._trusted_proxies = parse_trusted_proxies(proxy_values)
 
         # Brute force detection
         self.brute_force_detector = BruteForceDetector()
@@ -66,19 +77,34 @@ class EventBus:
                     timestamp TEXT NOT NULL,
                     honeypot_id TEXT,
                     honeypot_type TEXT,
+                    protocol TEXT,
                     event_type TEXT,
                     severity TEXT,
                     source_ip TEXT,
+                    source_port INTEGER,
                     session_id TEXT,
                     data TEXT
                 )
             """)
 
+            columns = {row[1] for row in self._conn.execute("PRAGMA table_info(events)")}
+            needs_backfill = False
+            if "protocol" not in columns:
+                self._conn.execute("ALTER TABLE events ADD COLUMN protocol TEXT")
+                needs_backfill = True
+            if "source_port" not in columns:
+                self._conn.execute("ALTER TABLE events ADD COLUMN source_port INTEGER")
+                needs_backfill = True
+            if needs_backfill:
+                self._backfill_canonical_fields()
+
             # Create indexes for common query patterns
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events (timestamp)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_source_ip ON events (source_ip)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_source_port ON events (source_port)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_event_type ON events (event_type)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_honeypot_type ON events (honeypot_type)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_protocol ON events (protocol)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_severity ON events (severity)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_session_id ON events (session_id)")
 
@@ -87,6 +113,44 @@ class EventBus:
         except Exception as e:
             self.logger.error(f"Failed to initialize SQLite event persistence: {e}")
             self._conn = None
+
+    def _backfill_canonical_fields(self) -> None:
+        """Normalize canonical columns for events written by older releases."""
+        if self._conn is None:
+            return
+        self._conn.row_factory = sqlite3.Row
+        try:
+            rows = self._conn.execute("SELECT * FROM events").fetchall()
+            for row in rows:
+                event = dict(row)
+                try:
+                    event["data"] = json.loads(event.get("data") or "{}")
+                except (json.JSONDecodeError, TypeError):
+                    event["data"] = {}
+                try:
+                    normalized = normalize_event(event, trusted_proxies=self._trusted_proxies)
+                except (TypeError, ValueError):
+                    event["timestamp"] = "1970-01-01T00:00:00+00:00"
+                    normalized = normalize_event(event, trusted_proxies=self._trusted_proxies)
+                self._conn.execute(
+                    """UPDATE events
+                       SET timestamp = ?, honeypot_type = ?, protocol = ?, event_type = ?,
+                           severity = ?, source_ip = ?, source_port = ?, session_id = ?
+                       WHERE id = ?""",
+                    (
+                        normalized["timestamp"],
+                        normalized["honeypot_type"],
+                        normalized["protocol"],
+                        normalized["event_type"],
+                        normalized["severity"],
+                        normalized["source_ip"],
+                        normalized["source_port"],
+                        normalized["session_id"],
+                        row["id"],
+                    ),
+                )
+        finally:
+            self._conn.row_factory = None
 
     def publish(self, event: Dict[str, Any]) -> Dict[str, Any]:
         """Publish an event to the bus.
@@ -106,17 +170,9 @@ class EventBus:
             self._counter += 1
             event_id = self._counter
 
-        enriched = {
-            "id": event_id,
-            "timestamp": event.get("timestamp", datetime.now(timezone.utc).isoformat()),
-            "honeypot_id": event.get("honeypot_id", ""),
-            "honeypot_type": event.get("honeypot_type", ""),
-            "event_type": event.get("event_type", ""),
-            "severity": event.get("severity", "low"),
-            "source_ip": event.get("source_ip", event.get("data", {}).get("source_ip", "")),
-            "session_id": event.get("session_id", ""),
-            "data": event.get("data", {}),
-        }
+        enriched = normalize_event(event, trusted_proxies=self._trusted_proxies)
+        enriched["id"] = event_id
+        enriched["honeypot_id"] = str(event.get("honeypot_id") or "")
 
         with self._lock:
             self._events.append(enriched)
@@ -127,16 +183,18 @@ class EventBus:
                 with self._db_lock:
                     self._conn.execute(
                         """INSERT INTO events
-                           (timestamp, honeypot_id, honeypot_type, event_type,
-                            severity, source_ip, session_id, data)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                           (timestamp, honeypot_id, honeypot_type, protocol, event_type,
+                            severity, source_ip, source_port, session_id, data)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
                             enriched["timestamp"],
                             enriched["honeypot_id"],
                             enriched["honeypot_type"],
+                            enriched["protocol"],
                             enriched["event_type"],
                             enriched["severity"],
                             enriched["source_ip"],
+                            enriched["source_port"],
                             enriched["session_id"],
                             json.dumps(enriched["data"]),
                         ),
@@ -242,10 +300,12 @@ class EventBus:
         offset: int = 0,
         event_type: Optional[str] = None,
         honeypot_type: Optional[str] = None,
+        protocol: Optional[str] = None,
         severity: Optional[str] = None,
         time_from: Optional[str] = None,
         time_to: Optional[str] = None,
         source_ip: Optional[str] = None,
+        source_port: Optional[int] = None,
         session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Retrieve events with optional filtering.
@@ -259,16 +319,22 @@ class EventBus:
             offset: Number of events to skip (default 0).
             event_type: Filter by event type (e.g. 'connection_started').
             honeypot_type: Filter by honeypot type (e.g. 'ssh').
+            protocol: Filter by canonical protocol name (e.g. 'ssh').
             severity: Filter by severity level (e.g. 'high').
             time_from: Filter events from this ISO8601 timestamp (inclusive).
             time_to: Filter events up to this ISO8601 timestamp (inclusive).
             source_ip: Filter by source IP address.
+            source_port: Filter by source port.
             session_id: Filter by session ID.
 
         Returns:
             List of event dicts, ordered newest-first.
         """
-        use_sqlite = (time_from or time_to or source_ip or session_id) and self._conn is not None
+        if source_ip is not None:
+            source_ip = normalize_ip(source_ip)
+            if not source_ip:
+                return []
+        use_sqlite = (time_from or time_to or source_ip or source_port or session_id) and self._conn is not None
 
         if use_sqlite:
             return self._query_sqlite(
@@ -276,10 +342,12 @@ class EventBus:
                 offset=offset,
                 event_type=event_type,
                 honeypot_type=honeypot_type,
+                protocol=protocol,
                 severity=severity,
                 time_from=time_from,
                 time_to=time_to,
                 source_ip=source_ip,
+                source_port=source_port,
                 session_id=session_id,
             )
 
@@ -292,12 +360,16 @@ class EventBus:
             events = [e for e in events if e.get("event_type") == event_type]
         if honeypot_type:
             events = [e for e in events if e.get("honeypot_type") == honeypot_type]
+        if protocol:
+            events = [e for e in events if e.get("protocol") == protocol]
         if severity:
             events = [e for e in events if e.get("severity") == severity]
         if session_id:
             events = [e for e in events if e.get("session_id") == session_id]
         if source_ip:
             events = [e for e in events if e.get("source_ip") == source_ip]
+        if source_port:
+            events = [e for e in events if e.get("source_port") == source_port]
         if time_from:
             time_from_value = self._timestamp_value(time_from)
             events = [
@@ -329,10 +401,12 @@ class EventBus:
         offset: int = 0,
         event_type: Optional[str] = None,
         honeypot_type: Optional[str] = None,
+        protocol: Optional[str] = None,
         severity: Optional[str] = None,
         time_from: Optional[str] = None,
         time_to: Optional[str] = None,
         source_ip: Optional[str] = None,
+        source_port: Optional[int] = None,
         session_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Query SQLite for events with dynamic WHERE clause.
@@ -349,6 +423,9 @@ class EventBus:
         if honeypot_type:
             conditions.append("honeypot_type = ?")
             params.append(honeypot_type)
+        if protocol:
+            conditions.append("protocol = ?")
+            params.append(protocol)
         if severity:
             conditions.append("severity = ?")
             params.append(severity)
@@ -361,6 +438,9 @@ class EventBus:
         if source_ip:
             conditions.append("source_ip = ?")
             params.append(source_ip)
+        if source_port:
+            conditions.append("source_port = ?")
+            params.append(source_port)
         if session_id:
             conditions.append("session_id = ?")
             params.append(session_id)
@@ -391,7 +471,7 @@ class EventBus:
                         event["data"] = {}
                 else:
                     event["data"] = {}
-                events.append(event)
+                events.append(normalize_event(event, trusted_proxies=self._trusted_proxies))
 
             return events
         except Exception as e:
@@ -459,10 +539,12 @@ class EventBus:
         self,
         event_type: Optional[str] = None,
         honeypot_type: Optional[str] = None,
+        protocol: Optional[str] = None,
         severity: Optional[str] = None,
         time_from: Optional[str] = None,
         time_to: Optional[str] = None,
         source_ip: Optional[str] = None,
+        source_port: Optional[int] = None,
         session_id: Optional[str] = None,
     ) -> int:
         """Count events using the same filters accepted by ``get_events``.
@@ -470,11 +552,17 @@ class EventBus:
         SQLite is authoritative when persistence is configured. The in-memory
         buffer is used only when persistent storage is unavailable.
         """
+        if source_ip is not None:
+            source_ip = normalize_ip(source_ip)
+            if not source_ip:
+                return 0
         filters = {
             "event_type": event_type,
             "honeypot_type": honeypot_type,
+            "protocol": protocol,
             "severity": severity,
             "source_ip": source_ip,
+            "source_port": source_port,
             "session_id": session_id,
         }
 
@@ -663,7 +751,7 @@ class EventBus:
             time_to: Optional ISO8601 upper-bound for timestamp filtering.
 
         Returns:
-            List of dicts with keys: session_id, source_ip, honeypot_type,
+            List of dicts with keys: session_id, source_ip, protocol, honeypot_type,
             event_count, first_event, last_event, duration_seconds, event_types.
             Returns empty list when SQLite is unavailable.
         """
@@ -710,6 +798,7 @@ class EventBus:
                     {
                         "session_id": session_id,
                         "source_ip": source_ip,
+                        "protocol": honeypot_type,
                         "honeypot_type": honeypot_type,
                         "event_count": event_count,
                         "first_event": first_event,

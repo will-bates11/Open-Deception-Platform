@@ -559,10 +559,12 @@ async def get_alerts(
     offset: int = Query(default=0, ge=0, description="Number of alerts to skip"),
     event_type: Optional[str] = Query(default=None, description="Filter by event type"),
     honeypot_type: Optional[str] = Query(default=None, description="Filter by honeypot type"),
+    protocol: Optional[str] = Query(default=None, description="Filter by canonical protocol"),
     severity: Optional[str] = Query(default=None, description="Filter by severity level"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
     time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
     source_ip: Optional[str] = Query(default=None, description="Filter by source IP address"),
+    source_port: Optional[int] = Query(default=None, ge=1, le=65535, description="Filter by source port"),
     session_id: Optional[str] = Query(default=None, description="Filter by session ID"),
     user: Dict = Depends(require_alerts_read),
 ):
@@ -573,10 +575,12 @@ async def get_alerts(
             offset=offset,
             event_type=event_type,
             honeypot_type=honeypot_type,
+            protocol=protocol,
             severity=severity,
             time_from=time_from,
             time_to=time_to,
             source_ip=source_ip,
+            source_port=source_port,
             session_id=session_id,
         )
         return {
@@ -588,10 +592,12 @@ async def get_alerts(
                 "total": orchestrator.event_bus.count_events(
                     event_type=event_type,
                     honeypot_type=honeypot_type,
+                    protocol=protocol,
                     severity=severity,
                     time_from=time_from,
                     time_to=time_to,
                     source_ip=source_ip,
+                    source_port=source_port,
                     session_id=session_id,
                 ),
             },

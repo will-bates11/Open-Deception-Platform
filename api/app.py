@@ -3,7 +3,6 @@ import json
 import logging
 import os
 import sys
-import threading
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -37,6 +36,7 @@ from api.auth import (
 from api.authorization import Permission, role_has_permission
 from api.config import settings, validate_startup_security
 from api.database import User, get_db, init_db
+from api.session_store import is_token_revoked, purge_expired_revocations, revoke_token
 from core.capacity import CapacityError
 from core.logging_service import setup_logging
 from core.monitoring import monitoring
@@ -79,14 +79,14 @@ class LoginRequest(BaseModel):
 
 
 class LoginResponse(BaseModel):
+    role: str
+
+
+class TokenResponse(BaseModel):
     access_token: str
     token_type: str
     role: str
 
-
-# In-memory token revocation blacklist
-_token_blacklist: set = set()
-_token_blacklist_lock = threading.Lock()
 
 # Rate limiter
 limiter = Limiter(key_func=get_remote_address)
@@ -147,6 +147,9 @@ async def lifespan(app: FastAPI):
             db = db_factory()
             try:
                 _seed_users(db)
+                purged = purge_expired_revocations(db)
+                if purged:
+                    logger.info("Purged %s expired token revocations", purged)
             finally:
                 db.close()
     except Exception as e:
@@ -237,12 +240,13 @@ security = HTTPBearer(auto_error=False)
 async def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    access_token: Optional[str] = Cookie(default=None),
+    access_token: Optional[str] = Cookie(default=None, alias=settings.AUTH_COOKIE_NAME),
+    db: Session = Depends(get_db),
 ) -> Dict:
     """Authenticate the current user via httpOnly cookie (preferred) or Bearer token.
 
-    Cookie takes priority over the Authorization header. Revoked tokens are
-    rejected via the in-memory blacklist.
+    Cookie takes priority over the Authorization header. Revoked token IDs are
+    rejected through the shared database.
     """
     # Prefer httpOnly cookie; fall back to Authorization header
     token = access_token or (credentials.credentials if credentials else None)
@@ -254,16 +258,13 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    with _token_blacklist_lock:
-        if token in _token_blacklist:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token has been revoked",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub", "jti"]},
+        )
         username: str = payload.get("sub")
         if username is None:
             raise HTTPException(
@@ -271,7 +272,28 @@ async def get_current_user(
                 detail="Invalid token: missing subject",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return {"username": username, "role": payload.get("role"), "_token": token}
+        token_id = payload.get("jti")
+        if not token_id:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token: missing identifier",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if is_token_revoked(db, token_id):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token has been revoked",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        expires_at = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+        return {
+            "username": username,
+            "role": payload.get("role"),
+            "_token_id": token_id,
+            "_expires_at": expires_at,
+        }
+    except HTTPException:
+        raise
     except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -332,10 +354,8 @@ def _internal_error(e: Exception, context: str) -> HTTPException:
 # ---- Auth endpoints ----
 
 
-@app.post("/auth/login", response_model=LoginResponse)
-@limiter.limit("30/minute")
-async def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
-    """Authenticate a user, return a JWT access token, and set an httpOnly cookie."""
+def _authenticate_user(body: LoginRequest, db: Session) -> tuple[User, str]:
+    """Validate credentials and return the database user and effective role."""
     user = (
         db.query(User)
         .filter(
@@ -344,42 +364,68 @@ async def login(request: Request, response: Response, body: LoginRequest, db: Se
         )
         .first()
     )
-
     if not user or not verify_password(body.password, str(user.password_hash)):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-
     role = (user.permissions or {}).get("role", "viewer") if isinstance(user.permissions, dict) else "viewer"
+    return user, role
+
+
+@app.post("/auth/login", response_model=LoginResponse)
+@limiter.limit("30/minute")
+async def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
+    """Authenticate a browser session and set an HTTP-only cookie."""
+    user, role = _authenticate_user(body, db)
     access_token = create_access_token(data={"sub": user.username, "role": role})
 
     # Set httpOnly cookie. SameSite=lax prevents CSRF on cross-site POST requests
     # while still allowing same-site navigation. Production cookies are secure
     # even when TLS terminates at a trusted reverse proxy.
     response.set_cookie(
-        key="access_token",
+        key=settings.AUTH_COOKIE_NAME,
         value=access_token,
         httponly=True,
-        samesite="lax",
+        samesite=settings.AUTH_COOKIE_SAMESITE,
         secure=settings.is_production,
         max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-        path="/",
+        path=settings.AUTH_COOKIE_PATH,
+        domain=settings.AUTH_COOKIE_DOMAIN,
     )
 
     logger.info("audit login user=%s ip=%s", user.username, request.client.host if request.client else "unknown")
-    return LoginResponse(access_token=access_token, token_type="bearer", role=role)
+    return LoginResponse(role=role)
+
+
+@app.post("/auth/token", response_model=TokenResponse)
+@limiter.limit("30/minute")
+async def issue_api_token(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
+    """Issue a bearer token for supported non-browser API clients."""
+    user, role = _authenticate_user(body, db)
+    access_token = create_access_token(data={"sub": user.username, "role": role})
+    logger.info(
+        "audit api_token_issued user=%s ip=%s", user.username, request.client.host if request.client else "unknown"
+    )
+    return TokenResponse(access_token=access_token, token_type="bearer", role=role)
 
 
 @app.post("/auth/logout")
-async def logout(response: Response, user: Dict = Depends(get_current_user)):
+async def logout(response: Response, user: Dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Revoke the current token and clear the auth cookie."""
-    token = user.get("_token")
-    if token:
-        with _token_blacklist_lock:
-            _token_blacklist.add(token)
-    response.delete_cookie(key="access_token", path="/")
+    token_id = user.get("_token_id")
+    expires_at = user.get("_expires_at")
+    if token_id and expires_at:
+        revoke_token(db, token_id, user.get("username", "unknown"), expires_at)
+    response.delete_cookie(
+        key=settings.AUTH_COOKIE_NAME,
+        path=settings.AUTH_COOKIE_PATH,
+        domain=settings.AUTH_COOKIE_DOMAIN,
+        secure=settings.is_production,
+        httponly=True,
+        samesite=settings.AUTH_COOKIE_SAMESITE,
+    )
     logger.info("audit logout user=%s", user.get("username"))
     return {"success": True, "message": "Logged out successfully"}
 

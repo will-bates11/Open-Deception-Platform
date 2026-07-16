@@ -49,7 +49,7 @@ def login(args):
     password = getpass.getpass("Password: ")
 
     response = requests.post(
-        f"{api_url}/auth/login",
+        f"{api_url}/auth/token",
         json={"username": username, "password": password},
         timeout=10,
     )

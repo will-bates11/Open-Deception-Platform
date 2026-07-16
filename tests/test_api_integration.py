@@ -28,7 +28,7 @@ class TestFullDeployLifecycle(unittest.TestCase):
     def setUp(self):
         self._client_ctx = TestClient(app)
         self.client = self._client_ctx.__enter__()
-        login_resp = self.client.post("/auth/login", json={"username": "admin", "password": "admin123"})
+        login_resp = self.client.post("/auth/token", json={"username": "admin", "password": "admin123"})
         self.auth_headers = {"Authorization": f"Bearer {login_resp.json().get('access_token', '')}"}
         self._deployed_ids = []
 
@@ -125,7 +125,7 @@ class TestAlertsAfterDeployment(unittest.TestCase):
     def setUp(self):
         self._client_ctx = TestClient(app)
         self.client = self._client_ctx.__enter__()
-        login_resp = self.client.post("/auth/login", json={"username": "admin", "password": "admin123"})
+        login_resp = self.client.post("/auth/token", json={"username": "admin", "password": "admin123"})
         self.auth_headers = {"Authorization": f"Bearer {login_resp.json().get('access_token', '')}"}
         self._deployed_ids = []
 
@@ -190,11 +190,11 @@ class TestAuthFlowIntegration(unittest.TestCase):
     def tearDown(self):
         self._client_ctx.__exit__(None, None, None)
 
-    def test_login_returns_valid_jwt_for_subsequent_requests(self):
-        """Login should return a JWT token usable for protected endpoints."""
-        # Step 1: Login as admin
+    def test_api_token_is_valid_for_subsequent_requests(self):
+        """Explicit API-client authentication returns a usable JWT."""
+        # Step 1: Request an API token as admin
         login_resp = self.client.post(
-            "/auth/login",
+            "/auth/token",
             json={"username": "admin", "password": "admin123"},
         )
         self.assertEqual(login_resp.status_code, 200)
@@ -214,10 +214,10 @@ class TestAuthFlowIntegration(unittest.TestCase):
         plugins_resp = self.client.get("/plugins", headers=headers)
         self.assertEqual(plugins_resp.status_code, 200)
 
-    def test_viewer_login_and_access(self):
-        """Viewer role should also be able to log in and access endpoints."""
+    def test_viewer_api_token_and_access(self):
+        """Viewer API clients can request a token and access readable endpoints."""
         login_resp = self.client.post(
-            "/auth/login",
+            "/auth/token",
             json={"username": "viewer", "password": "viewer123"},
         )
         self.assertEqual(login_resp.status_code, 200)
@@ -234,7 +234,7 @@ class TestAuthFlowIntegration(unittest.TestCase):
         from api.auth import ALGORITHM, SECRET_KEY
 
         login_resp = self.client.post(
-            "/auth/login",
+            "/auth/token",
             json={"username": "admin", "password": "admin123"},
         )
         token = login_resp.json()["access_token"]

@@ -243,8 +243,8 @@ Interactive API documentation is available at runtime:
 ### Authentication
 
 ```bash
-# Get a token
-curl -X POST http://localhost:5000/auth/login \
+# Get an explicit API-client token
+curl -X POST http://localhost:5000/auth/token \
   -H "Content-Type: application/json" \
   -d '{"username": "admin", "password": "your-password"}'
 
@@ -257,7 +257,9 @@ curl http://localhost:5000/assets \
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/auth/login` | Authenticate, returns JWT |
+| POST | `/auth/login` | Start an HTTP-only browser cookie session |
+| POST | `/auth/token` | Issue a bearer token for a supported API client |
+| POST | `/auth/logout` | Revoke the current session and clear its cookie |
 | GET | `/assets` | List all deployed honeypots |
 | POST | `/assets` | Deploy a new honeypot |
 | DELETE | `/assets/{asset_id}` | Remove a honeypot by ID |
@@ -300,7 +302,7 @@ The React dashboard (served on port 3000 with Docker Compose) provides:
 - **Top credentials:** table of most frequently attempted username/password pairs
 - **Asset management:** deploy and remove honeypots from the browser
 
-The dashboard uses the API's HTTP-only session cookie. The CLI uses the bearer token returned by the same login endpoint.
+The dashboard uses an HTTP-only session cookie and never receives its JWT in browser JavaScript. The CLI uses the explicit `/auth/token` API-client flow. Logout stores only the token identifier in the shared database until its natural expiry, so revocation survives API restarts and is enforced by every replica using that database.
 
 ---
 

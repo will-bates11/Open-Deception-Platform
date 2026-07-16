@@ -32,7 +32,7 @@ class TestAnalyticsWithoutSQLite(unittest.TestCase):
     def setUp(self):
         self._client_ctx = TestClient(app)
         self.client = self._client_ctx.__enter__()
-        login_resp = self.client.post("/auth/login", json={"username": "admin", "password": "admin123"})
+        login_resp = self.client.post("/auth/token", json={"username": "admin", "password": "admin123"})
         self.auth_headers = {"Authorization": f"Bearer {login_resp.json().get('access_token', '')}"}
 
     def tearDown(self):
@@ -89,7 +89,7 @@ class TestAnalyticsWithSQLiteData(unittest.TestCase):
     def setUp(self):
         self._client_ctx = TestClient(app)
         self.client = self._client_ctx.__enter__()
-        login_resp = self.client.post("/auth/login", json={"username": "admin", "password": "admin123"})
+        login_resp = self.client.post("/auth/token", json={"username": "admin", "password": "admin123"})
         self.auth_headers = {"Authorization": f"Bearer {login_resp.json().get('access_token', '')}"}
 
         # Store original state
@@ -344,7 +344,7 @@ class TestAnalyticsAuth(unittest.TestCase):
         """Analytics endpoints should accept valid JWT tokens."""
         # Login first
         login_resp = self.client.post(
-            "/auth/login",
+            "/auth/token",
             json={"username": "admin", "password": "admin123"},
         )
         self.assertEqual(login_resp.status_code, 200)
@@ -357,7 +357,7 @@ class TestAnalyticsAuth(unittest.TestCase):
     def test_sources_accessible_with_valid_token(self):
         """Sources endpoint should accept valid JWT tokens."""
         login_resp = self.client.post(
-            "/auth/login",
+            "/auth/token",
             json={"username": "admin", "password": "admin123"},
         )
         token = login_resp.json()["access_token"]
@@ -369,7 +369,7 @@ class TestAnalyticsAuth(unittest.TestCase):
     def test_sessions_accessible_with_valid_token(self):
         """Sessions endpoint should accept valid JWT tokens."""
         login_resp = self.client.post(
-            "/auth/login",
+            "/auth/token",
             json={"username": "admin", "password": "admin123"},
         )
         token = login_resp.json()["access_token"]

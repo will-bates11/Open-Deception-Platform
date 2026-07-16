@@ -18,9 +18,13 @@ Configuration status has these meanings:
 | `JWT_SECRET_KEY` | Implemented | Signs session tokens. Production requires a nondefault value of at least 32 characters. |
 | `JWT_ALGORITHM` | Implemented | Selects the JWT signing algorithm. The supported deployment uses `HS256`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Implemented | Controls session-token lifetime. |
+| `AUTH_COOKIE_NAME` | Implemented | Selects the HTTP-only browser session cookie name. |
+| `AUTH_COOKIE_PATH` | Implemented | Restricts the browser session cookie path. The supported default is `/`. |
+| `AUTH_COOKIE_DOMAIN` | Implemented | Optionally shares the browser session cookie across trusted subdomains. Leave unset for host-only cookies. |
+| `AUTH_COOKIE_SAMESITE` | Implemented | Selects `lax`, `strict`, or `none` for browser session cookies. The supported default is `lax`. |
 | `ADMIN_PASSWORD` | Implemented | Seeds the administrator password when the user database is empty. |
 | `VIEWER_PASSWORD` | Implemented | Seeds the viewer password when the user database is empty. |
-| `DATABASE_URL` | Implemented | Selects SQLite or PostgreSQL for users and assets. SQLite also enables the separate `data/events.db` event store. |
+| `DATABASE_URL` | Implemented | Selects shared SQLite or PostgreSQL storage for users, assets, and token revocations. SQLite also enables the separate `data/events.db` event store. |
 | `CORS_ORIGINS` | Implemented | Comma-separated browser origins. Production requires explicit HTTPS origins. |
 | `LOG_FORMAT` | Implemented | Set to `json` for structured application logs. Any other value uses plain text. |
 | `CONFIG_PATH` | Implemented | Selects the YAML file. Only the root `log_level` key is currently consumed. |

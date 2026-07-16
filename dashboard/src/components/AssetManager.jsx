@@ -127,7 +127,6 @@ const AssetManager = ({
   return (
     <div className="asset-manager">
       <div className="asset-manager-header">
-        <h2>Asset Management</h2>
         <div className="asset-manager-actions">
           <button
             className="refresh-assets-btn"

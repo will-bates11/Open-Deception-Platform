@@ -132,7 +132,7 @@ const AlertList = () => {
     <>
       <div className="alert-list">
         <div className="alert-header">
-          <h3>Recent Alerts</h3>
+          <h2>Event stream</h2>
           <div className="alert-count" data-state={dataState.kind}>{countLabel}</div>
         </div>
 

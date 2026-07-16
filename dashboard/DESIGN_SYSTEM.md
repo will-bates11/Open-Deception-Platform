@@ -33,6 +33,7 @@ CSS custom properties cannot be used directly in media query conditions. Breakpo
 
 | Component | Use |
 | --- | --- |
+| `AppShell` | Product identity, responsive navigation, route context, commands, status, and session controls |
 | `Button` | Primary, secondary, danger, ghost, disabled, and loading actions |
 | `Field`, `Input`, `Select`, `Textarea` | Persistent labels, guidance, validation, and errors |
 | `Switch` | Immediate binary preferences or configuration |
@@ -58,6 +59,12 @@ CSS custom properties cannot be used directly in media query conditions. Breakpo
 - Modal and drawer content must include at least one focusable control.
 - Tables must have a caption, even when it is visually hidden.
 - Error messages must explain corrective action and be programmatically connected to their control.
+
+## Application shell
+
+The shell uses persistent expanded navigation on wide screens, a user-controlled collapsed rail on desktop, a compact rail at the 1024 pixel layout, and a modal drawer at 768 pixels and below. Collapsed labels remain available to assistive technology, and active destinations include a check mark and `aria-current` in addition to color.
+
+Operators can open global route search with Ctrl+K or Command+K. Route changes move focus to the main landmark, while the mobile drawer traps focus, closes with Escape, and restores focus to its trigger. The top bar exposes environment, system health, theme, role, and session context without requiring navigation to another page.
 
 ## Verification
 

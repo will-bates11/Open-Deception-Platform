@@ -59,8 +59,6 @@ const SettingsPage = () => {
   return (
     <div className="page-container">
       <div className="settings-page">
-        <h1 className="settings-title">Settings</h1>
-
         {/* Platform Status Section */}
         <div className="settings-section">
           <h2 className="section-title">Platform Status</h2>

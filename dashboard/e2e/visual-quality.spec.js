@@ -74,6 +74,22 @@ test.describe('responsive breakpoint baselines @responsive', () => {
     await expect(page.getByRole('heading', { name: 'Design System', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot(`responsive-design-system-${width}.png`, { fullPage: true });
   });
+
+  test('mobile navigation drawer remains operable', async ({ page }, testInfo) => {
+    const width = testInfo.project.use.viewport.width;
+    test.skip(width > 390, 'Mobile drawer is replaced by persistent navigation at this width.');
+    await installQualityFixture(page);
+    await page.goto('/');
+    const trigger = page.getByRole('button', { name: 'Open navigation menu' });
+    await trigger.click();
+    const drawer = page.getByRole('dialog', { name: 'Navigation' });
+    await expect(drawer).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close navigation panel' })).toBeVisible();
+    await expect(page).toHaveScreenshot(`responsive-navigation-${width}.png`);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
 });
 
 test.describe('component and data-state baselines', () => {
@@ -125,7 +141,7 @@ test.describe('accessibility media readiness', () => {
     await installQualityFixture(page);
     await page.goto('/assets');
     await expect(page.locator('.asset-card')).toHaveCount(3);
-    const durations = await page.locator('.app-container').evaluate((root) => {
+    const durations = await page.locator('.app-shell').evaluate((root) => {
       const values = [];
       for (const element of [root, ...root.querySelectorAll('*')]) {
         const style = getComputedStyle(element);

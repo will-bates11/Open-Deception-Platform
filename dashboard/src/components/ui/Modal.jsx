@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import './Modal.css';
 
-function Modal({ isOpen, onClose, title, children, className = '' }) {
+function Modal({ isOpen, onClose, title, children, className = '', initialFocusRef }) {
   const dialogRef = useRef(null);
   const restoreFocusRef = useRef(null);
   const titleId = useId();
@@ -42,7 +42,7 @@ function Modal({ isOpen, onClose, title, children, className = '' }) {
 
     dialog.addEventListener('keydown', trapFocus);
     document.addEventListener('keydown', handleEsc);
-    first?.focus();
+    (initialFocusRef?.current || first)?.focus();
 
     return () => {
       dialog.removeEventListener('keydown', trapFocus);
@@ -50,7 +50,7 @@ function Modal({ isOpen, onClose, title, children, className = '' }) {
       document.body.style.overflow = '';
       restoreFocusRef.current?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [initialFocusRef, isOpen, onClose]);
 
   if (!isOpen) return null;
 

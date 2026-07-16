@@ -97,7 +97,7 @@ jobs:
         run: |
           docker run --rm --entrypoint /bin/promtool \
             -v "$PWD/monitoring:/etc/prometheus:ro" \
-            prom/prometheus:latest \
+            prom/prometheus:v3.13.1@sha256:3c42b892cf723fa54d2f262c37a0e1f80aa8c8ddb1da7b9b0df9455a35a7f893 \
             check config /etc/prometheus/prometheus.yml
 
   frontend:
@@ -174,29 +174,63 @@ jobs:
       - name: Build API image
         run: docker build -f api/Dockerfile -t odp-api:ci .
 
+      - name: Validate container policies
+        run: python scripts/validate_container_policy.py
+
       - name: Build dashboard image
         run: docker build -f dashboard/Dockerfile -t odp-dashboard:ci dashboard/
 
       - name: Build DNS honeypot image
-        run: docker build -f honeypots/dns_honeypot/Dockerfile -t odp-dns:ci honeypots/dns_honeypot/
+        run: docker build -f honeypots/dns_honeypot/Dockerfile -t odp-dns:ci .
 
       - name: Build FTP honeypot image
-        run: docker build -f honeypots/ftp_honeypot/Dockerfile -t odp-ftp:ci honeypots/ftp_honeypot/
+        run: docker build -f honeypots/ftp_honeypot/Dockerfile -t odp-ftp:ci .
 
       - name: Build HTTP honeypot image
-        run: docker build -f honeypots/http_honeypot/Dockerfile -t odp-http:ci honeypots/http_honeypot/
+        run: docker build -f honeypots/http_honeypot/Dockerfile -t odp-http:ci .
 
       - name: Build MySQL honeypot image
-        run: docker build -f honeypots/mysql_honeypot/Dockerfile -t odp-mysql:ci honeypots/mysql_honeypot/
+        run: docker build -f honeypots/mysql_honeypot/Dockerfile -t odp-mysql:ci .
 
       - name: Build SMTP honeypot image
-        run: docker build -f honeypots/smtp_honeypot/Dockerfile -t odp-smtp:ci honeypots/smtp_honeypot/
+        run: docker build -f honeypots/smtp_honeypot/Dockerfile -t odp-smtp:ci .
 
       - name: Build SSH honeypot image
-        run: docker build -f honeypots/ssh_honeypot/Dockerfile -t odp-ssh:ci honeypots/ssh_honeypot/
+        run: docker build -f honeypots/ssh_honeypot/Dockerfile -t odp-ssh:ci .
 
       - name: Build Telnet honeypot image
-        run: docker build -f honeypots/telnet_honeypot/Dockerfile -t odp-telnet:ci honeypots/telnet_honeypot/
+        run: docker build -f honeypots/telnet_honeypot/Dockerfile -t odp-telnet:ci .
+
+      - name: Verify cached container builds
+        run: |
+          docker build -f api/Dockerfile -t odp-api:ci .
+          docker build -f dashboard/Dockerfile -t odp-dashboard:ci dashboard/
+          for type in dns ftp http mysql smtp ssh telnet; do
+            docker build -f "honeypots/${type}_honeypot/Dockerfile" -t "odp-${type}:ci" .
+          done
+
+      - name: Exercise standalone honeypot images
+        run: >-
+          python scripts/standalone_image_smoke.py
+          odp-dns:ci odp-ftp:ci odp-http:ci odp-mysql:ci
+          odp-smtp:ci odp-ssh:ci odp-telnet:ci
+
+      - name: Report and enforce image sizes
+        run: >-
+          python scripts/check_image_sizes.py
+          odp-api:ci=450 odp-dashboard:ci=100
+          odp-dns:ci=300 odp-ftp:ci=200 odp-http:ci=200
+          odp-mysql:ci=300 odp-smtp:ci=300 odp-ssh:ci=250 odp-telnet:ci=300
+
+      - name: Scan images for fixed high-severity vulnerabilities
+        run: |
+          for image in odp-api:ci odp-dashboard:ci odp-dns:ci odp-ftp:ci odp-http:ci odp-mysql:ci odp-smtp:ci odp-ssh:ci odp-telnet:ci; do
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$HOME/.cache/trivy:/root/.cache/" \
+              aquasec/trivy:0.72.0@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f \
+              image --scanners vuln --ignore-unfixed --exit-code 1 --severity HIGH,CRITICAL "$image"
+          done
 
       - name: Start clean Compose stack
         run: docker compose up -d --build --wait --wait-timeout 180

@@ -9,6 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 BASE_URL = os.getenv("ODP_API_URL", "http://localhost:5000").rstrip("/")
+SMOKE_PORT = int(os.getenv("ODP_SMOKE_PORT", "10000"))
 
 
 def request_json(method: str, path: str, payload: Any = None, token: str | None = None) -> dict[str, Any]:
@@ -48,7 +49,7 @@ def create_asset() -> str:
     response = request_json(
         "POST",
         "/assets",
-        {"type": "http", "config": {"host": "127.0.0.1", "port": 19200}},
+        {"type": "http", "config": {"host": "127.0.0.1", "port": SMOKE_PORT}},
         token,
     )
     asset_id = response.get("data", {}).get("id")

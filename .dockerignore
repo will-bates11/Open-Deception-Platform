@@ -29,3 +29,6 @@ Makefile
 kubernetes/
 examples/
 .pre-commit-config.yaml
+honeypots/**/Dockerfile*
+honeypots/**/requirements.in
+honeypots/**/requirements.lock

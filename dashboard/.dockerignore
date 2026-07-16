@@ -1,7 +1,10 @@
-node_modules
-dist
-build
-coverage
-playwright-report
-test-results
-npm-debug.log*
+*
+!index.html
+!nginx.conf
+!package.json
+!package-lock.json
+!vite.config.js
+!public/
+!public/**
+!src/
+!src/**

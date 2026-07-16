@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { apiFetch } from '../utils/api';
+import { apiFetch, isUnauthorizedError } from '../utils/api';
 import { getCollectionState } from '../utils/dataState';
 import DataState from './ui/DataState';
 
@@ -35,7 +35,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
       const data = (result.data && result.data.sources) || result.data || [];
       setSources(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error('Error fetching source IPs:', err);
+      if (!isUnauthorizedError(err)) console.error('Error fetching source IPs:', err);
       setError(err);
     } finally {
       setLoading(false);

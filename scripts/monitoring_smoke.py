@@ -60,12 +60,12 @@ def wait_for_honeypot() -> None:
 def run() -> None:
     login = request_json(
         "POST",
-        "/auth/login",
+        "/auth/token",
         {"username": "admin", "password": "admin123"},
     )
     token = str(login.get("access_token", ""))
     if not token:
-        raise RuntimeError("Login response did not contain an access token")
+        raise RuntimeError("API token response did not contain an access token")
 
     before = scrape()
     asset_id = ""

@@ -86,10 +86,10 @@ def run() -> None:
         )
         try:
             wait_until_ready(process)
-            login = request_json("POST", "/auth/login", {"username": "admin", "password": "admin123"})
+            login = request_json("POST", "/auth/token", {"username": "admin", "password": "admin123"})
             token = str(login.get("access_token", ""))
             if not token:
-                raise RuntimeError("documented development login did not return an access token")
+                raise RuntimeError("documented API token request did not return an access token")
             assets = request_json("GET", "/assets", token=token)
             if not assets.get("success"):
                 raise RuntimeError(f"authenticated asset listing failed: {assets}")

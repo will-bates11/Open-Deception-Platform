@@ -20,3 +20,35 @@ body {
 code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (forced-colors: active) {
+  button,
+  input,
+  select,
+  a,
+  [role='button'],
+  .asset-card,
+  .stat-card,
+  .chart-card,
+  .analytics-card,
+  .data-state {
+    forced-color-adjust: auto;
+  }
+
+  .status-dot,
+  .status-indicator,
+  .data-state__marker {
+    border: 1px solid CanvasText;
+  }
+}

@@ -35,7 +35,10 @@
     "test:coverage": "vitest run --coverage",
     "lint": "eslint .",
     "e2e": "playwright test",
+    "e2e:visual": "playwright test --config playwright.visual.config.js",
+    "e2e:visual:update": "playwright test --config playwright.visual.config.js --update-snapshots=all",
     "e2e:install": "playwright install --with-deps chromium",
+    "quality:budgets": "node scripts/check-quality-budgets.mjs",
     "audit": "npm audit --omit=dev --audit-level=high"
   }
 }

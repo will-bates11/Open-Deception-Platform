@@ -1,0 +1,32 @@
+# Dashboard quality gates
+
+The dashboard has deterministic visual, responsive, accessibility-media, bundle, loading, rendering, and interaction gates. These checks run independently from the real-platform browser smoke suite so approved UI states do not depend on live event timing or host data.
+
+## Visual baseline policy
+
+`npm run e2e:visual` compares the current dashboard with committed Chromium baselines under `e2e/__screenshots__`. The suite fixes time, timezone, locale, API responses, animation behavior, and test ordering.
+
+Approved full-route baselines cover login, dashboard, assets, alerts, and settings in light and dark themes. Dashboard baselines also cover 320, 390, 768, 1024, 1440, and 1920 pixel widths. Component baselines cover loading, empty, populated, server error, stale, offline, and permission-denied states. Forced-colors and reduced-motion checks protect accessibility media behavior.
+
+When a visual change is intentional:
+
+1. Run `npm run e2e:visual` and inspect the failure diff.
+2. Run `npm run e2e:visual:update` to generate candidate baselines.
+3. Review every changed PNG at its named theme, viewport, route, or state.
+4. Commit only the baselines that match the approved design change.
+
+Never update snapshots only to make CI pass. An unexplained baseline change is a regression until reviewed.
+
+## Performance budgets
+
+`quality-budgets.json` is the source of truth. `npm run quality:budgets` measures the production build in `dist/assets` and fails when raw or gzip JavaScript, CSS, or total asset bytes exceed their limits.
+
+The visual Playwright suite enforces route readiness and route interaction budgets against deterministic fixtures. It also renders 250 assets and 500 alerts, then checks collection readiness and filter interaction latency. These volumes are deliberately above normal compact dashboard views so growth is caught before operator workflows become sluggish.
+
+Budget increases require the same review as a baseline change. The pull request must explain the measured regression, why optimization is not appropriate, and the user impact of the new limit.
+
+## Production smoke policy
+
+The real-platform Playwright suite runs against the production dashboard container and API. Its happy path fails on browser console errors or failed network requests in addition to checking login, dashboard data, settings persistence, and logout.
+
+CI publishes failure screenshots and JUnit results. It does not publish traces, DOM snapshots, videos, session data, or request bodies.

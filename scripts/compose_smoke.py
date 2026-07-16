@@ -34,12 +34,12 @@ def login() -> str:
     """Log in with the documented development administrator account."""
     response = request_json(
         "POST",
-        "/auth/login",
+        "/auth/token",
         {"username": "admin", "password": "admin123"},
     )
     token = response.get("access_token")
     if not token:
-        raise RuntimeError("Login response did not contain an access token")
+        raise RuntimeError("API token response did not contain an access token")
     return str(token)
 
 

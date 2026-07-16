@@ -292,6 +292,8 @@ The `/alerts` endpoint accepts the following query parameters:
 | `source_port` | int | Filter by canonical source port |
 | `session_id` | string | Filter by session |
 
+Viewer responses retain investigation context but replace captured password, credential, token, cookie, authorization, and secret values with `[redacted]`. Administrators receive the original event payload according to the credential-read policy. The same rule applies to the live event stream.
+
 ---
 
 ## Dashboard
@@ -303,7 +305,8 @@ The React dashboard (served on port 3000 with Docker Compose) provides:
 - **Attack type distribution:** pie chart of event types
 - **Top source IPs:** table of most active attacker IPs with protocol breakdown
 - **Top credentials:** table of most frequently attempted username/password pairs
-- **Asset management:** deploy and remove honeypots from the browser
+- **Asset management:** deploy, inspect, filter, clone, export, start, stop, restart, and remove honeypots
+- **Alert investigation:** searchable and restorable views, severity and protocol filtering, pagination, correlation timelines, source/session/asset/protocol pivots, exact timestamps, and safe JSON evidence export
 
 The dashboard uses an HTTP-only session cookie and never receives its JWT in browser JavaScript. The CLI uses the explicit `/auth/token` API-client flow. Logout stores only the token identifier in the shared database until its natural expiry, so revocation survives API restarts and is enforced by every replica using that database.
 

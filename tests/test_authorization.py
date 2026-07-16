@@ -113,6 +113,32 @@ def test_captured_credentials_are_admin_only(client, caplog):
     assert "action=credential_analytics_read" in caplog.text
 
 
+def test_alert_payload_secrets_are_redacted_for_viewers(client):
+    event = {
+        "id": 7,
+        "event_type": "ssh_login_attempt",
+        "data": {
+            "username": "root",
+            "password": "captured-secret",
+            "nested": {"authorization": "Bearer captured-token"},
+        },
+    }
+    with patch("api.app.orchestrator") as mock_orchestrator:
+        _configure_orchestrator(mock_orchestrator)
+        mock_orchestrator.event_bus.get_events.return_value = [event]
+
+        _set_role("viewer")
+        viewer_event = client.get("/alerts").json()["data"]["alerts"][0]
+
+        _set_role("admin")
+        admin_event = client.get("/alerts").json()["data"]["alerts"][0]
+
+    assert viewer_event["data"]["username"] == "root"
+    assert viewer_event["data"]["password"] == "[redacted]"
+    assert viewer_event["data"]["nested"]["authorization"] == "[redacted]"
+    assert admin_event["data"]["password"] == "captured-secret"
+
+
 def test_capacity_status_is_admin_only(client):
     with patch("api.app.orchestrator") as mock_orchestrator:
         _configure_orchestrator(mock_orchestrator)

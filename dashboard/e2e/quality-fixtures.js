@@ -76,9 +76,9 @@ const baseAssets = [
 ];
 
 const baseAlerts = [
-  { id: 'alert-1', honeypot_id: 'http-edge', event_type: 'http_request', honeypot_type: 'http', protocol: 'http', severity: 'high', source_ip: '203.0.113.10', timestamp: '2026-07-15T17:58:00.000Z', message: 'Credential probe against admin portal' },
-  { id: 'alert-2', honeypot_id: 'ssh-admin', event_type: 'ssh_login_attempt', honeypot_type: 'ssh', protocol: 'ssh', severity: 'medium', source_ip: '198.51.100.24', timestamp: '2026-07-15T17:52:00.000Z', message: 'Repeated SSH login attempts' },
-  { id: 'alert-3', honeypot_id: 'ftp-archive', event_type: 'ftp_command', honeypot_type: 'ftp', protocol: 'ftp', severity: 'low', source_ip: '192.0.2.44', timestamp: '2026-07-15T17:45:00.000Z', message: 'FTP directory enumeration' },
+  { id: 'alert-1', honeypot_id: 'http-edge', event_type: 'http_request', honeypot_type: 'http', protocol: 'http', severity: 'high', source_ip: '203.0.113.10', source_port: 55102, session_id: 'session-web-17', timestamp: '2026-07-15T17:58:00.000Z', message: 'Credential probe against admin portal', data: { method: 'POST', path: '/admin/login', username: 'admin', password: 'captured-secret' } },
+  { id: 'alert-2', honeypot_id: 'ssh-admin', event_type: 'ssh_login_attempt', honeypot_type: 'ssh', protocol: 'ssh', severity: 'medium', source_ip: '198.51.100.24', source_port: 44818, session_id: 'session-ssh-22', timestamp: '2026-07-15T17:52:00.000Z', message: 'Repeated SSH login attempts', data: { username: 'root', password: 'toor' } },
+  { id: 'alert-3', honeypot_id: 'ftp-archive', event_type: 'ftp_command', honeypot_type: 'ftp', protocol: 'ftp', severity: 'low', source_ip: '192.0.2.44', source_port: 39211, session_id: 'session-ftp-8', timestamp: '2026-07-15T17:45:00.000Z', message: 'FTP directory enumeration', data: { command: 'LIST /backups' } },
 ];
 
 const capacity = {
@@ -194,7 +194,8 @@ export const installQualityFixture = async (
     } else if (path === '/capacity') {
       await respond(route, 200, { success: true, data: capacity });
     } else if (path === '/alerts') {
-      const alerts = scenario === 'empty' ? [] : (alertCount ? buildAlerts(alertCount) : baseAlerts);
+      let alerts = scenario === 'empty' ? [] : (alertCount ? buildAlerts(alertCount) : baseAlerts);
+      if (role !== 'admin') alerts = alerts.map((event) => ({ ...event, data: event.data ? { ...event.data, password: event.data.password ? '[redacted]' : undefined } : undefined }));
       await respond(route, 200, { success: true, data: { alerts, count: alerts.length, total: alerts.length } });
     } else if (path === '/analytics/sources') {
       await respond(route, 200, { success: true, data: { sources: scenario === 'empty' ? [] : sources } });

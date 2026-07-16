@@ -1,243 +1,240 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Activity, BellRing, BookmarkPlus, ChevronLeft, ChevronRight, CirclePause,
+  CirclePlay, RefreshCw, Search, ShieldAlert, Wifi, WifiOff,
+} from 'lucide-react';
+
 import AlertDetail from './AlertDetail';
 import { apiFetch } from '../utils/api';
 import { getCollectionState } from '../utils/dataState';
+import Button from './ui/Button';
 import DataState from './ui/DataState';
 import './AlertList.css';
 
-// SVG icons for protocol types
-const TypeIcon = ({ type }) => {
-  const t = (type || '').toUpperCase();
-  switch (t) {
-    case 'SSH':
-      return (
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-        </svg>
-      );
-    case 'HTTP':
-    case 'HTTPS':
-      return (
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <circle cx="12" cy="12" r="10"/>
-          <line x1="2" y1="12" x2="22" y2="12"/>
-          <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-        </svg>
-      );
-    case 'FTP':
-      return (
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
-        </svg>
-      );
-    case 'DNS':
-      return (
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <rect x="2" y="2" width="20" height="8" rx="2" ry="2"/>
-          <rect x="2" y="14" width="20" height="8" rx="2" ry="2"/>
-          <line x1="6" y1="6" x2="6.01" y2="6"/>
-          <line x1="6" y1="18" x2="6.01" y2="18"/>
-        </svg>
-      );
-    case 'SMTP':
-      return (
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
-          <polyline points="22,6 12,13 2,6"/>
-        </svg>
-      );
-    default:
-      return (
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
-          <line x1="12" y1="9" x2="12" y2="13"/>
-          <line x1="12" y1="17" x2="12.01" y2="17"/>
-        </svg>
-      );
-  }
+const PAGE_SIZE = 25;
+const SAVED_VIEWS_KEY = 'odp-alert-saved-views';
+const RANGES = {
+  '1h': 60 * 60 * 1000,
+  '6h': 6 * 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
+  all: null,
 };
+const SEVERITY_ORDER = { critical: 4, high: 3, medium: 2, low: 1, unknown: 0 };
 
-const SEVERITY_LEVELS = ['all', 'high', 'medium', 'low'];
+const label = (value) => String(value || 'unknown').replaceAll('_', ' ');
+const protocolFor = (event) => String(event.protocol || event.honeypot_type || 'unknown').toLowerCase();
+const exactTime = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Timestamp unavailable' : date.toLocaleString();
+};
+const relativeTime = (value) => {
+  const milliseconds = Date.now() - new Date(value).getTime();
+  if (!Number.isFinite(milliseconds)) return 'Unknown time';
+  const minutes = Math.max(0, Math.floor(milliseconds / 60000));
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+};
+const eventMessage = (event) => event.message || `${label(event.event_type)}${event.source_ip ? ` from ${event.source_ip}` : ''}`;
 
-const AlertList = () => {
+function readSavedViews() {
+  try {
+    const value = JSON.parse(localStorage.getItem(SAVED_VIEWS_KEY) || '[]');
+    return Array.isArray(value) ? value.slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+export default function AlertList({ role = 'viewer' }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [alerts, setAlerts] = useState([]);
+  const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
-  const [selectedAlert, setSelectedAlert] = useState(null);
-  const [severityFilter, setSeverityFilter] = useState('all');
+  const [assetError, setAssetError] = useState(null);
+  const [paused, setPaused] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [savedViews, setSavedViews] = useState(readSavedViews);
+
+  const query = searchParams.get('q') || '';
+  const severity = searchParams.get('severity') || 'all';
+  const protocol = searchParams.get('protocol') || 'all';
+  const status = searchParams.get('status') || 'all';
+  const range = RANGES[searchParams.get('range')] === undefined ? '24h' : searchParams.get('range');
+  const sort = searchParams.get('sort') || 'newest';
+  const page = Math.max(1, Number(searchParams.get('page')) || 1);
+  const selectedId = searchParams.get('event');
+
+  const updateParams = useCallback((updates, replace = false) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      Object.entries(updates).forEach(([key, value]) => {
+        if (value == null || value === '' || value === 'all' || (key === 'page' && value === 1)) next.delete(key);
+        else next.set(key, String(value));
+      });
+      if (!Object.hasOwn(updates, 'page') && Object.keys(updates).some((key) => key !== 'event')) next.delete('page');
+      return next;
+    }, { replace });
+  }, [setSearchParams]);
 
   const fetchAlerts = useCallback(async () => {
     setRefreshing(true);
+    const rangeMs = RANGES[range];
+    const params = new URLSearchParams({ limit: '500' });
+    if (rangeMs) params.set('time_from', new Date(Date.now() - rangeMs).toISOString());
     try {
-      const result = await apiFetch('/alerts?limit=50');
-      const alertData = (result.data && result.data.alerts) || [];
-      setAlerts(alertData);
+      const result = await apiFetch(`/alerts?${params}`);
+      setAlerts(Array.isArray(result.data?.alerts) ? result.data.alerts : []);
       setError(null);
-    } catch (err) {
-      setError(err);
+      setLastUpdated(new Date());
+    } catch (requestError) {
+      setError(requestError);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
+  }, [range]);
+
+  const fetchAssets = useCallback(async () => {
+    try {
+      const result = await apiFetch('/assets');
+      setAssets(Array.isArray(result.data?.assets) ? result.data.assets : []);
+      setAssetError(null);
+    } catch (requestError) {
+      setAssetError(requestError);
+    }
   }, []);
 
+  useEffect(() => { fetchAlerts(); }, [fetchAlerts]);
+  useEffect(() => { fetchAssets(); }, [fetchAssets]);
   useEffect(() => {
-    fetchAlerts();
-    const interval = setInterval(fetchAlerts, 10000);
-    return () => clearInterval(interval);
-  }, [fetchAlerts]);
+    if (paused) return undefined;
+    const timer = window.setInterval(fetchAlerts, 10000);
+    return () => window.clearInterval(timer);
+  }, [fetchAlerts, paused]);
 
-  const getSeverityColor = (severity) => {
-    switch (severity) {
-      case 'high': return '#b91c1c';
-      case 'medium': return '#92400e';
-      case 'low': return '#166534';
-      default: return '#4b5563';
-    }
-  };
+  const protocols = useMemo(() => [...new Set(alerts.map(protocolFor))].sort(), [alerts]);
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return alerts
+      .filter((event) => severity === 'all' || event.severity === severity)
+      .filter((event) => protocol === 'all' || protocolFor(event) === protocol)
+      .filter((event) => status === 'all' || (event.status || 'new') === status)
+      .filter((event) => !needle || [eventMessage(event), event.source_ip, event.session_id, event.honeypot_id, event.event_type]
+        .some((value) => String(value || '').toLowerCase().includes(needle)))
+      .sort((a, b) => {
+        if (sort === 'oldest') return new Date(a.timestamp) - new Date(b.timestamp);
+        if (sort === 'severity') return (SEVERITY_ORDER[b.severity] || 0) - (SEVERITY_ORDER[a.severity] || 0);
+        return new Date(b.timestamp) - new Date(a.timestamp);
+      });
+  }, [alerts, protocol, query, severity, sort, status]);
 
-  const formatTimestamp = (timestamp) => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diffMs = now - date;
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
-
-    if (diffMins < 1) return 'Just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    return `${diffDays}d ago`;
-  };
-
-  const getAlertMessage = (alert) => {
-    if (alert.message) return alert.message;
-    const eventType = (alert.event_type || 'unknown').replace(/_/g, ' ');
-    const source = alert.source_ip ? ` from ${alert.source_ip}` : '';
-    return `${eventType}${source}`;
-  };
-
-  const filteredAlerts = severityFilter === 'all'
-    ? alerts
-    : alerts.filter((a) => a.severity === severityFilter);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const visible = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const selectedAlert = alerts.find((event) => String(event.id) === selectedId) || null;
   const dataState = getCollectionState({ loading, error, hasData: alerts.length > 0 });
-  const canRenderAlerts = ['ready', 'partial'].includes(dataState.kind);
-  const countLabel = ['ready', 'partial', 'empty'].includes(dataState.kind)
-    ? `${alerts.length} alerts`
-    : 'Unavailable';
+  const canRender = ['ready', 'partial'].includes(dataState.kind);
+  const highCount = filtered.filter((event) => ['critical', 'high'].includes(event.severity)).length;
+  const sourceCount = new Set(filtered.map((event) => event.source_ip).filter(Boolean)).size;
+
+  const saveView = () => {
+    const saved = {
+      id: `${Date.now()}`,
+      name: `View ${savedViews.length + 1}`,
+      params: Object.fromEntries([...searchParams.entries()].filter(([key]) => !['event', 'page'].includes(key))),
+    };
+    const next = [...savedViews, saved].slice(-6);
+    setSavedViews(next);
+    localStorage.setItem(SAVED_VIEWS_KEY, JSON.stringify(next));
+  };
+
+  const applyPivot = (key, value) => {
+    const updates = { event: null, page: 1 };
+    if (key === 'source') updates.q = value;
+    if (key === 'session') updates.q = value;
+    if (key === 'asset') updates.q = value;
+    if (key === 'protocol') updates.protocol = value;
+    updateParams(updates);
+  };
 
   return (
-    <>
-      <div className="alert-list">
-        <div className="alert-header">
-          <h2>Event stream</h2>
-          <div className="alert-count" data-state={dataState.kind}>{countLabel}</div>
+    <div className="investigation-workspace">
+      <header className="investigation-hero">
+        <div>
+          <span className="eyebrow">Detection operations</span>
+          <h2>Alert Investigation</h2>
+          <p>Triage captured activity, correlate related events, and preserve the exact evidence behind each decision.</p>
+        </div>
+        <div className="stream-controls">
+          <span className={`stream-state stream-state--${error ? 'degraded' : paused ? 'paused' : 'live'}`}>
+            {error ? <WifiOff aria-hidden="true" /> : paused ? <CirclePause aria-hidden="true" /> : <Wifi aria-hidden="true" />}
+            {error ? 'Refresh degraded' : paused ? 'Queue paused' : 'Polling live'}
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => setPaused((value) => !value)} leadingIcon={paused ? <CirclePlay /> : <CirclePause />}>
+            {paused ? 'Resume' : 'Pause'}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={fetchAlerts} loading={refreshing} leadingIcon={<RefreshCw />}>Refresh</Button>
+        </div>
+      </header>
+
+      <section className="investigation-metrics" aria-label="Current investigation summary">
+        <div><BellRing aria-hidden="true" /><span><strong>{filtered.length}</strong><small>Matching events</small></span></div>
+        <div><ShieldAlert aria-hidden="true" /><span><strong>{highCount}</strong><small>High priority</small></span></div>
+        <div><Activity aria-hidden="true" /><span><strong>{sourceCount}</strong><small>Unique sources</small></span></div>
+        <div><Wifi aria-hidden="true" /><span><strong>{lastUpdated ? relativeTime(lastUpdated) : 'Pending'}</strong><small>Last synchronized</small></span></div>
+      </section>
+
+      <section className="investigation-console" aria-label="Alert queue">
+        <div className="queue-toolbar">
+          <label className="queue-search"><Search aria-hidden="true" /><span className="sr-only">Search events</span><input value={query} onChange={(event) => updateParams({ q: event.target.value })} placeholder="Search source, session, asset, or event" /></label>
+          <label><span>Severity</span><select value={severity} onChange={(event) => updateParams({ severity: event.target.value })}><option value="all">All severities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label><span>Protocol</span><select value={protocol} onChange={(event) => updateParams({ protocol: event.target.value })}><option value="all">All protocols</option>{protocols.map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label>
+          <label><span>Status</span><select value={status} onChange={(event) => updateParams({ status: event.target.value })}><option value="all">All statuses</option><option value="new">New</option><option value="reviewing">Reviewing</option><option value="resolved">Resolved</option></select></label>
+          <label><span>Time range</span><select value={range} onChange={(event) => updateParams({ range: event.target.value })}><option value="1h">Last hour</option><option value="6h">Last 6 hours</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="all">All retained</option></select></label>
+          <label><span>Sort</span><select value={sort} onChange={(event) => updateParams({ sort: event.target.value })}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="severity">Priority first</option></select></label>
+          <Button variant="ghost" size="sm" onClick={saveView} leadingIcon={<BookmarkPlus />}>Save view</Button>
         </div>
 
-        {dataState.kind === 'partial' && (
-          <DataState state={dataState} onRetry={fetchAlerts} compact />
+        {savedViews.length > 0 && <div className="saved-views" aria-label="Saved alert views"><span>Saved views</span>{savedViews.map((view) => <button key={view.id} type="button" onClick={() => setSearchParams(view.params)}>{view.name}</button>)}</div>}
+        {dataState.kind === 'partial' && <DataState state={dataState} onRetry={fetchAlerts} compact />}
+        {assetError && canRender && <p className="context-warning">Asset context is temporarily unavailable. Event evidence remains available.</p>}
+
+        {!canRender ? (
+          <DataState state={dataState} onRetry={fetchAlerts} emptyTitle="No alerts recorded" emptyDescription="The platform is online and no honeypot events were recorded in this time range." />
+        ) : filtered.length === 0 ? (
+          <div className="queue-empty"><Search aria-hidden="true" /><h2>No events match this view</h2><p>Clear or broaden the active filters to return to the live queue.</p><Button variant="secondary" onClick={() => setSearchParams({})}>Clear filters</Button></div>
+        ) : (
+          <div className="event-table-wrap" role="region" aria-label="Investigation event table" tabIndex="0">
+            <table className="event-table">
+              <thead><tr><th>Priority</th><th>Event</th><th>Source</th><th>Protocol</th><th>Asset</th><th>Status</th><th>Owner</th><th>Observed</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>{visible.map((event) => (
+                <tr key={`${event.id}-${event.timestamp}`}>
+                  <td data-label="Priority"><span className={`severity-mark severity-mark--${event.severity || 'unknown'}`}><span aria-hidden="true" />{event.severity || 'unknown'}</span></td>
+                  <td data-label="Event"><button type="button" className="event-link" aria-label={`Open ${label(event.event_type)} details`} onClick={() => updateParams({ event: event.id }, true)}><strong>{label(event.event_type)}</strong><small>{eventMessage(event)}</small></button></td>
+                  <td data-label="Source"><code>{event.source_ip || 'Unknown'}</code>{event.source_port && <small>:{event.source_port}</small>}</td>
+                  <td data-label="Protocol"><span className={`protocol-chip protocol-chip--${protocolFor(event)}`}>{protocolFor(event)}</span></td>
+                  <td data-label="Asset"><code title={event.honeypot_id}>{event.honeypot_id || 'Unassigned'}</code></td>
+                  <td data-label="Status"><span className="triage-status"><span aria-hidden="true" />{event.status || 'New'}</span></td>
+                  <td data-label="Owner">{event.owner || event.assignee || 'Unassigned'}</td>
+                  <td data-label="Observed"><time dateTime={event.timestamp} title={exactTime(event.timestamp)}>{relativeTime(event.timestamp)}</time></td>
+                  <td><Button variant="ghost" size="sm" onClick={() => updateParams({ event: event.id }, true)} aria-label={`Investigate ${eventMessage(event)}`}>Investigate</Button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
         )}
 
-        {!canRenderAlerts ? (
-          <DataState
-            state={dataState}
-            onRetry={fetchAlerts}
-            emptyTitle="No alerts recorded"
-            emptyDescription="The platform is online and no honeypot events have been recorded yet."
-          />
-        ) : (
-          <>
-          <div className="severity-filters" role="group" aria-label="Filter by severity">
-          {SEVERITY_LEVELS.map((level) => (
-            <button
-              key={level}
-              className={`severity-filter-btn${severityFilter === level ? ' active' : ''}${level !== 'all' ? ` sev-${level}` : ''}`}
-              onClick={() => setSeverityFilter(level)}
-              aria-pressed={severityFilter === level}
-            >
-              {level.charAt(0).toUpperCase() + level.slice(1)}
-            </button>
-          ))}
-          </div>
+        {canRender && filtered.length > 0 && <footer className="queue-pagination"><span>Showing {(safePage - 1) * PAGE_SIZE + 1} to {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}</span><div><Button variant="ghost" size="sm" disabled={safePage === 1} onClick={() => updateParams({ page: safePage - 1 })} leadingIcon={<ChevronLeft />}>Previous</Button><span>Page {safePage} of {pageCount}</span><Button variant="ghost" size="sm" disabled={safePage === pageCount} onClick={() => updateParams({ page: safePage + 1 })} trailingIcon={<ChevronRight />}>Next</Button></div></footer>}
+      </section>
 
-          {filteredAlerts.length === 0 ? (
-          <div className="no-alerts">
-            <div className="no-alerts-icon">
-              <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-              </svg>
-            </div>
-            <div>{alerts.length > 0 ? 'No alerts match this filter' : 'No alerts available'}</div>
-            <div className="no-alerts-subtitle">Your honeypots are monitoring for threats</div>
-          </div>
-        ) : (
-          <div className="alerts-container">
-            {filteredAlerts.map((alert) => (
-              <div
-                key={alert.id}
-                className="alert-item alert-item-clickable"
-                onClick={() => setSelectedAlert(alert)}
-                role="button"
-                tabIndex={0}
-                aria-label={`View details for ${getAlertMessage(alert)}`}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setSelectedAlert(alert);
-                  }
-                }}
-              >
-                <div className="alert-icon">
-                  <TypeIcon type={alert.honeypot_type || alert.type} />
-                </div>
-
-                <div className="alert-content">
-                  <div className="alert-main">
-                    <div className="alert-message">{getAlertMessage(alert)}</div>
-                    <div
-                      className="alert-severity"
-                      style={{ color: getSeverityColor(alert.severity) }}
-                    >
-                      {(alert.severity || 'unknown').toUpperCase()}
-                    </div>
-                  </div>
-
-                  <div className="alert-meta">
-                    <span className="alert-type">
-                      {(alert.honeypot_type || alert.type || '').toUpperCase()}
-                    </span>
-                    <span className="alert-ip">{alert.source_ip}</span>
-                    <span className="alert-time">{formatTimestamp(alert.timestamp)}</span>
-                  </div>
-                </div>
-
-                <div className="alert-chevron" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-                    <polyline points="9 18 15 12 9 6"/>
-                  </svg>
-                </div>
-              </div>
-            ))}
-          </div>
-          )}
-          </>
-        )}
-
-        <div className="alert-footer">
-          <button className="view-all-btn" onClick={fetchAlerts} disabled={refreshing}>
-            {refreshing ? 'Refreshing...' : 'Refresh Alerts'}
-          </button>
-        </div>
-      </div>
-
-      <AlertDetail
-        alert={selectedAlert}
-        onClose={() => setSelectedAlert(null)}
-      />
-    </>
+      <AlertDetail alert={selectedAlert} events={alerts} assets={assets} role={role} onClose={() => updateParams({ event: null }, true)} onPivot={applyPivot} />
+    </div>
   );
-};
-
-export default AlertList;
+}

@@ -11,6 +11,7 @@ MUTATION_CASES = (
     ("POST", "/assets", {"type": "http", "config": {"port": 8080}}, "asset_deploy"),
     ("DELETE", "/assets/asset-1", None, "asset_remove"),
     ("PUT", "/assets/asset-1/config", {"port": 8081}, "asset_config_update"),
+    ("POST", "/assets/asset-1/actions/restart", None, "asset_restart"),
     ("POST", "/plugins/sample/enable", None, "plugin_enable"),
     ("POST", "/plugins/sample/disable", None, "plugin_disable"),
 )
@@ -45,6 +46,7 @@ def _configure_orchestrator(mock_orchestrator) -> None:
     mock_orchestrator.deploy_asset.return_value = {"id": "asset-1", "status": "running"}
     mock_orchestrator.remove_asset.return_value = {"id": "asset-1"}
     mock_orchestrator.update_asset_config.return_value = {"id": "asset-1", "port": 8081}
+    mock_orchestrator.control_asset.return_value = {"id": "asset-1", "status": "running"}
     mock_orchestrator.plugin_manager.get_plugins.return_value = []
     mock_orchestrator.event_bus.get_events.return_value = []
     mock_orchestrator.event_bus.event_count = 0

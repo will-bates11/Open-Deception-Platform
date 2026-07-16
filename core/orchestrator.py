@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -198,6 +199,7 @@ class Orchestrator:
                 "config": cfg,
                 "owner": (actor or {}).get("username"),
                 "owner_role": (actor or {}).get("role"),
+                "created_at": datetime.now(timezone.utc).isoformat(),
             }
 
             # Deploy asset
@@ -239,6 +241,63 @@ class Orchestrator:
     def get_capacity_status(self, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Return the same capacity evaluation used by deployment admission."""
         return self.capacity_evaluator.status(self.asset_manager.assets, actor)
+
+    def control_asset(self, asset_id: str, action: str) -> Dict[str, Any]:
+        """Apply a runtime lifecycle action and persist the resulting state."""
+        with self._asset_lock:
+            asset = self.asset_manager.get_asset(asset_id)
+            if not asset:
+                raise OrchestratorError(f"Asset {asset_id} not found")
+            runtime = self.honeypot_factory.get_honeypot(asset_id)
+            if runtime is None:
+                raise OrchestratorError(f"Asset {asset_id} has no active honeypot runtime")
+            if action not in {"start", "stop", "restart"}:
+                raise DeploymentError(f"Unsupported asset action: {action}")
+
+            current_status = str(getattr(runtime, "status", asset.get("status", "unknown")))
+            if action == "stop" and current_status == "stopped":
+                return asset
+            if action == "start" and current_status == "running":
+                return asset
+
+            previous = copy.deepcopy(asset)
+            try:
+                if action in {"stop", "restart"} and current_status == "running":
+                    runtime.stop()
+                if action in {"start", "restart"}:
+                    runtime.start()
+            except Exception as error:
+                failed = copy.deepcopy(previous)
+                failed["status"] = str(getattr(runtime, "status", "error"))
+                failed["last_updated"] = datetime.now(timezone.utc).isoformat()
+                failed["last_action"] = f"{action}_failed"
+                try:
+                    self.asset_manager.update_asset(asset_id, failed)
+                except Exception as persistence_error:
+                    raise OrchestratorError(
+                        f"Asset {action} failed and runtime state could not be persisted: {persistence_error}"
+                    ) from persistence_error
+                raise DeploymentError(f"Asset {action} failed: {error}") from error
+
+            updated = copy.deepcopy(asset)
+            updated["status"] = str(getattr(runtime, "status", "running" if action != "stop" else "stopped"))
+            updated["last_updated"] = datetime.now(timezone.utc).isoformat()
+            updated["last_action"] = action
+            try:
+                return self.asset_manager.update_asset(asset_id, updated)
+            except Exception as persistence_error:
+                try:
+                    if previous.get("status") == "running" and getattr(runtime, "status", None) != "running":
+                        runtime.start()
+                    elif previous.get("status") == "stopped" and getattr(runtime, "status", None) != "stopped":
+                        runtime.stop()
+                except Exception as rollback_error:
+                    raise OrchestratorError(
+                        f"Asset {action} could not be persisted and runtime rollback failed: {rollback_error}"
+                    ) from rollback_error
+                raise OrchestratorError(
+                    f"Asset {action} could not be persisted; previous runtime state restored: {persistence_error}"
+                ) from persistence_error
 
     def remove_asset(self, asset_id: str) -> Dict[str, Any]:
         """

@@ -56,7 +56,7 @@ describe('role-aware asset controls', () => {
     );
 
     expect(html).toContain('Showing saved data');
-    expect(html).toContain('HTTP Honeypot');
+    expect(html).toContain('HTTP honeypot');
     expect(html).toContain('Deployed Assets (1)');
   });
 });

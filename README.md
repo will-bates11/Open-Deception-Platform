@@ -264,6 +264,8 @@ curl http://localhost:5000/assets \
 | GET | `/assets` | List all deployed honeypots |
 | POST | `/assets` | Deploy a new honeypot |
 | DELETE | `/assets/{asset_id}` | Remove a honeypot by ID |
+| POST | `/assets/{asset_id}/actions/{action}` | Start, stop, or restart a honeypot runtime |
+| PUT | `/assets/{asset_id}/config` | Validate and atomically replace an asset configuration |
 | GET | `/alerts` | Query recorded events (supports filtering) |
 | GET | `/alerts/stream` | Server-Sent Events stream of live alerts |
 | GET | `/analytics/credentials` | Top username/password combinations |

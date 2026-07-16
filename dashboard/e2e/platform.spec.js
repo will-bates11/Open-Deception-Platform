@@ -1,8 +1,16 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-const API_URL = process.env.PLAYWRIGHT_API_URL || 'http://127.0.0.1:5000';
-const TEST_PORT = 10009;
+const API_URL = process.env.PLAYWRIGHT_API_URL || 'http://localhost:5000';
+const TEST_PROTOCOLS = [
+  { type: 'http', label: 'HTTP', port: 10000 },
+  { type: 'ftp', label: 'FTP', port: 10001 },
+  { type: 'ssh', label: 'SSH', port: 10002 },
+  { type: 'dns', label: 'DNS', port: 10003 },
+  { type: 'smtp', label: 'SMTP', port: 10004 },
+  { type: 'mysql', label: 'MySQL', port: 10005 },
+  { type: 'telnet', label: 'Telnet', port: 10006 },
+];
 
 const login = async (page) => {
   await page.goto('/login');
@@ -132,19 +140,27 @@ test.describe('real platform smoke coverage', () => {
 
   test('asset lifecycle produces an alert that can be investigated', async ({ page }) => {
     await login(page);
-    await removeAssetsOnPort(page, TEST_PORT);
+    for (const protocol of TEST_PROTOCOLS) await removeAssetsOnPort(page, protocol.port);
 
     try {
       await page.getByRole('link', { name: 'Assets', exact: true }).click();
-      await page.getByRole('button', { name: 'Deploy New Asset' }).click();
-      await page.getByRole('combobox').selectOption('http');
-      await page.getByRole('spinbutton').fill(String(TEST_PORT));
-      await page.getByRole('button', { name: 'Deploy', exact: true }).click();
-      await expect(page.getByText('Successfully deployed http honeypot')).toBeVisible();
+      for (const protocol of TEST_PROTOCOLS) {
+        await page.getByRole('button', { name: 'Deploy New Asset' }).click();
+        await page.getByRole('radio', { name: new RegExp(protocol.label) }).click();
+        await page.getByRole('button', { name: 'Continue' }).click();
+        await page.getByRole('spinbutton', { name: 'Listener port' }).fill(String(protocol.port));
+        await page.getByRole('button', { name: 'Continue' }).click();
+        await expect(page.getByText('Preflight passed')).toBeVisible();
+        await page.getByRole('button', { name: 'Deploy asset' }).click();
+        await expect(page.getByText(`Successfully deployed ${protocol.type} honeypot`)).toBeVisible();
+      }
 
-      const assetCard = page.locator('.asset-card').filter({ hasText: String(TEST_PORT) });
+      const assetCard = page.locator('.asset-card').filter({ hasText: String(TEST_PROTOCOLS[0].port) });
       await expect(assetCard).toBeVisible();
-      await page.request.get(`http://127.0.0.1:${TEST_PORT}/issue-42-smoke`);
+      await assetCard.getByRole('button', { name: 'Restart' }).click();
+      await page.getByRole('button', { name: 'Confirm restart' }).click();
+      await expect(page.getByText('restart completed for 1 asset')).toBeVisible();
+      await page.request.get(`http://127.0.0.1:${TEST_PROTOCOLS[0].port}/issue-55-smoke`);
 
       await page.getByRole('link', { name: 'Alerts' }).click();
       await page.getByRole('button', { name: 'Refresh Alerts' }).click();
@@ -156,12 +172,12 @@ test.describe('real platform smoke coverage', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       await page.getByRole('link', { name: 'Assets', exact: true }).click();
-      const refreshedCard = page.locator('.asset-card').filter({ hasText: String(TEST_PORT) });
-      page.once('dialog', (dialog) => dialog.accept());
+      const refreshedCard = page.locator('.asset-card').filter({ hasText: String(TEST_PROTOCOLS[0].port) });
       await refreshedCard.getByRole('button', { name: 'Remove' }).click();
-      await expect(page.getByText(/Successfully removed asset/)).toBeVisible();
+      await page.getByRole('button', { name: 'Confirm remove' }).click();
+      await expect(page.getByText('Successfully removed 1 asset')).toBeVisible();
     } finally {
-      await removeAssetsOnPort(page, TEST_PORT);
+      for (const protocol of TEST_PROTOCOLS) await removeAssetsOnPort(page, protocol.port);
     }
   });
 

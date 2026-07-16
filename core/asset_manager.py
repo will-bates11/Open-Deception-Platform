@@ -113,6 +113,8 @@ class AssetManager:
                             if row.owner and isinstance(row.owner.permissions, dict)
                             else None
                         ),
+                        "created_at": row.created_at.isoformat() if row.created_at else None,
+                        "last_updated": row.updated_at.isoformat() if row.updated_at else None,
                     }
                 self.logger.info(f"Loaded {len(self.assets)} assets from database")
             finally:

@@ -68,6 +68,17 @@ class TestEventBus(unittest.TestCase):
         self.event_bus.publish(self._make_event())
         self.assertEqual(self.event_bus.event_count, 2)
 
+    def test_filter_and_count_events_by_honeypot_id(self):
+        self.event_bus.publish(self._make_event(honeypot_id="asset-1"))
+        self.event_bus.publish(self._make_event(honeypot_id="asset-2"))
+        self.event_bus.publish(self._make_event(honeypot_id="asset-1", event_type="ssh_login_attempt"))
+
+        events = self.event_bus.get_events(limit=10, honeypot_id="asset-1")
+
+        self.assertEqual(len(events), 2)
+        self.assertTrue(all(event["honeypot_id"] == "asset-1" for event in events))
+        self.assertEqual(self.event_bus.count_events(honeypot_id="asset-1"), 2)
+
     def test_ring_buffer_max_size(self):
         """Test that the ring buffer enforces max size of 1000."""
         for i in range(1100):

@@ -634,6 +634,31 @@ async def delete_asset(request: Request, asset_id: str, user: Dict = Depends(req
     return await _do_remove_asset(request, asset_id, user)
 
 
+@app.post("/assets/{asset_id}/actions/{action}", response_model=ApiResponse)
+@limiter.limit("120/minute")
+async def control_asset(
+    request: Request,
+    asset_id: str,
+    action: str,
+    user: Dict = Depends(require_assets_manage),
+):
+    """Start, stop, or restart an existing asset runtime."""
+    if action not in {"start", "stop", "restart"}:
+        raise HTTPException(status_code=422, detail="Unsupported asset action")
+    try:
+        result = orchestrator.control_asset(asset_id, action)
+        _audit_admin_success(request, user, f"asset_{action}", asset_id)
+        return ApiResponse(success=True, message=f"Asset {asset_id} {action} completed successfully", data=result)
+    except DeploymentError as e:
+        raise HTTPException(status_code=400, detail={"code": "asset_action_failed", "message": str(e)})
+    except OrchestratorError as e:
+        if "not found" in str(e):
+            raise HTTPException(status_code=404, detail={"code": "asset_not_found", "message": str(e)})
+        raise HTTPException(status_code=409, detail={"code": "asset_runtime_unavailable", "message": str(e)})
+    except Exception as e:
+        raise _internal_error(e, "Error controlling asset")
+
+
 @app.post("/assets/deploy", response_model=ApiResponse, deprecated=True)
 @limiter.limit("120/minute")
 async def deploy_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
@@ -721,6 +746,7 @@ async def get_alerts(
     request: Request,
     limit: int = Query(default=50, ge=1, le=500, description="Maximum number of alerts to return"),
     offset: int = Query(default=0, ge=0, description="Number of alerts to skip"),
+    honeypot_id: Optional[str] = Query(default=None, description="Filter by exact honeypot identifier"),
     event_type: Optional[str] = Query(default=None, description="Filter by event type"),
     honeypot_type: Optional[str] = Query(default=None, description="Filter by honeypot type"),
     protocol: Optional[str] = Query(default=None, description="Filter by canonical protocol"),
@@ -734,7 +760,7 @@ async def get_alerts(
 ):
     """Get recent alerts/events with optional filtering."""
     try:
-        events = orchestrator.event_bus.get_events(
+        event_filters = dict(
             limit=limit,
             offset=offset,
             event_type=event_type,
@@ -747,23 +773,17 @@ async def get_alerts(
             source_port=source_port,
             session_id=session_id,
         )
+        if honeypot_id:
+            event_filters["honeypot_id"] = honeypot_id
+        events = orchestrator.event_bus.get_events(**event_filters)
+        count_filters = {key: value for key, value in event_filters.items() if key not in {"limit", "offset"}}
         return {
             "success": True,
             "message": "Alerts retrieved successfully",
             "data": {
                 "alerts": events,
                 "count": len(events),
-                "total": orchestrator.event_bus.count_events(
-                    event_type=event_type,
-                    honeypot_type=honeypot_type,
-                    protocol=protocol,
-                    severity=severity,
-                    time_from=time_from,
-                    time_to=time_to,
-                    source_ip=source_ip,
-                    source_port=source_port,
-                    session_id=session_id,
-                ),
+                "total": orchestrator.event_bus.count_events(**count_filters),
             },
         }
     except Exception as e:

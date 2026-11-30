@@ -1,5 +1,6 @@
 import copy
 import importlib.util
+import json
 import logging
 import os
 import queue
@@ -57,10 +58,21 @@ class Plugin:
         pass
 
 
+class PluginNotFoundError(PluginError):
+    """Raised when an operation names a plugin that is not loaded."""
+
+    def __init__(self, name: str):
+        super().__init__(f"Plugin {name} not found")
+        self.name = name
+
+
 class PluginManager:
-    def __init__(self, plugin_dir: Optional[str] = None):
+    def __init__(self, plugin_dir: Optional[str] = None, state_path: Optional[Path] = None):
         self.logger = logging.getLogger(__name__)
         self.plugin_dir = Path(plugin_dir) if plugin_dir else Path("plugins")
+        # Names of plugins an administrator disabled. Persisted so that, for
+        # example, a disabled SIEM forwarder stays disabled across restarts.
+        self._state_path = state_path
         self.plugins: Dict[str, Plugin] = {}
         # Plugin hooks may block on network I/O (for example a SIEM webhook).
         # They run on a dedicated worker fed by a bounded queue, so the threads
@@ -72,6 +84,34 @@ class PluginManager:
         self.failed = 0
         self.dropped = 0
         self._load_plugins()
+        self._apply_saved_state()
+
+    def _apply_saved_state(self) -> None:
+        if self._state_path is None:
+            return
+        try:
+            disabled = json.loads(self._state_path.read_text(encoding="utf-8")).get("disabled", [])
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, AttributeError) as error:
+            self.logger.warning(f"Ignoring unreadable plugin state {self._state_path}: {error}")
+            return
+        for name in disabled:
+            plugin = self.plugins.get(str(name))
+            if plugin:
+                plugin.enabled = False
+
+    def _save_state(self) -> None:
+        if self._state_path is None:
+            return
+        disabled = sorted(name for name, plugin in self.plugins.items() if not plugin.enabled)
+        try:
+            self._state_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self._state_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"disabled": disabled}), encoding="utf-8")
+            temporary.replace(self._state_path)
+        except OSError as error:
+            self.logger.error(f"Failed to persist plugin state to {self._state_path}: {error}")
 
     @staticmethod
     def _queue_size() -> int:
@@ -236,29 +276,39 @@ class PluginManager:
         """Get all loaded plugins."""
         return list(self.plugins.values())
 
-    def enable_plugin(self, name: str) -> None:
-        """Enable a plugin."""
+    def _set_enabled(self, name: str, enabled: bool) -> bool:
         plugin = self.get_plugin(name)
-        if plugin:
-            plugin.enabled = True
-            self.logger.info(f"Enabled plugin {name}")
-        else:
-            self.logger.warning(f"Plugin {name} not found")
+        if plugin is None:
+            raise PluginNotFoundError(name)
+        changed = plugin.enabled != enabled
+        plugin.enabled = enabled
+        if changed:
+            self._save_state()
+            self.logger.info(f"{'Enabled' if enabled else 'Disabled'} plugin {name}")
+        return changed
 
-    def disable_plugin(self, name: str) -> None:
-        """Disable a plugin."""
-        plugin = self.get_plugin(name)
-        if plugin:
-            plugin.enabled = False
-            self.logger.info(f"Disabled plugin {name}")
-        else:
-            self.logger.warning(f"Plugin {name} not found")
+    def enable_plugin(self, name: str) -> bool:
+        """Enable a plugin. Returns whether the state changed.
+
+        Raises:
+            PluginNotFoundError: If no plugin with that name is loaded.
+        """
+        return self._set_enabled(name, True)
+
+    def disable_plugin(self, name: str) -> bool:
+        """Disable a plugin. Returns whether the state changed.
+
+        Raises:
+            PluginNotFoundError: If no plugin with that name is loaded.
+        """
+        return self._set_enabled(name, False)
 
     def reload_plugins(self) -> None:
         """Reload all plugins."""
         self.logger.info("Reloading plugins")
         self.plugins.clear()
         self._load_plugins()
+        self._apply_saved_state()
 
     def get_plugin_status(self, name: str) -> Dict[str, Any]:
         """Get the status of a plugin."""

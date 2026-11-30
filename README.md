@@ -165,6 +165,7 @@ Runtime settings use environment variables, plus one supported YAML logging key.
 | `ADMIN_PASSWORD` | generated | Initial password for the admin account, applied when the user database is first created (required in production). |
 | `VIEWER_PASSWORD` | generated | Initial password for the read-only viewer account, applied when the user database is first created (required in production). |
 | `DATABASE_URL` | `sqlite:///data/open_deception.db` | SQLite or PostgreSQL URL for users and assets. SQLite also enables persistent events. |
+| `EVENTS_DB_PATH` | next to the SQLite database | Path of the SQLite event store. Set it explicitly to persist events when `DATABASE_URL` is PostgreSQL. |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of allowed CORS origins. |
 | `LOG_FORMAT` | plain text | Set to `json` for structured JSON logging. |
 | `CONFIG_PATH` | `config/config.yaml` | Path to YAML configuration. Only the root `log_level` key is consumed. |

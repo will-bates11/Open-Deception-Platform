@@ -77,10 +77,11 @@ class Orchestrator:
         self.logger = logging.getLogger(__name__)
         self.config = self._load_config(config_path)
         self._published_port_ranges = self._load_published_port_ranges()
-        db_url = os.getenv("DATABASE_URL", "sqlite:///./data/app.db")
+        db_url = os.getenv("DATABASE_URL") or self._default_database_url()
+        data_dir = self._data_directory(db_url)
         self.asset_manager = AssetManager(db_url=db_url)
-        self.capacity_evaluator = capacity_evaluator or CapacityEvaluator(data_path=Path("data"))
-        self.plugin_manager = PluginManager()
+        self.capacity_evaluator = capacity_evaluator or CapacityEvaluator(data_path=data_dir)
+        self.plugin_manager = PluginManager(state_path=data_dir / "plugin_state.json")
 
         # Derive events db path from DATABASE_URL when it points to SQLite
         events_db_path = self._resolve_events_db_path(db_url)
@@ -139,16 +140,36 @@ class Orchestrator:
         logging.basicConfig(level=log_level, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
     @staticmethod
-    def _resolve_events_db_path(db_url: Optional[str]) -> Optional[str]:
-        """Derive an events database path from DATABASE_URL.
+    def _default_database_url() -> str:
+        """Return the database URL the API uses when DATABASE_URL is not set."""
+        from api.config import settings
 
-        When DATABASE_URL contains 'sqlite', use ``data/events.db`` as the
-        default events database path (separate from the asset manager DB).
-        When DATABASE_URL is not set or is not SQLite, return None so the
-        EventBus operates in memory-only mode.
+        return settings.DATABASE_URL
+
+    @staticmethod
+    def _data_directory(db_url: Optional[str]) -> Path:
+        """Return the directory holding persistent state for this deployment."""
+        if db_url and db_url.startswith("sqlite:///"):
+            db_path = db_url[len("sqlite:///") :]
+            if db_path and db_path != ":memory:":
+                return Path(db_path).parent
+        return Path("data")
+
+    @classmethod
+    def _resolve_events_db_path(cls, db_url: Optional[str]) -> Optional[str]:
+        """Return the events database path.
+
+        ``EVENTS_DB_PATH`` selects the file explicitly. Otherwise events are
+        stored in ``events.db`` next to the main SQLite database, so one
+        ``DATABASE_URL`` moves all persistent state together. With a database
+        that is not SQLite and no explicit path, return None so the EventBus
+        operates in memory-only mode.
         """
-        if db_url and "sqlite" in db_url.lower():
-            return str(Path(__file__).parent.parent / "data" / "events.db")
+        explicit = os.getenv("EVENTS_DB_PATH")
+        if explicit:
+            return explicit
+        if db_url and db_url.lower().startswith("sqlite"):
+            return str(cls._data_directory(db_url) / "events.db")
         return None
 
     def deploy_asset(

@@ -48,6 +48,7 @@ from core.orchestrator import (
     DeploymentError,
     Orchestrator,
 )
+from core.plugin_manager import PluginNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -801,9 +802,15 @@ def list_plugins(request: Request, user: Dict = Depends(require_plugins_read)):
 def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
     """Enable a plugin"""
     try:
-        orchestrator.plugin_manager.enable_plugin(plugin_name)
-        _audit_admin_success(request, user, "plugin_enable", plugin_name)
+        changed = orchestrator.plugin_manager.enable_plugin(plugin_name)
+        if changed:
+            _audit_admin_success(request, user, "plugin_enable", plugin_name)
         return ApiResponse(success=True, message=f"Plugin {plugin_name} enabled successfully")
+    except PluginNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "plugin_not_found", "message": f"Plugin {plugin_name} was not found"},
+        )
     except Exception as e:
         raise _internal_error(e, "Error enabling plugin")
 
@@ -813,9 +820,15 @@ def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends(requi
 def disable_plugin(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
     """Disable a plugin"""
     try:
-        orchestrator.plugin_manager.disable_plugin(plugin_name)
-        _audit_admin_success(request, user, "plugin_disable", plugin_name)
+        changed = orchestrator.plugin_manager.disable_plugin(plugin_name)
+        if changed:
+            _audit_admin_success(request, user, "plugin_disable", plugin_name)
         return ApiResponse(success=True, message=f"Plugin {plugin_name} disabled successfully")
+    except PluginNotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "plugin_not_found", "message": f"Plugin {plugin_name} was not found"},
+        )
     except Exception as e:
         raise _internal_error(e, "Error disabling plugin")
 

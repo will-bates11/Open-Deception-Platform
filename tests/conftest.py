@@ -82,3 +82,14 @@ def _bypass_auth(request):
         app.dependency_overrides.pop(get_current_user, None)
     except ImportError:
         yield
+
+
+_REPOSITORY_DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
+_DATA_DIR_EXISTED = os.path.exists(_REPOSITORY_DATA_DIR)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    """Fail the run if tests wrote into the repository's operational data directory."""
+    if not _DATA_DIR_EXISTED and os.path.exists(_REPOSITORY_DATA_DIR) and exitstatus == 0:
+        session.exitstatus = 1
+        print(f"\nERROR: the test run created {_REPOSITORY_DATA_DIR}; tests must use temporary storage")

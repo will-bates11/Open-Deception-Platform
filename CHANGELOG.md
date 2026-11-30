@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- Assets deployed without an explicit port persist and report their effective `host` and `port`; assets stored without them are backfilled at startup, so the dashboard no longer shows the listener as "Not set"
+- The CPU deployment gate evaluates utilization averaged over 15 seconds instead of an instantaneous sample, so short bursts no longer block deployments; `GET /capacity` reports `cpu_window_seconds`
+- The API image contains the bundled plugins, so SIEM forwarding works outside Docker Compose; `PLUGIN_DIR` is honored and `GET /plugins` warns when `SIEM_WEBHOOK_URL` is set without the SIEM plugin loaded
 - The API can be started again in the same process after a shutdown: the event store and the health check are reopened
 - Enabling or disabling an unknown plugin returns 404 `plugin_not_found` instead of success; the enabled state of plugins persists across restarts
 - The event store is created next to the configured SQLite database (or at `EVENTS_DB_PATH`) instead of a fixed `data/events.db`, the orchestrator and API share one default `DATABASE_URL`, and the test suite no longer writes into the repository `data/` directory

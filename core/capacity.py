@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import importlib
 import os
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping
+from typing import Any, Callable, Dict, Iterable, Mapping
 
 import psutil
 from dotenv import load_dotenv
@@ -80,9 +82,36 @@ class CapacityError(Exception):
 class CapacityEvaluator:
     """Evaluate quotas and current host pressure for an asset collection."""
 
-    def __init__(self, limits: CapacityLimits | None = None, data_path: Path | None = None):
+    # CPU utilization is averaged over at least this many seconds. A shorter
+    # window turns a momentary burst into a refused deployment.
+    CPU_WINDOW_SECONDS = 15.0
+
+    def __init__(
+        self,
+        limits: CapacityLimits | None = None,
+        data_path: Path | None = None,
+        cpu_sampler: Callable[[], float] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
         self.limits = limits or CapacityLimits.from_environment()
         self.data_path = data_path or Path.cwd()
+        # psutil reports utilization since its previous call, so the interval
+        # between accepted samples is the averaging window.
+        self._cpu_sampler = cpu_sampler or (lambda: float(psutil.cpu_percent(interval=None)))
+        self._clock = clock
+        self._cpu_lock = threading.Lock()
+        self._cpu_sampler()
+        self._cpu_sampled_at = self._clock()
+        self._cpu_percent = 0.0
+
+    def _averaged_cpu_percent(self) -> float:
+        """Return CPU utilization averaged over the most recent complete window."""
+        with self._cpu_lock:
+            now = self._clock()
+            if now - self._cpu_sampled_at >= self.CPU_WINDOW_SECONDS:
+                self._cpu_percent = float(self._cpu_sampler())
+                self._cpu_sampled_at = now
+            return self._cpu_percent
 
     def status(
         self,
@@ -167,7 +196,8 @@ class CapacityEvaluator:
                 descriptor_available = None
 
         return {
-            "cpu_percent": float(psutil.cpu_percent(interval=None)),
+            "cpu_percent": self._averaged_cpu_percent(),
+            "cpu_window_seconds": self.CPU_WINDOW_SECONDS,
             "memory_available_bytes": self._memory_available_bytes(int(memory.available)),
             "disk_free_bytes": int(disk.free),
             "file_descriptors_available": descriptor_available,

@@ -518,7 +518,7 @@ class TestBaseHoneypotEventCallback(unittest.TestCase):
         hp.log_event("connection_started", {})
         self.assertEqual(callback.call_args[0][0]["severity"], "low")
 
-        hp.log_event("auth_attempt", {})
+        hp.log_event("ssh_auth_attempt", {})
         self.assertEqual(callback.call_args[0][0]["severity"], "medium")
 
         hp.log_event("attack_detected", {})

@@ -8,33 +8,50 @@ from typing import Any, Callable, Dict, List, Optional
 
 from core.event_schema import normalize_event
 
-# Severity mapping: event_type -> severity level
+# Severity of every event type the bundled honeypots emit. Equivalent actions
+# share a severity on every protocol. tests/test_event_severity.py fails when a
+# honeypot emits an event type that is not listed here.
 SEVERITY_MAP: Dict[str, str] = {
+    # Lifecycle and connection bookkeeping
+    "honeypot_started": "low",
+    "honeypot_stopped": "low",
+    "config_updated": "low",
     "connection_started": "low",
     "connection_closed": "low",
-    "config_updated": "low",
-    "auth_attempt": "medium",
-    "command_executed": "medium",
-    "file_access": "medium",
-    "ssh_auth_attempt": "medium",
-    "ssh_data_received": "low",
-    "ftp_directory_access": "medium",
+    "mysql_connection": "low",
+    "mysql_connection_lost": "low",
+    "smtp_connection": "low",
+    "smtp_connection_lost": "low",
+    "telnet_connection": "low",
+    "telnet_connection_lost": "low",
+    # Routine protocol activity
+    "dns_query": "low",
+    "http_request": "low",
+    "ftp_command": "low",
     "ftp_directory_listing": "low",
+    # Authentication attempts and results
+    "ftp_auth_attempt": "medium",
+    "mysql_login_attempt": "medium",
+    "mysql_auth_success": "medium",
+    "smtp_auth_attempt": "medium",
+    "ssh_auth_attempt": "medium",
+    "telnet_login_attempt": "medium",
+    "telnet_auth_success": "medium",
+    # Interaction after access: commands, queries, transfers, submitted content
+    "ftp_directory_access": "medium",
+    "ftp_file_download": "medium",
+    "ftp_file_upload": "medium",
+    "http_post_data": "medium",
+    "mysql_query": "medium",
+    "smtp_message_received": "medium",
+    "telnet_command": "medium",
+    # Detections
     "attack_detected": "high",
     "brute_force_detected": "high",
-    "exploit_attempt": "high",
-    "mysql_auth_success": "medium",
-    "mysql_query": "medium",
-    "mysql_attack_detected": "high",
-    "telnet_auth_success": "medium",
-    "telnet_command": "medium",
-    "telnet_suspicious_command": "high",
-    "scanner_detected": "high",
-    "http_post_data": "medium",
-    "smtp_auth_attempt": "medium",
-    "smtp_message_received": "medium",
-    "dns_query": "low",
     "dns_tunnel_suspected": "high",
+    "mysql_attack_detected": "high",
+    "scanner_detected": "high",
+    "telnet_suspicious_command": "high",
 }
 
 

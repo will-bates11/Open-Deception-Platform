@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- Alert rule `AssetDown` is renamed `APIDown` to match what it measures; new rules `UnhealthyAssets`, `SilentSensors`, `EventPersistenceFailing`, and `PluginDeliveryFailing`
+- `honeypot_assets` reports `unhealthy` assets under their own status label instead of `other`; the Grafana service has CPU and memory limits
 - The event store uses `synchronous=NORMAL` in WAL mode, removing a filesystem sync per event
 - `/alerts` and `/analytics/*` reject invalid query parameters with 422 (unparseable or inverted time bounds, unknown severity, protocol, or honeypot type, malformed source address) instead of returning an empty result
 - Event severities are assigned from a complete catalog: authentication attempts, file transfers, and submitted content are `medium` on every protocol

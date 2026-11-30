@@ -21,7 +21,7 @@ Histogram queries must aggregate buckets before calling `histogram_quantile`, fo
 
 | Metric | Type | Labels | Unit | Meaning |
 | --- | --- | --- | --- | --- |
-| `honeypot_assets` | Gauge | `asset_type`, `status` | assets | Current asset inventory |
+| `honeypot_assets` | Gauge | `asset_type`, `status` | assets | Current asset inventory by status: `pending`, `running`, `stopped`, `unhealthy` (listener expected but not running), `error` (could not be restored or started), or `other` |
 | `active_honeypots` | Gauge | none | assets | Assets with running status |
 | `honeypot_deployments_total` | Counter | `asset_type`, `outcome` | deployments | Deployment attempts |
 | `honeypot_deployment_duration_seconds` | Histogram | `asset_type`, `outcome` | seconds | Deployment latency |
@@ -74,3 +74,25 @@ Prometheus configuration and rule syntax are checked in CI with `promtool`.
 - Set `ENABLE_METRICS=false` to disable the endpoint.
 
 The endpoint is rate limited to 120 requests per minute per client.
+
+## Alert rules and notification routing
+
+`monitoring/rules/alerts.yml` defines the alert rules that Prometheus evaluates:
+
+| Alert | Fires when |
+| --- | --- |
+| `APIDown` | Prometheus cannot scrape the API for 5 minutes |
+| `UnhealthyAssets` | Any asset has been `unhealthy` or in `error` for 5 minutes |
+| `SilentSensors` | Assets are running but no event of any kind was recorded for 24 hours |
+| `EventPersistenceFailing` | Events could not be written to the event store in the last 10 minutes |
+| `PluginDeliveryFailing` | Plugin notifications (for example SIEM forwarding) failed or were dropped in the last 10 minutes |
+| `HighAttackRate`, `HighCPUUsage`, `HighMemoryUsage`, `HighDiskUsage`, `APIHighErrorRate`, `SlowAPIResponse` | The corresponding rate or utilization threshold is exceeded |
+
+The Compose stack evaluates these rules and shows firing alerts in Prometheus and Grafana, but it does not include Alertmanager, so no notification is sent anywhere by default. To receive notifications, run Alertmanager with your receivers (email, chat, paging) and point Prometheus at it by adding this block to `monitoring/prometheus.yml`:
+
+```yaml
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+```

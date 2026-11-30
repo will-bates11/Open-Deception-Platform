@@ -14,7 +14,7 @@ class PlatformMetrics:
     """Own the platform's bounded-cardinality custom metrics."""
 
     ASSET_TYPES = ("http", "ftp", "ssh", "dns", "smtp", "mysql", "telnet", "other")
-    ASSET_STATUSES = ("pending", "running", "stopped", "error", "other")
+    ASSET_STATUSES = ("pending", "running", "stopped", "unhealthy", "error", "other")
     SEVERITIES = ("low", "medium", "high", "critical", "unknown")
     HTTP_METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD", "other")
     EVENT_CATEGORIES = (

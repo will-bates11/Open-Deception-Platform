@@ -10,7 +10,7 @@ groups:
           summary: High attack rate detected
           description: Attack rate is {{ $value }} per second for the last 5 minutes
 
-      - alert: AssetDown
+      - alert: APIDown
         expr: up{job="honeypot-api"} == 0
         for: 5m
         labels:
@@ -63,3 +63,39 @@ groups:
         annotations:
           summary: Slow API response times
           description: API response time p90 is {{ $value }} seconds
+
+      - alert: UnhealthyAssets
+        expr: sum(honeypot_assets{status=~"unhealthy|error"}) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Deception assets are not serving traffic
+          description: "{{ $value }} assets are unhealthy or failed to start"
+
+      - alert: SilentSensors
+        expr: active_honeypots > 0 and sum(increase(honeypot_events_total[24h])) == 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: Running assets recorded no events for 24 hours
+          description: Assets are reported as running but nothing was captured; verify that listeners are reachable
+
+      - alert: EventPersistenceFailing
+        expr: increase(honeypot_event_persist_failures_total[10m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: Events are not being written to the event store
+          description: "{{ $value }} events could not be persisted in the last 10 minutes"
+
+      - alert: PluginDeliveryFailing
+        expr: sum(increase(honeypot_plugin_dispatch_total{outcome=~"failed|dropped"}[10m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: Plugin notifications are failing or being dropped
+          description: "{{ $value }} plugin notifications were not delivered in the last 10 minutes"

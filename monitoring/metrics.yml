@@ -19,7 +19,7 @@ metrics:
     type: gauge
     unit: assets
     labels: [asset_type, status]
-    cardinality: 8 asset types times 5 lifecycle states
+    cardinality: 8 asset types times 6 lifecycle states
   - name: active_honeypots
     type: gauge
     unit: assets

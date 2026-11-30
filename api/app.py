@@ -264,7 +264,7 @@ async def record_request_metrics(request: Request, call_next: Callable[[Request]
 security = HTTPBearer(auto_error=False)
 
 
-async def get_current_user(
+def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     access_token: Optional[str] = Cookie(default=None, alias=settings.AUTH_COOKIE_NAME),
@@ -395,6 +395,10 @@ def _internal_error(e: Exception, context: str) -> HTTPException:
     return HTTPException(status_code=500, detail=detail)
 
 
+# Route handlers that touch the database, the event store, or the orchestrator
+# are plain functions on purpose: FastAPI runs them in its worker thread pool,
+# so a slow query cannot stall the event loop and every other request with it.
+
 # ---- Auth endpoints ----
 
 
@@ -420,7 +424,7 @@ def _authenticate_user(body: LoginRequest, db: Session) -> tuple[User, str]:
 
 @app.post("/auth/login", response_model=LoginResponse)
 @limiter.limit("30/minute")
-async def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
+def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
     """Authenticate a browser session and set an HTTP-only cookie."""
     user, role = _authenticate_user(body, db)
     access_token = create_access_token(data={"sub": user.username, "role": role})
@@ -445,7 +449,7 @@ async def login(request: Request, response: Response, body: LoginRequest, db: Se
 
 @app.post("/auth/token", response_model=TokenResponse)
 @limiter.limit("30/minute")
-async def issue_api_token(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
+def issue_api_token(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
     """Issue a bearer token for supported non-browser API clients."""
     user, role = _authenticate_user(body, db)
     access_token = create_access_token(data={"sub": user.username, "role": role})
@@ -466,7 +470,7 @@ async def get_session(user: Dict = Depends(get_current_user)):
 
 
 @app.post("/auth/logout")
-async def logout(response: Response, user: Dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def logout(response: Response, user: Dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Revoke the current token and clear the auth cookie."""
     token_id = user.get("_token_id")
     expires_at = user.get("_expires_at")
@@ -504,7 +508,7 @@ async def health_check():
 
 
 @app.get("/metrics")
-async def metrics():
+def metrics():
     """Prometheus metrics endpoint."""
     monitoring.update_assets(orchestrator.list_assets())
     monitoring.update_resources()
@@ -516,7 +520,7 @@ async def metrics():
 
 @app.get("/assets", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def list_assets(request: Request, user: Dict = Depends(require_assets_read)):
+def list_assets(request: Request, user: Dict = Depends(require_assets_read)):
     """List all deployed assets"""
     try:
         assets_by_id = orchestrator.list_assets() or {}
@@ -533,7 +537,7 @@ async def list_assets(request: Request, user: Dict = Depends(require_assets_read
 
 @app.get("/dashboard/summary", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def dashboard_summary(request: Request, user: Dict = Depends(require_analytics_read)):
+def dashboard_summary(request: Request, user: Dict = Depends(require_analytics_read)):
     """Return authoritative overview counts for the operator dashboard."""
     try:
         generated_at = datetime.now(timezone.utc)
@@ -568,7 +572,7 @@ async def dashboard_summary(request: Request, user: Dict = Depends(require_analy
 
 @app.get("/dashboard/activity", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def dashboard_activity(
+def dashboard_activity(
     request: Request,
     range_key: str = Query(default="24h", alias="range"),
     user: Dict = Depends(require_analytics_read),
@@ -610,7 +614,7 @@ async def dashboard_activity(
         raise _internal_error(e, "Error aggregating dashboard activity")
 
 
-async def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dict) -> ApiResponse:
+def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dict) -> ApiResponse:
     """Shared deploy logic used by canonical and deprecated endpoints."""
     try:
         result = orchestrator.deploy_asset(body.type, body.config, actor=user)
@@ -624,7 +628,7 @@ async def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dic
         raise _internal_error(e, "Error deploying asset")
 
 
-async def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiResponse:
+def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiResponse:
     """Shared remove logic used by canonical and deprecated endpoints."""
     try:
         result = orchestrator.remove_asset(asset_id)
@@ -640,14 +644,14 @@ async def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiRe
 
 @app.post("/assets", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def create_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
+def create_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
     """Deploy a new asset."""
-    return await _do_deploy_asset(request, body, user)
+    return _do_deploy_asset(request, body, user)
 
 
 @app.get("/capacity", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def capacity_status(request: Request, user: Dict = Depends(require_assets_manage)):
+def capacity_status(request: Request, user: Dict = Depends(require_assets_manage)):
     """Return current quota and resource admission status to administrators."""
     try:
         data = orchestrator.get_capacity_status(actor=user)
@@ -658,14 +662,14 @@ async def capacity_status(request: Request, user: Dict = Depends(require_assets_
 
 @app.delete("/assets/{asset_id}", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def delete_asset(request: Request, asset_id: str, user: Dict = Depends(require_assets_manage)):
+def delete_asset(request: Request, asset_id: str, user: Dict = Depends(require_assets_manage)):
     """Remove an existing asset."""
-    return await _do_remove_asset(request, asset_id, user)
+    return _do_remove_asset(request, asset_id, user)
 
 
 @app.post("/assets/{asset_id}/actions/{action}", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def control_asset(
+def control_asset(
     request: Request,
     asset_id: str,
     action: str,
@@ -690,23 +694,23 @@ async def control_asset(
 
 @app.post("/assets/deploy", response_model=ApiResponse, deprecated=True)
 @limiter.limit("120/minute")
-async def deploy_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
+def deploy_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
     """Deprecated compatibility route. Scheduled for removal after 2026-10-15."""
-    return await _do_deploy_asset(request, body, user)
+    return _do_deploy_asset(request, body, user)
 
 
 @app.post("/assets/remove", response_model=ApiResponse, deprecated=True)
 @limiter.limit("120/minute")
-async def remove_asset(request: Request, body: AssetRemoveRequest, user: Dict = Depends(require_assets_manage)):
+def remove_asset(request: Request, body: AssetRemoveRequest, user: Dict = Depends(require_assets_manage)):
     """Deprecated compatibility route. Scheduled for removal after 2026-10-15."""
     if not body.id or not isinstance(body.id, str):
         raise HTTPException(status_code=422, detail="Field 'id' is required")
-    return await _do_remove_asset(request, body.id, user)
+    return _do_remove_asset(request, body.id, user)
 
 
 @app.get("/assets/{asset_id}", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def get_asset_status(request: Request, asset_id: str, user: Dict = Depends(require_assets_read)):
+def get_asset_status(request: Request, asset_id: str, user: Dict = Depends(require_assets_read)):
     """Get the status of a specific asset"""
     try:
         result = orchestrator.get_asset_status(asset_id)
@@ -719,7 +723,7 @@ async def get_asset_status(request: Request, asset_id: str, user: Dict = Depends
 
 @app.put("/assets/{asset_id}/config", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def update_asset_config(
+def update_asset_config(
     request: Request, asset_id: str, config: Dict[str, Any], user: Dict = Depends(require_assets_manage)
 ):
     """Update the configuration of an existing asset"""
@@ -739,7 +743,7 @@ async def update_asset_config(
 
 @app.get("/plugins", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def list_plugins(request: Request, user: Dict = Depends(require_plugins_read)):
+def list_plugins(request: Request, user: Dict = Depends(require_plugins_read)):
     """List all loaded plugins"""
     try:
         plugins = orchestrator.plugin_manager.get_plugins()
@@ -753,7 +757,7 @@ async def list_plugins(request: Request, user: Dict = Depends(require_plugins_re
 
 @app.post("/plugins/{plugin_name}/enable", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
+def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
     """Enable a plugin"""
     try:
         orchestrator.plugin_manager.enable_plugin(plugin_name)
@@ -765,7 +769,7 @@ async def enable_plugin(request: Request, plugin_name: str, user: Dict = Depends
 
 @app.post("/plugins/{plugin_name}/disable", response_model=ApiResponse)
 @limiter.limit("120/minute")
-async def disable_plugin(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
+def disable_plugin(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
     """Disable a plugin"""
     try:
         orchestrator.plugin_manager.disable_plugin(plugin_name)
@@ -777,7 +781,7 @@ async def disable_plugin(request: Request, plugin_name: str, user: Dict = Depend
 
 @app.get("/alerts")
 @limiter.limit("120/minute")
-async def get_alerts(
+def get_alerts(
     request: Request,
     limit: int = Query(default=50, ge=1, le=500, description="Maximum number of alerts to return"),
     offset: int = Query(default=0, ge=0, description="Number of alerts to skip"),
@@ -866,7 +870,7 @@ async def alerts_stream(user: Dict = Depends(require_alerts_read)):
 
 @app.get("/analytics/credentials")
 @limiter.limit("120/minute")
-async def analytics_credentials(
+def analytics_credentials(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of credential combos to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
@@ -893,7 +897,7 @@ async def analytics_credentials(
 
 @app.get("/analytics/sources")
 @limiter.limit("120/minute")
-async def analytics_sources(
+def analytics_sources(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of source IPs to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
@@ -919,7 +923,7 @@ async def analytics_sources(
 
 @app.get("/analytics/sessions")
 @limiter.limit("120/minute")
-async def analytics_sessions(
+def analytics_sessions(
     request: Request,
     limit: int = Query(default=50, ge=1, le=200, description="Maximum number of sessions to return"),
     time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),

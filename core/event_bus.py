@@ -4,7 +4,7 @@ import os
 import sqlite3
 import threading
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
@@ -46,6 +46,10 @@ class EventBus:
         self._db_path = db_path
         self._conn: Optional[sqlite3.Connection] = None
         self._db_lock = threading.Lock()
+        # Reads use their own connection. In WAL mode a reader does not block
+        # the writer, so slow analytics queries cannot delay event capture.
+        self._read_conn: Optional[sqlite3.Connection] = None
+        self._read_lock = threading.Lock()
         proxy_values = trusted_proxy_cidrs
         if proxy_values is None:
             proxy_values = os.getenv("EVENT_TRUSTED_PROXY_CIDRS", "").split(",")
@@ -107,12 +111,102 @@ class EventBus:
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_protocol ON events (protocol)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_severity ON events (severity)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_session_id ON events (session_id)")
+            # Composite indexes for the dashboard and analytics query shapes.
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_events_activity ON events "
+                "(timestamp, protocol, honeypot_type, severity, event_type, source_ip)"
+            )
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_severity_time ON events (severity, timestamp)")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_events_source_time ON events (source_ip, timestamp, honeypot_type)"
+            )
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_session_time ON events (session_id, timestamp)")
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_events_auth_time ON events (timestamp) WHERE " + self._AUTH_EVENT_FILTER
+            )
+            self._canonicalize_stored_timestamps()
 
             self._conn.commit()
+            self._read_conn = sqlite3.connect(db_path, check_same_thread=False)
             self.logger.info(f"SQLite event persistence initialized at {db_path}")
         except Exception as e:
             self.logger.error(f"Failed to initialize SQLite event persistence: {e}")
             self._conn = None
+            self._read_conn = None
+
+    # Events counted by credential analytics. Kept as one literal so that the
+    # partial index and the query use an identical predicate.
+    _AUTH_EVENT_FILTER = "(event_type LIKE '%auth%' OR event_type LIKE '%login%')"
+    _SCHEMA_VERSION = 1
+
+    def _canonicalize_stored_timestamps(self) -> None:
+        """Rewrite legacy timestamps into the canonical UTC form, once.
+
+        Range filters compare the timestamp column as text so that the index
+        can be used. That is only correct when every stored value has the same
+        UTC ISO 8601 shape that ``normalize_event`` produces.
+        """
+        if self._conn is None:
+            return
+        if self._conn.execute("PRAGMA user_version").fetchone()[0] >= self._SCHEMA_VERSION:
+            return
+        rows = self._conn.execute("SELECT id, timestamp FROM events WHERE timestamp NOT LIKE '%+00:00'").fetchall()
+        for row_id, value in rows:
+            canonical = self._canonical_timestamp(value) or "1970-01-01T00:00:00+00:00"
+            self._conn.execute("UPDATE events SET timestamp = ? WHERE id = ?", (canonical, row_id))
+        self._conn.execute(f"PRAGMA user_version = {self._SCHEMA_VERSION}")
+
+    @staticmethod
+    def _canonical_timestamp(value: Any) -> Optional[str]:
+        """Return an ISO 8601 value as canonical UTC text, or None when invalid."""
+        if isinstance(value, datetime):
+            parsed = value
+        elif isinstance(value, str):
+            try:
+                parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            except ValueError:
+                return None
+        else:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).isoformat()
+
+    @classmethod
+    def _micros(cls, value: Any) -> int:
+        """Return a timestamp as integer microseconds since the Unix epoch."""
+        canonical = cls._canonical_timestamp(value)
+        if canonical is None:
+            raise ValueError("Invalid timestamp")
+        delta = datetime.fromisoformat(canonical) - datetime(1970, 1, 1, tzinfo=timezone.utc)
+        return delta // timedelta(microseconds=1)
+
+    def _time_conditions(
+        self, time_from: Optional[str], time_to: Optional[str], conditions: list, params: list
+    ) -> bool:
+        """Append index-friendly time range conditions.
+
+        Returns False when a supplied bound is not a valid timestamp, in which
+        case the query cannot match anything.
+        """
+        for bound, operator in ((time_from, ">="), (time_to, "<=")):
+            if not bound:
+                continue
+            canonical = self._canonical_timestamp(bound)
+            if canonical is None:
+                return False
+            conditions.append(f"timestamp {operator} ?")
+            params.append(canonical)
+        return True
+
+    def _fetch(self, sql: str, params: Any = ()) -> tuple:
+        """Run a read query on the read connection and return (rows, column names)."""
+        with self._read_lock:
+            conn = self._read_conn
+            if conn is None:
+                raise EventBusError("event store is not available")
+            cursor = conn.execute(sql, params)
+            return cursor.fetchall(), [description[0] for description in cursor.description]
 
     def _backfill_canonical_fields(self) -> None:
         """Normalize canonical columns for events written by older releases."""
@@ -445,12 +539,8 @@ class EventBus:
         if severity:
             conditions.append("severity = ?")
             params.append(severity)
-        if time_from:
-            conditions.append("julianday(timestamp) >= julianday(?)")
-            params.append(time_from)
-        if time_to:
-            conditions.append("julianday(timestamp) <= julianday(?)")
-            params.append(time_to)
+        if not self._time_conditions(time_from, time_to, conditions, params):
+            return []
         if source_ip:
             conditions.append("source_ip = ?")
             params.append(source_ip)
@@ -471,10 +561,7 @@ class EventBus:
         if self._conn is None:
             return []
         try:
-            with self._db_lock:
-                cursor = self._conn.execute(query, params)
-                rows = cursor.fetchall()
-                columns = [desc[0] for desc in cursor.description]
+            rows, columns = self._fetch(query, params)
 
             events = []
             for row in rows:
@@ -544,9 +631,7 @@ class EventBus:
         """Return total event count from SQLite if available, else in-memory count."""
         if self._conn is not None:
             try:
-                with self._db_lock:
-                    cursor = self._conn.execute("SELECT COUNT(*) FROM events")
-                    return cursor.fetchone()[0]
+                return self._fetch("SELECT COUNT(*) FROM events")[0][0][0]
             except Exception as e:
                 self.logger.error(f"Failed to query total event count from SQLite: {e}")
         return self.event_count
@@ -591,21 +676,12 @@ class EventBus:
                 if value:
                     conditions.append(f"{column} = ?")
                     params.append(value)
-            if time_from:
-                conditions.append("julianday(timestamp) >= julianday(?)")
-                params.append(time_from)
-            if time_to:
-                conditions.append("julianday(timestamp) <= julianday(?)")
-                params.append(time_to)
+            if not self._time_conditions(time_from, time_to, conditions, params):
+                return 0
 
             where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
             try:
-                with self._db_lock:
-                    cursor = self._conn.execute(  # nosec B608
-                        f"SELECT COUNT(*) FROM events{where_clause}",
-                        params,
-                    )
-                    return cursor.fetchone()[0]
+                return self._fetch(f"SELECT COUNT(*) FROM events{where_clause}", params)[0][0][0]  # nosec B608
             except Exception as e:
                 self.logger.error(f"Failed to count events in SQLite: {e}")
                 raise EventBusError("Failed to count persisted events") from e
@@ -641,6 +717,7 @@ class EventBus:
         if start is None or end is None or end <= start or interval_seconds <= 0:
             raise ValueError("Invalid dashboard activity range")
 
+        start_micros = self._micros(time_from)
         bucket_count = max(1, int((end - start + interval_seconds - 1) // interval_seconds))
         buckets: List[Dict[str, Any]] = [
             {
@@ -653,56 +730,65 @@ class EventBus:
         severity_counts: Dict[str, int] = {"high": 0, "medium": 0, "low": 0, "unknown": 0}
         protocol_counts: Dict[str, int] = {}
         event_type_counts: Dict[str, int] = {}
-        unique_sources: Set[str] = set()
 
         if self._conn is not None:
-            conditions = "julianday(timestamp) >= julianday(?) AND julianday(timestamp) <= julianday(?)"
-            params = (time_from, time_to)
+            # Aggregate in SQL. Only grouped counts cross into Python, so the
+            # cost no longer grows with the number of events held in memory.
+            bounds = (self._canonical_timestamp(time_from), self._canonical_timestamp(time_to))
             try:
-                with self._db_lock:
-                    rows = self._conn.execute(
-                        "SELECT timestamp, COALESCE(NULLIF(protocol, ''), NULLIF(honeypot_type, ''), 'other'), "
-                        "COALESCE(NULLIF(severity, ''), 'unknown'), COALESCE(NULLIF(event_type, ''), 'unknown'), "
-                        "source_ip FROM events WHERE " + conditions,
-                        params,
-                    ).fetchall()
+                # Bucket with integer microseconds. Floating point day numbers put
+                # events that fall exactly on a boundary into the wrong bucket.
+                grouped, _ = self._fetch(
+                    "SELECT ((CAST(strftime('%s', timestamp) AS INTEGER) * 1000000 + "
+                    "CASE WHEN substr(timestamp, 20, 1) = '.' THEN CAST(substr(timestamp, 21, 6) AS INTEGER) "
+                    "ELSE 0 END) - ?) / ?, "
+                    "COALESCE(NULLIF(protocol, ''), NULLIF(honeypot_type, ''), 'other'), "
+                    "COALESCE(NULLIF(severity, ''), 'unknown'), COALESCE(NULLIF(event_type, ''), 'unknown'), "
+                    "COUNT(*) FROM events WHERE timestamp >= ? AND timestamp <= ? GROUP BY 1, 2, 3, 4",
+                    (start_micros, interval_seconds * 1_000_000, *bounds),
+                )
+                unique_source_count = self._fetch(
+                    "SELECT COUNT(DISTINCT source_ip) FROM events "
+                    "WHERE timestamp >= ? AND timestamp <= ? AND source_ip != ''",
+                    bounds,
+                )[0][0][0]
             except Exception as exc:
                 self.logger.error("Failed to aggregate dashboard activity: %s", exc)
                 raise EventBusError("Failed to aggregate persisted dashboard activity") from exc
         else:
             events = self.get_events(limit=self.MAX_EVENTS, time_from=time_from, time_to=time_to)
-            rows = [
-                (
-                    event.get("timestamp"),
+            counts: Dict[tuple, int] = {}
+            unique_sources: Set[str] = set()
+            for event in events:
+                timestamp = self._timestamp_value(event.get("timestamp"))
+                if timestamp is None or timestamp < start or timestamp > end:
+                    continue
+                key = (
+                    (self._micros(event.get("timestamp")) - start_micros) // (interval_seconds * 1_000_000),
                     event.get("protocol") or event.get("honeypot_type") or "other",
                     event.get("severity") or "unknown",
                     event.get("event_type") or "unknown",
-                    event.get("source_ip") or "",
                 )
-                for event in events
-            ]
+                counts[key] = counts.get(key, 0) + 1
+                if event.get("source_ip"):
+                    unique_sources.add(str(event["source_ip"]))
+            grouped = [(*key, count) for key, count in counts.items()]
+            unique_source_count = len(unique_sources)
 
-        for timestamp_value, protocol_value, severity_value, event_type_value, source_ip in rows:
-            timestamp = self._timestamp_value(timestamp_value)
-            if timestamp is None or timestamp < start or timestamp > end:
-                continue
+        for bucket_value, protocol_value, severity_value, event_type_value, count in grouped:
             protocol = str(protocol_value).lower()
             severity = str(severity_value).lower()
             event_type = str(event_type_value).lower()
-            bucket_index = min(bucket_count - 1, int((timestamp - start) // interval_seconds))
-            bucket = buckets[bucket_index]
-            bucket["total"] += 1
-            bucket["protocols"][protocol] = bucket["protocols"].get(protocol, 0) + 1
-            severity_key = severity if severity in severity_counts else "unknown"
-            severity_counts[severity_key] += 1
-            protocol_counts[protocol] = protocol_counts.get(protocol, 0) + 1
-            event_type_counts[event_type] = event_type_counts.get(event_type, 0) + 1
-            if source_ip:
-                unique_sources.add(str(source_ip))
+            bucket = buckets[min(bucket_count - 1, max(0, int(bucket_value or 0)))]
+            bucket["total"] += count
+            bucket["protocols"][protocol] = bucket["protocols"].get(protocol, 0) + count
+            severity_counts[severity if severity in severity_counts else "unknown"] += count
+            protocol_counts[protocol] = protocol_counts.get(protocol, 0) + count
+            event_type_counts[event_type] = event_type_counts.get(event_type, 0) + count
 
         return {
             "total_events": sum(bucket["total"] for bucket in buckets),
-            "unique_sources": len(unique_sources),
+            "unique_sources": unique_source_count,
             "severity_counts": severity_counts,
             "protocol_counts": [
                 {"name": name, "count": count}
@@ -729,8 +815,8 @@ class EventBus:
     ) -> list:
         """Query auth/login events and return top username/password combos by frequency.
 
-        Parses the JSON ``data`` column in Python to extract username and password
-        fields. Groups by (username, password) and returns the most frequent combos.
+        Extracts username and password from the JSON ``data`` column and groups by
+        (username, password) in SQL, returning the most frequent combos.
 
         Args:
             limit: Maximum number of credential combos to return.
@@ -744,59 +830,36 @@ class EventBus:
         if self._conn is None:
             return []
 
+        conditions = [self._AUTH_EVENT_FILTER, "json_valid(data)"]
+        params: list = []
+        if not self._time_conditions(time_from, time_to, conditions, params):
+            return []
         try:
-            sql = "SELECT honeypot_type, timestamp, data FROM events WHERE (event_type LIKE '%auth%' OR event_type LIKE '%login%')"
-            params: list = []
-            if time_from:
-                sql += " AND timestamp >= ?"
-                params.append(time_from)
-            if time_to:
-                sql += " AND timestamp <= ?"
-                params.append(time_to)
-            with self._db_lock:
-                cursor = self._conn.execute(sql, params)
-                rows = cursor.fetchall()
+            rows, _ = self._fetch(  # nosec B608
+                "SELECT json_extract(data, '$.username'), json_extract(data, '$.password'), COUNT(*), "
+                "MIN(timestamp), MAX(timestamp), GROUP_CONCAT(DISTINCT honeypot_type) "
+                "FROM events WHERE " + " AND ".join(conditions) + " "
+                "GROUP BY 1, 2 "
+                "HAVING COALESCE(json_extract(data, '$.username'), '') != '' "
+                "OR COALESCE(json_extract(data, '$.password'), '') != '' "
+                "ORDER BY COUNT(*) DESC LIMIT ?",
+                (*params, limit),
+            )
         except Exception as e:
             self.logger.error(f"Failed to query credentials from SQLite: {e}")
             return []
 
-        # Aggregate in Python
-        combos: Dict[tuple, Dict[str, Any]] = {}
-        for honeypot_type, timestamp, data_str in rows:
-            try:
-                data = json.loads(data_str) if data_str else {}
-            except (json.JSONDecodeError, TypeError):
-                continue
-
-            username = data.get("username", "")
-            password = data.get("password", "")
-            if not username and not password:
-                continue
-
-            key = (username, password)
-            if key not in combos:
-                combos[key] = {
-                    "username": username,
-                    "password": password,
-                    "count": 0,
-                    "first_seen": timestamp,
-                    "last_seen": timestamp,
-                    "protocols": set(),
-                }
-            entry = combos[key]
-            entry["count"] += 1
-            if timestamp < entry["first_seen"]:
-                entry["first_seen"] = timestamp
-            if timestamp > entry["last_seen"]:
-                entry["last_seen"] = timestamp
-            if honeypot_type:
-                entry["protocols"].add(honeypot_type)
-
-        # Sort by frequency descending, convert sets to lists
-        result = sorted(combos.values(), key=lambda x: x["count"], reverse=True)[:limit]
-        for item in result:
-            item["protocols"] = sorted(item["protocols"])
-        return result
+        return [
+            {
+                "username": username if username is not None else "",
+                "password": password if password is not None else "",
+                "count": count,
+                "first_seen": first_seen,
+                "last_seen": last_seen,
+                "protocols": sorted(item for item in (protocols or "").split(",") if item),
+            }
+            for username, password, count, first_seen, last_seen, protocols in rows
+        ]
 
     def query_sources(self, limit: int = 20, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
         """Query events grouped by source IP and return top IPs by event count.
@@ -816,23 +879,17 @@ class EventBus:
         try:
             conditions = ["source_ip != ''"]
             params: list = []
-            if time_from:
-                conditions.append("timestamp >= ?")
-                params.append(time_from)
-            if time_to:
-                conditions.append("timestamp <= ?")
-                params.append(time_to)
+            if not self._time_conditions(time_from, time_to, conditions, params):
+                return []
             where = " AND ".join(conditions)
-            with self._db_lock:
-                cursor = self._conn.execute(  # nosec B608
-                    "SELECT source_ip, COUNT(*) as event_count, "
-                    "MIN(timestamp) as first_seen, MAX(timestamp) as last_seen, "
-                    "GROUP_CONCAT(DISTINCT honeypot_type) as protocols "
-                    "FROM events WHERE " + where + " "
-                    "GROUP BY source_ip ORDER BY event_count DESC LIMIT ?",
-                    (*params, limit),
-                )
-                rows = cursor.fetchall()
+            rows, _ = self._fetch(  # nosec B608
+                "SELECT source_ip, COUNT(*) as event_count, "
+                "MIN(timestamp) as first_seen, MAX(timestamp) as last_seen, "
+                "GROUP_CONCAT(DISTINCT honeypot_type) as protocols "
+                "FROM events WHERE " + where + " "
+                "GROUP BY source_ip ORDER BY event_count DESC LIMIT ?",
+                (*params, limit),
+            )
 
             results = []
             for source_ip, event_count, first_seen, last_seen, protocols_str in rows:
@@ -873,25 +930,19 @@ class EventBus:
         try:
             conditions = ["session_id != ''"]
             params: list = []
-            if time_from:
-                conditions.append("timestamp >= ?")
-                params.append(time_from)
-            if time_to:
-                conditions.append("timestamp <= ?")
-                params.append(time_to)
+            if not self._time_conditions(time_from, time_to, conditions, params):
+                return []
             where = " AND ".join(conditions)
-            with self._db_lock:
-                cursor = self._conn.execute(  # nosec B608
-                    "SELECT session_id, source_ip, honeypot_type, "
-                    "COUNT(*) as event_count, "
-                    "MIN(timestamp) as first_event, MAX(timestamp) as last_event, "
-                    "GROUP_CONCAT(DISTINCT event_type) as event_types_str "
-                    "FROM events WHERE " + where + " "
-                    "GROUP BY session_id "
-                    "ORDER BY last_event DESC LIMIT ?",
-                    (*params, limit),
-                )
-                rows = cursor.fetchall()
+            rows, _ = self._fetch(  # nosec B608
+                "SELECT session_id, source_ip, honeypot_type, "
+                "COUNT(*) as event_count, "
+                "MIN(timestamp) as first_event, MAX(timestamp) as last_event, "
+                "GROUP_CONCAT(DISTINCT event_type) as event_types_str "
+                "FROM events WHERE " + where + " "
+                "GROUP BY session_id "
+                "ORDER BY last_event DESC LIMIT ?",
+                (*params, limit),
+            )
 
             results = []
             for session_id, source_ip, honeypot_type, event_count, first_event, last_event, event_types_str in rows:
@@ -928,6 +979,14 @@ class EventBus:
         """Close the SQLite connection if open."""
         # Hold the database lock so no other thread is inside a statement on the
         # connection while it is closed. Closing concurrently crashes the process.
+        with self._read_lock:
+            if self._read_conn is not None:
+                try:
+                    self._read_conn.close()
+                except Exception as e:
+                    self.logger.error(f"Failed to close SQLite read connection: {e}")
+                finally:
+                    self._read_conn = None
         with self._db_lock:
             if self._conn is not None:
                 try:

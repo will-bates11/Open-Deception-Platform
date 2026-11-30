@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Event time-range filters compare canonical UTC timestamps directly, so they use the timestamp index; `Z`, numeric offset, and naive UTC bounds behave identically on `/alerts`, `/dashboard/*`, and `/analytics/*`
+- Dashboard activity and credential analytics aggregate in SQL instead of loading rows into Python
+- Event reads use a dedicated SQLite connection and API handlers that touch storage run in the worker thread pool, so slow queries no longer stall `/health`, other requests, or event capture
+- Added `scripts/benchmark_event_queries.py` to measure query latency against a synthetic event history
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security
+- Updated locked dependencies with published advisories: Twisted 26.10.0, PyJWT 2.15.1, cryptography 50.0.2, urllib3 2.8.0, certifi 2026.11.20, and react-router 7.x in the dashboard; `pip-audit --strict -r requirements.lock` and `npm audit --omit=dev --audit-level=high` pass again
+- Removed the unused `aiohttp` runtime dependency and its transitive packages
 - Roles without `credentials:read` no longer receive captured secrets through free-text event fields (HTTP bodies and query strings, shell commands, SQL, FTP arguments, SMTP message content) in `/alerts`, `/dashboard/activity`, or the event stream
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 

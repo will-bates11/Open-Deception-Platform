@@ -75,6 +75,7 @@ class CustomSMTP(smtp.SMTP):
     def connectionLost(self, reason):
         """Handle connection loss."""
         self.honeypot.log_event("smtp_connection_lost", dict(self.client_info or {}))
+        self.honeypot.close_connection(self.client_info)
 
 
 class SMTPHoneypot(BaseHoneypot):

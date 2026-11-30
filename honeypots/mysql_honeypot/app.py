@@ -283,7 +283,8 @@ class MySQLProtocol(Protocol):
 
     def connectionLost(self, reason):
         """Handle connection loss."""
-        self.honeypot.log_event("mysql_connection_lost", self.client_info)
+        self.honeypot.log_event("mysql_connection_lost", dict(self.client_info or {}))
+        self.honeypot.close_connection(self.client_info)
 
 
 class MySQLFactory(Factory):

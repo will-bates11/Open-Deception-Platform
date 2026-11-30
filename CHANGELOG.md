@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
+
 ### Fixed
+- Honeypots release tracked connections when clients disconnect: FTP and SSH no longer refuse all clients after `max_connections` total connections, and `honeypot_active_connections` returns to zero
+- `max_connections` limits concurrent connections; connection IDs stay unique; every TCP honeypot emits `connection_closed`
+- Telnet events carry their own session ID instead of the most recent connection's
 - DNS honeypot events record the source address and port of the querying client
 - Event IDs are the persisted row IDs, so an event keeps one identifier across endpoints and restarts; `/alerts` without filters now lists and paginates the full persisted history
 - Persisted assets are restored with working listeners when the API starts; assets that cannot be restored are reported as `error` with a `status_reason` instead of `running`

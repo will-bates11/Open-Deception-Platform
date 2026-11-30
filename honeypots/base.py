@@ -64,7 +64,11 @@ class BaseHoneypot(ABC):
         self.type = config.get("type", "")
         self.status = "stopped"
         self.start_time: Optional[datetime] = None
+        # Live connections only. Entries are removed when a connection ends, so
+        # the length is the current concurrency, not a lifetime total.
         self.connections: List[Dict[str, Any]] = []
+        self._connections_lock = threading.Lock()
+        self._connection_sequence = 0
         self.event_callback = event_callback
         self._session_local = threading.local()
         self._setup_logging()
@@ -149,32 +153,57 @@ class BaseHoneypot(ABC):
         Generates a unique session_id and injects it into *client_info* so
         that all subsequent ``log_event`` calls that spread ``**client_info``
         into their data dict will automatically carry the session_id.
+
+        Every tracked connection must be released with ``remove_connection`` or
+        ``close_connection`` when it ends.
         """
         session_id = self._generate_session_id()
         client_info["session_id"] = session_id
         self._session_local.session_id = session_id
-
-        connection_id = len(self.connections) + 1
-        connection = {
-            "id": connection_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "client_info": client_info,
-            "session_id": session_id,
-            "status": "active",
-        }
-        self.connections.append(connection)
+        with self._connections_lock:
+            # A sequence, not the list length: IDs must stay unique after removals.
+            self._connection_sequence += 1
+            connection_id = self._connection_sequence
+            connection = {
+                "id": connection_id,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "client_info": client_info,
+                "session_id": session_id,
+                "status": "active",
+            }
+            self.connections.append(connection)
         self.log_event("connection_started", connection)
         return connection_id
 
+    def _release(self, connection: Dict[str, Any]) -> None:
+        connection["status"] = "closed"
+        connection["end_time"] = datetime.now(timezone.utc).isoformat()
+        self.log_event("connection_closed", connection)
+
     def remove_connection(self, connection_id: int) -> None:
         """Remove a connection from the tracking list."""
-        for i, conn in enumerate(self.connections):
-            if conn["id"] == connection_id:
-                conn["status"] = "closed"
-                conn["end_time"] = datetime.now(timezone.utc).isoformat()
-                self.log_event("connection_closed", conn)
-                self.connections.pop(i)
-                break
+        with self._connections_lock:
+            for index, connection in enumerate(self.connections):
+                if connection["id"] == connection_id:
+                    self.connections.pop(index)
+                    break
+            else:
+                return
+        self._release(connection)
+
+    def close_connection(self, client_info: Optional[Dict[str, Any]]) -> None:
+        """Release the connection that ``add_connection`` registered for *client_info*."""
+        session_id = (client_info or {}).get("session_id")
+        if not session_id:
+            return
+        with self._connections_lock:
+            for index, connection in enumerate(self.connections):
+                if connection.get("session_id") == session_id:
+                    self.connections.pop(index)
+                    break
+            else:
+                return
+        self._release(connection)
 
     def get_connections(self) -> List[Dict[str, Any]]:
         """Get all current connections."""
@@ -221,16 +250,17 @@ class BaseHoneypot(ABC):
     def _can_accept_connection(self) -> bool:
         """Check if the honeypot can accept another connection.
 
-        Returns False if the number of active connections has reached
-        the configured max_connections limit.
+        Returns False if the number of concurrently open connections has
+        reached the configured max_connections limit.
         """
-        max_connections = self.config.get("max_connections", 100)
-        return len(self.connections) < max_connections
+        max_connections = getattr(self, "max_connections", None) or self.config.get("max_connections", 100)
+        with self._connections_lock:
+            return len(self.connections) < max_connections
 
     def cleanup(self) -> None:
         """Cleanup resources before shutdown."""
         # Close all active connections
-        for conn in self.connections:
+        for conn in list(self.connections):
             self.remove_connection(conn["id"])
 
         # Reset state

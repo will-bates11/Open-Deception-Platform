@@ -51,7 +51,9 @@ def test_udp_query_records_client_address_and_port():
         honeypot.stop()
 
     by_type = {event["event_type"]: event for event in events}
-    for event_type in ("connection_started", "dns_query", "dns_tunnel_suspected"):
+    assert "connection_started" not in by_type
+    assert honeypot.connections == []
+    for event_type in ("dns_query", "dns_tunnel_suspected"):
         assert by_type[event_type]["source_ip"] == "127.0.0.1", event_type
         assert by_type[event_type]["source_port"] == client_port, event_type
     assert by_type["dns_query"]["data"]["source_ip"] == "127.0.0.1"

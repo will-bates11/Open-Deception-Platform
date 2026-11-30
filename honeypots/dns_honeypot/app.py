@@ -279,8 +279,12 @@ class DNSHoneypot(BaseHoneypot):
             raise HoneypotStopError(f"Failed to stop DNS honeypot: {e}")
 
     def handle_connection(self, client_info: Dict[str, Any]) -> None:
-        """Handle a new connection to the honeypot."""
-        self.add_connection(client_info)
+        """Record a DNS query.
+
+        A datagram query is a single exchange, not a connection, so nothing is
+        added to the live connection list. Each query still gets a session ID.
+        """
+        client_info["session_id"] = self._generate_session_id()
         self.log_event("dns_query", client_info)
 
     def _get_current_timestamp(self):

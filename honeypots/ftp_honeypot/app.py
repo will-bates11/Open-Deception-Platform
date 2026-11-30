@@ -116,6 +116,7 @@ class FTPHoneypot(BaseHoneypot):
 
     def _handle_client(self, client_socket: socket.socket, client_address: tuple) -> None:
         """Handle individual FTP client connection."""
+        client_info: Dict[str, Any] = {}
         try:
             # Check max connections limit
             if not self._can_accept_connection():
@@ -126,11 +127,13 @@ class FTPHoneypot(BaseHoneypot):
                 client_socket.close()
                 return
 
-            client_info = {
-                "ip": client_address[0],
-                "port": client_address[1],
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
+            client_info.update(
+                {
+                    "ip": client_address[0],
+                    "port": client_address[1],
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
 
             self.add_connection(client_info)
             self.handle_connection(client_info)
@@ -144,6 +147,7 @@ class FTPHoneypot(BaseHoneypot):
         except Exception as e:
             self.logger.error(f"Error handling FTP client {client_address}: {e}")
         finally:
+            self.close_connection(client_info)
             try:
                 client_socket.close()
             except Exception:

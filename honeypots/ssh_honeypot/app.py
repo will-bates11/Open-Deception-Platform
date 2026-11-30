@@ -148,16 +148,19 @@ class SSHHoneypot(BaseHoneypot):
     def _handle_client(self, client_socket: socket.socket, client_address: tuple) -> None:
         """Handle an individual SSH client using paramiko Transport."""
         transport = None
+        client_info: Dict[str, Any] = {}
         try:
             if not self._can_accept_connection():
                 client_socket.close()
                 return
 
-            client_info = {
-                "ip": client_address[0],
-                "port": client_address[1],
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            }
+            client_info.update(
+                {
+                    "ip": client_address[0],
+                    "port": client_address[1],
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                }
+            )
 
             self.add_connection(client_info)
             self.handle_connection(client_info)
@@ -179,6 +182,7 @@ class SSHHoneypot(BaseHoneypot):
         except Exception as e:
             self.logger.debug(f"Error handling SSH client {client_address}: {e}")
         finally:
+            self.close_connection(client_info)
             try:
                 if transport:
                     transport.close()

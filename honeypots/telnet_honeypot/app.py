@@ -1,6 +1,6 @@
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from twisted.conch.telnet import TelnetProtocol, TelnetTransport
 from twisted.internet import reactor
@@ -134,6 +134,8 @@ class CustomTelnetProtocol(TelnetProtocol):
         self.shell_mode = False
         self.command_count = 0
         self.prompt = b"login: "
+        self._session_id = ""
+        self._connection_info: Optional[Dict[str, Any]] = None
 
     def connectionMade(self):
         """Handle new connection."""
@@ -143,6 +145,10 @@ class CustomTelnetProtocol(TelnetProtocol):
             "timestamp": self.honeypot._get_current_timestamp().isoformat(),
         }
         self.honeypot.handle_connection(client_info)
+        # Twisted serves every client on one thread, so the session cannot come
+        # from thread-local state; each event carries it explicitly.
+        self._connection_info = client_info
+        self._session_id = client_info.get("session_id", "")
         self.transport.write(self.prompt)
 
     def dataReceived(self, data):
@@ -165,6 +171,7 @@ class CustomTelnetProtocol(TelnetProtocol):
             client_info = {
                 "ip": self.transport.getPeer().host,
                 "port": self.transport.getPeer().port,
+                "session_id": self._session_id,
                 "username": username_str,
                 "password": password_str,
                 "timestamp": self.honeypot._get_current_timestamp().isoformat(),
@@ -179,6 +186,7 @@ class CustomTelnetProtocol(TelnetProtocol):
                     "password": password_str,
                     "ip": self.transport.getPeer().host,
                     "port": self.transport.getPeer().port,
+                    "session_id": self._session_id,
                 },
             )
 
@@ -232,6 +240,7 @@ class CustomTelnetProtocol(TelnetProtocol):
                 "command_number": self.command_count,
                 "ip": self.transport.getPeer().host,
                 "port": self.transport.getPeer().port,
+                "session_id": self._session_id,
                 "username": username_str,
             },
         )
@@ -244,6 +253,7 @@ class CustomTelnetProtocol(TelnetProtocol):
                     "command_text": command_text,
                     "ip": self.transport.getPeer().host,
                     "port": self.transport.getPeer().port,
+                    "session_id": self._session_id,
                     "username": username_str,
                     "command_number": self.command_count,
                 },
@@ -318,8 +328,10 @@ class CustomTelnetProtocol(TelnetProtocol):
             "ip": self.transport.getPeer().host,
             "port": self.transport.getPeer().port,
             "timestamp": self.honeypot._get_current_timestamp().isoformat(),
+            "session_id": self._session_id,
         }
         self.honeypot.log_event("telnet_connection_lost", client_info)
+        self.honeypot.close_connection(self._connection_info)
 
 
 class CustomTelnetFactory(Factory):

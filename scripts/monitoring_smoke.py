@@ -10,6 +10,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from smoke_credentials import admin_password
+
 BASE_URL = os.getenv("ODP_API_URL", "http://localhost:5000").rstrip("/")
 HONEYPOT_URL = os.getenv("ODP_HTTP_HONEYPOT_URL", "http://localhost:10009").rstrip("/")
 METRIC_LINE = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{[^}]*\})?\s+([^\s]+)", re.MULTILINE)
@@ -61,7 +63,7 @@ def run() -> None:
     login = request_json(
         "POST",
         "/auth/token",
-        {"username": "admin", "password": "admin123"},
+        {"username": "admin", "password": admin_password()},
     )
     token = str(login.get("access_token", ""))
     if not token:

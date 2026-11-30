@@ -27,6 +27,11 @@ services:
       - "${HONEYPOT_DNS_HOST_PORT:-15353}:5353/udp"
       - "${HONEYPOT_UDP_PORT_RANGE:-10000-10009}:${HONEYPOT_UDP_PORT_RANGE:-10000-10009}/udp"
     environment:
+      # Fail before starting when the generated environment file is missing,
+      # instead of running with the placeholder values from .env.example.
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Run "python scripts/configure_env.py" to create .env first}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Run "python scripts/configure_env.py" to create .env first}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD:?Run "python scripts/configure_env.py" to create .env first}
       HONEYPOT_BIND_HOST: 0.0.0.0
       HONEYPOT_TCP_PORT_RANGE: ${HONEYPOT_TCP_PORT_RANGE:-10000-10009}
       HONEYPOT_UDP_PORT_RANGE: ${HONEYPOT_UDP_PORT_RANGE:-10000-10009}
@@ -159,5 +164,5 @@ services:
       retries: 3
       start_period: 20s
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD:?Run "python scripts/configure_env.py" to create .env first}
       - GF_USERS_ALLOW_SIGN_UP=false

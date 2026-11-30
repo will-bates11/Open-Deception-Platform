@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security
+- Removed all default credentials: the API no longer signs tokens with a placeholder `JWT_SECRET_KEY` (a key is generated and stored in `data/jwt_secret` outside production) and no longer seeds `admin123`/`viewer123` (missing passwords are generated once into `data/initial_credentials.txt`)
+- `scripts/configure_env.py` generates the admin, viewer, and Grafana passwords in addition to the JWT secret and creates `.env` readable by the owner only; Docker Compose refuses to start without them
 - Updated locked dependencies with published advisories: Twisted 26.10.0, PyJWT 2.15.1, cryptography 50.0.2, urllib3 2.8.0, certifi 2026.11.20, and react-router 7.x in the dashboard; `pip-audit --strict -r requirements.lock` and `npm audit --omit=dev --audit-level=high` pass again
 - Removed the unused `aiohttp` runtime dependency and its transitive packages
 - Roles without `credentials:read` no longer receive captured secrets through free-text event fields (HTTP bodies and query strings, shell commands, SQL, FTP arguments, SMTP message content) in `/alerts`, `/dashboard/activity`, or the event stream

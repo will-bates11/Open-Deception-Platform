@@ -159,11 +159,11 @@ Runtime settings use environment variables, plus one supported YAML logging key.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `JWT_SECRET_KEY` | `CHANGE_ME_BEFORE_PRODUCTION` | Secret used to sign JWT tokens. Must be changed before production. |
+| `JWT_SECRET_KEY` | generated | Secret used to sign JWT tokens. `scripts/configure_env.py` writes a random value. If it is unset or a placeholder, the API generates a key and stores it in `data/jwt_secret` outside production, and refuses to start in production. |
 | `API_ENVIRONMENT` | `development` | Runtime mode: `development`, `testing`, or `production`. Invalid values stop startup. |
 | `API_DEBUG` | `false` | Show internal error details only in development. Production requires `false`. |
-| `ADMIN_PASSWORD` | `admin123` | Password for the admin account (required in production). |
-| `VIEWER_PASSWORD` | `viewer123` | Password for the read-only viewer account (required in production). |
+| `ADMIN_PASSWORD` | generated | Initial password for the admin account, applied when the user database is first created (required in production). |
+| `VIEWER_PASSWORD` | generated | Initial password for the read-only viewer account, applied when the user database is first created (required in production). |
 | `DATABASE_URL` | `sqlite:///data/open_deception.db` | SQLite or PostgreSQL URL for users and assets. SQLite also enables persistent events. |
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated list of allowed CORS origins. |
 | `LOG_FORMAT` | plain text | Set to `json` for structured JSON logging. |
@@ -194,7 +194,7 @@ Honeypot listeners are restored when the API starts. Every persisted asset that 
 - [ ] Set `DATABASE_URL` to a persistent SQLite path or a PostgreSQL connection string
 - [ ] Set `CORS_ORIGINS` to your actual dashboard domain
 
-Production startup fails closed when debug mode is enabled, the JWT secret is a known placeholder or shorter than 32 characters, account passwords are missing, shared, default, or shorter than 12 characters, or CORS origins are not explicit HTTPS origins. Development keeps the documented `admin123` and `viewer123` defaults for local use only.
+Production startup fails closed when debug mode is enabled, the JWT secret is a known placeholder or shorter than 32 characters, account passwords are missing, shared, default, or shorter than 12 characters, or CORS origins are not explicit HTTPS origins. There are no default credentials in any mode. `scripts/configure_env.py` generates `JWT_SECRET_KEY`, `ADMIN_PASSWORD`, `VIEWER_PASSWORD`, and `GF_ADMIN_PASSWORD` into `.env` (readable by the owner only). If the API starts outside production without configured account passwords, it generates them once and writes them to `data/initial_credentials.txt`; the log names that file and never contains the passwords. Docker Compose refuses to start until `.env` provides these values.
 
 When TLS terminates at nginx or another trusted reverse proxy, users must access the dashboard over HTTPS. Production authentication cookies always include the `Secure` attribute, so the proxy must forward requests from an HTTPS browser origin and pass `X-Forwarded-Proto` as shown in `nginx/nginx.conf`.
 

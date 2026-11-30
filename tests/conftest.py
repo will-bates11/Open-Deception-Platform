@@ -14,6 +14,10 @@ os.environ.setdefault("JWT_SECRET_KEY", "test-only-secret-do-not-use-in-producti
 os.environ.setdefault("API_ENVIRONMENT", "testing")
 os.environ.setdefault("API_DEBUG", "false")
 
+# The platform has no default account passwords. Tests use fixed, explicit ones.
+os.environ.setdefault("ADMIN_PASSWORD", "admin123")
+os.environ.setdefault("VIEWER_PASSWORD", "viewer123")
+
 # Use a temp file SQLite so all connections share the same initialized database.
 _test_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _test_db.close()

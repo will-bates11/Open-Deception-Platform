@@ -1,4 +1,8 @@
+import logging
+import os
+import secrets
 from enum import Enum
+from pathlib import Path
 from typing import List, Literal, Optional
 
 from dotenv import load_dotenv
@@ -115,4 +119,63 @@ def validate_startup_security(config: Settings) -> None:
         raise RuntimeError(f"Production security configuration is invalid: {details}")
 
 
+def is_insecure_jwt_secret(value: str) -> bool:
+    """Return whether a signing key is empty or a placeholder published in this repository."""
+    return value in INSECURE_JWT_SECRETS or "CHANGE_ME" in value.upper()
+
+
+def data_directory(config: Settings) -> Path:
+    """Return the directory that holds persistent API state."""
+    url = config.DATABASE_URL
+    if url.startswith("sqlite:///"):
+        db_path = url[len("sqlite:///") :]
+        if db_path and db_path != ":memory:":
+            return Path(db_path).parent
+    return Path("data")
+
+
+def write_private_file(path: Path, content: str) -> None:
+    """Create a file readable only by the owner and write ``content`` to it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    os.chmod(path, 0o600)
+
+
+def resolve_jwt_secret(config: Settings) -> str:
+    """Return the token signing key, generating one when none was configured.
+
+    A placeholder key from the repository would let anyone forge administrator
+    tokens, so it is never used. Outside production a random key is generated
+    and stored next to the database so sessions survive restarts. Production
+    keeps the configured value so that startup validation rejects it.
+    """
+    if config.is_production or not is_insecure_jwt_secret(config.JWT_SECRET_KEY):
+        return config.JWT_SECRET_KEY
+
+    logger = logging.getLogger(__name__)
+    secret_path = data_directory(config) / "jwt_secret"
+    try:
+        stored = secret_path.read_text(encoding="utf-8").strip()
+        if len(stored) >= 32:
+            return stored
+    except OSError:
+        pass
+
+    generated = secrets.token_urlsafe(48)
+    try:
+        write_private_file(secret_path, generated + "\n")
+        logger.warning("JWT_SECRET_KEY is not configured; generated a signing key and stored it in %s", secret_path)
+    except OSError as error:
+        logger.warning(
+            "JWT_SECRET_KEY is not configured and %s is not writable (%s); "
+            "using a temporary signing key, sessions will not survive a restart",
+            secret_path,
+            error,
+        )
+    return generated
+
+
 settings = Settings()
+settings.JWT_SECRET_KEY = resolve_jwt_secret(settings)

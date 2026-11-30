@@ -8,6 +8,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from smoke_credentials import admin_password
+
 BASE_URL = os.getenv("ODP_API_URL", "http://localhost:5000").rstrip("/")
 SMOKE_PORT = int(os.getenv("ODP_SMOKE_PORT", "10000"))
 
@@ -31,11 +33,11 @@ def request_json(method: str, path: str, payload: Any = None, token: str | None 
 
 
 def login() -> str:
-    """Log in with the documented development administrator account."""
+    """Log in with the administrator account configured for this deployment."""
     response = request_json(
         "POST",
         "/auth/token",
-        {"username": "admin", "password": "admin123"},
+        {"username": "admin", "password": admin_password()},
     )
     token = response.get("access_token")
     if not token:

@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import secrets
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -34,7 +35,7 @@ from api.auth import (
     verify_password,
 )
 from api.authorization import Permission, role_has_permission
-from api.config import settings, validate_startup_security
+from api.config import data_directory, settings, validate_startup_security, write_private_file
 from api.database import User, get_db, init_db
 from api.redaction import event_for_role
 from api.session_store import is_token_revoked, purge_expired_revocations, revoke_token
@@ -119,12 +120,26 @@ except Exception as e:
     orchestrator = Orchestrator()  # Use default config
 
 
+def _initial_password(configured: Optional[str], username: str, generated: Dict[str, str]) -> str:
+    """Return the configured password, or generate one for a first start."""
+    if configured:
+        return configured
+    generated[username] = secrets.token_urlsafe(18)
+    return generated[username]
+
+
 def _seed_users(db: Session) -> None:
-    """Seed default users into the database if the users table is empty."""
+    """Seed the admin and viewer accounts if the users table is empty.
+
+    No fixed default password exists. When a password is not configured, a
+    random one is generated and written to a file that only the service account
+    can read; the log names the file but never contains the password.
+    """
     try:
         if db.query(User).count() == 0:
-            admin_pw = settings.ADMIN_PASSWORD or "admin123"
-            viewer_pw = settings.VIEWER_PASSWORD or "viewer123"
+            generated: Dict[str, str] = {}
+            admin_pw = _initial_password(settings.ADMIN_PASSWORD, "admin", generated)
+            viewer_pw = _initial_password(settings.VIEWER_PASSWORD, "viewer", generated)
             db.add(
                 User(
                     username="admin",
@@ -141,10 +156,24 @@ def _seed_users(db: Session) -> None:
                     permissions={"role": "viewer"},
                 )
             )
+            if generated:
+                credentials_path = data_directory(settings) / "initial_credentials.txt"
+                lines = [
+                    "Initial Open Deception Platform credentials generated at first start.",
+                    "Delete this file after recording the passwords.",
+                    *(f"{username}: {password}" for username, password in generated.items()),
+                ]
+                write_private_file(credentials_path, "\n".join(lines) + "\n")
+                logger.warning(
+                    "No password configured for %s; generated initial credentials were written to %s",
+                    " and ".join(generated),
+                    credentials_path,
+                )
             db.commit()
             logger.info("Default users seeded into database")
     except Exception as e:
-        logger.warning(f"User seeding skipped: {e}")
+        db.rollback()
+        logger.error(f"User seeding failed: {e}")
 
 
 @asynccontextmanager

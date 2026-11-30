@@ -2,6 +2,12 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 const API_URL = process.env.PLAYWRIGHT_API_URL || 'http://localhost:5000';
+// The platform has no default credentials. The stack under test supplies the
+// administrator password that scripts/configure_env.py generated.
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_PASSWORD) {
+  throw new Error('Set ADMIN_PASSWORD to the administrator password of the stack under test.');
+}
 const TEST_PROTOCOLS = [
   { type: 'http', label: 'HTTP', port: 10000 },
   { type: 'ftp', label: 'FTP', port: 10001 },
@@ -15,7 +21,7 @@ const TEST_PROTOCOLS = [
 const login = async (page) => {
   await page.goto('/login');
   await page.getByLabel('Username').fill('admin');
-  await page.getByLabel('Password', { exact: true }).fill('admin123');
+  await page.getByLabel('Password', { exact: true }).fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Sign in securely' }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard Overview' })).toBeVisible();
 };
@@ -103,7 +109,7 @@ test.describe('real platform smoke coverage', () => {
     await expect(page.getByText('The username or password is incorrect.')).toBeVisible();
     await expect(password).toHaveValue('');
 
-    await password.fill('admin123');
+    await password.fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Sign in securely' }).click();
     await expect(page).toHaveURL(/\/assets$/);
     await expect(page.getByRole('heading', { name: 'Asset Management' })).toBeVisible();
@@ -114,7 +120,7 @@ test.describe('real platform smoke coverage', () => {
     }));
     expect(stored.localKeys).not.toContain('auth_logged_in');
     expect(stored.localKeys).not.toContain('auth_role');
-    expect(stored.sessionValues).not.toContain('admin123');
+    expect(stored.sessionValues).not.toContain(ADMIN_PASSWORD);
   });
 
   test('mobile shell preserves navigation access and page background', async ({ page }) => {

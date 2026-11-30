@@ -90,9 +90,12 @@ Add `-v` only when you intentionally want to delete API, Prometheus, and Grafana
 ```bash
 curl --fail http://127.0.0.1:5000/health
 
+# Use the administrator password generated in .env.
+ADMIN_PASSWORD=$(grep '^ADMIN_PASSWORD=' .env | cut -d= -f2-)
+
 TOKEN=$(curl --fail --silent -X POST http://127.0.0.1:5000/auth/token \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"admin123"}' \
+  -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}" \
   | python -c "import json,sys; print(json.load(sys.stdin)['access_token'])")
 
 curl --fail -H "Authorization: Bearer $TOKEN" http://127.0.0.1:5000/assets
@@ -115,9 +118,11 @@ curl --fail -X DELETE -H "Authorization: Bearer $TOKEN" \
 ```powershell
 $base = 'http://127.0.0.1:5000'
 Invoke-RestMethod -Uri "$base/health"
+# Use the administrator password generated in .env.
+$adminPassword = (Select-String -Path .env -Pattern '^ADMIN_PASSWORD=(.*)$').Matches[0].Groups[1].Value
 $login = Invoke-RestMethod -Method Post -Uri "$base/auth/token" `
   -ContentType 'application/json' `
-  -Body '{"username":"admin","password":"admin123"}'
+  -Body (@{ username = 'admin'; password = $adminPassword } | ConvertTo-Json)
 $headers = @{ Authorization = "Bearer $($login.access_token)" }
 Invoke-RestMethod -Uri "$base/assets" -Headers $headers
 $body = @{ type = 'http'; config = @{ port = 10000 } } | ConvertTo-Json -Depth 3
@@ -128,7 +133,7 @@ Invoke-RestMethod -Uri "$base/alerts?protocol=http&event_type=http_request" -Hea
 Invoke-RestMethod -Method Delete -Uri "$base/assets/$($asset.data.id)" -Headers $headers
 ```
 
-Development credentials are `admin` with `admin123` and `viewer` with `viewer123` only when the database is first created without password overrides. Delete or migrate an existing development database if you intentionally need to reseed users.
+The accounts are `admin` and `viewer`. Their initial passwords are the `ADMIN_PASSWORD` and `VIEWER_PASSWORD` values that `scripts/configure_env.py` generated in `.env`; they are applied only when the user database is first created. If the API was started without those values, it generated passwords and wrote them to `data/initial_credentials.txt`. Delete or migrate an existing development database if you intentionally need to reseed users.
 
 ## Published honeypot listeners
 

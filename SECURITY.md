@@ -30,8 +30,8 @@ Please do **NOT** create public GitHub issues for security vulnerabilities.
 
 1. **Authentication**:
    - JWT authentication is enabled by default; all management endpoints require a valid token
-   - Development defaults (admin123 / viewer123) are provided for local testing only and must be changed before production deployment
-   - Run `make setup` to auto-generate a cryptographically random JWT secret
+   - No default credentials exist. Run `make setup` to generate a random JWT secret and initial admin, viewer, and Grafana passwords in `.env`
+   - Without configured values the API generates a signing key (`data/jwt_secret`) and initial passwords (`data/initial_credentials.txt`) outside production, and refuses to start in production
    - Use strong, unique secrets for JWT signing in all environments
    - Rotate credentials regularly
 

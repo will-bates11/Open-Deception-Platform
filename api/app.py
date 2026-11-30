@@ -300,13 +300,15 @@ def get_current_user(
     access_token: Optional[str] = Cookie(default=None, alias=settings.AUTH_COOKIE_NAME),
     db: Session = Depends(get_db),
 ) -> Dict:
-    """Authenticate the current user via httpOnly cookie (preferred) or Bearer token.
+    """Authenticate the current user via Bearer token or httpOnly session cookie.
 
-    Cookie takes priority over the Authorization header. Revoked token IDs are
-    rejected through the shared database.
+    An explicit Authorization header is authoritative: an API client that
+    sends a token must not be rejected because the same client also carries a
+    stale browser cookie. Without the header the session cookie is used.
+    Revoked token IDs and deactivated accounts are rejected through the shared
+    database.
     """
-    # Prefer httpOnly cookie; fall back to Authorization header
-    token = access_token or (credentials.credentials if credentials else None)
+    token = (credentials.credentials if credentials else None) or access_token
 
     if not token:
         raise HTTPException(
@@ -340,6 +342,13 @@ def get_current_user(
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token has been revoked",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        account = db.query(User.is_active).filter(User.username == username).first()
+        if account is None or not account.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Account is not active",
                 headers={"WWW-Authenticate": "Bearer"},
             )
         expires_at = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
@@ -432,7 +441,12 @@ def _internal_error(e: Exception, context: str) -> HTTPException:
 # ---- Auth endpoints ----
 
 
-def _authenticate_user(body: LoginRequest, db: Session) -> tuple[User, str]:
+# Verified when the account does not exist, so that a failed login costs one
+# bcrypt verification whether or not the username is valid.
+_DUMMY_PASSWORD_HASH = get_password_hash(secrets.token_urlsafe(16))
+
+
+def _authenticate_user(body: LoginRequest, db: Session, request: Request) -> tuple[User, str]:
     """Validate credentials and return the database user and effective role."""
     user = (
         db.query(User)
@@ -442,7 +456,14 @@ def _authenticate_user(body: LoginRequest, db: Session) -> tuple[User, str]:
         )
         .first()
     )
-    if not user or not verify_password(body.password, str(user.password_hash)):
+    password_hash = str(user.password_hash) if user else _DUMMY_PASSWORD_HASH
+    password_matches = verify_password(body.password, password_hash)
+    if not user or not password_matches:
+        logger.warning(
+            "audit login_failed user=%r ip=%s",
+            body.username[:100],
+            request.client.host if request.client else "unknown",
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
@@ -456,7 +477,7 @@ def _authenticate_user(body: LoginRequest, db: Session) -> tuple[User, str]:
 @limiter.limit("30/minute")
 def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
     """Authenticate a browser session and set an HTTP-only cookie."""
-    user, role = _authenticate_user(body, db)
+    user, role = _authenticate_user(body, db, request)
     access_token = create_access_token(data={"sub": user.username, "role": role})
 
     # Set httpOnly cookie. SameSite=lax prevents CSRF on cross-site POST requests
@@ -481,7 +502,7 @@ def login(request: Request, response: Response, body: LoginRequest, db: Session 
 @limiter.limit("30/minute")
 def issue_api_token(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
     """Issue a bearer token for supported non-browser API clients."""
-    user, role = _authenticate_user(body, db)
+    user, role = _authenticate_user(body, db, request)
     access_token = create_access_token(data={"sub": user.username, "role": role})
     logger.info(
         "audit api_token_issued user=%s ip=%s", user.username, request.client.host if request.client else "unknown"

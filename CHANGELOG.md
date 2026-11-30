@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security
+- Failed logins take the same time for known and unknown usernames and are written to the audit log (without the password)
+- Tokens of deactivated or deleted accounts are rejected
 - Removed all default credentials: the API no longer signs tokens with a placeholder `JWT_SECRET_KEY` (a key is generated and stored in `data/jwt_secret` outside production) and no longer seeds `admin123`/`viewer123` (missing passwords are generated once into `data/initial_credentials.txt`)
 - `scripts/configure_env.py` generates the admin, viewer, and Grafana passwords in addition to the JWT secret and creates `.env` readable by the owner only; Docker Compose refuses to start without them
 - Updated locked dependencies with published advisories: Twisted 26.10.0, PyJWT 2.15.1, cryptography 50.0.2, urllib3 2.8.0, certifi 2026.11.20, and react-router 7.x in the dashboard; `pip-audit --strict -r requirements.lock` and `npm audit --omit=dev --audit-level=high` pass again
@@ -24,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- Enabling or disabling an unknown plugin returns 404 `plugin_not_found` instead of success; the enabled state of plugins persists across restarts
+- The event store is created next to the configured SQLite database (or at `EVENTS_DB_PATH`) instead of a fixed `data/events.db`, the orchestrator and API share one default `DATABASE_URL`, and the test suite no longer writes into the repository `data/` directory
+- An `Authorization: Bearer` token is authoritative over a stale session cookie
 - SMTP honeypot completes real sessions: `EHLO`, `AUTH PLAIN`/`AUTH LOGIN`, and `DATA` are accepted, credentials are recorded as `smtp_auth_attempt`, and messages as `smtp_message_received` with bounded content
 - Honeypots release tracked connections when clients disconnect: FTP and SSH no longer refuse all clients after `max_connections` total connections, and `honeypot_active_connections` returns to zero
 - `max_connections` limits concurrent connections; connection IDs stay unique; every TCP honeypot emits `connection_closed`

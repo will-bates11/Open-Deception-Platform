@@ -1,14 +1,19 @@
+import re
 import socket
 import sys
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, Optional
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
 
 from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
+
+# Longest accepted control connection line, in bytes.
+MAX_COMMAND_LENGTH = 1024
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class FTPHoneypot(BaseHoneypot):
@@ -162,15 +167,11 @@ class FTPHoneypot(BaseHoneypot):
         try:
             client_socket.settimeout(300)  # 5 minute timeout
 
-            while True:
-                data = client_socket.recv(1024).decode("utf-8", errors="ignore").strip()
-                if not data:
-                    break
-
+            for data in self._read_commands(client_socket):
                 # Parse FTP command
                 parts = data.split(" ", 1)
                 command = parts[0].upper()
-                args = parts[1] if len(parts) > 1 else ""
+                args = parts[1].strip() if len(parts) > 1 else ""
 
                 self.log_event(
                     "ftp_command",
@@ -270,6 +271,32 @@ class FTPHoneypot(BaseHoneypot):
             self.logger.debug(f"FTP session timeout for {client_info['ip']}")
         except Exception as e:
             self.logger.debug(f"Error in FTP session: {e}")
+
+    def _read_commands(self, client_socket: socket.socket) -> Iterator[str]:
+        """Yield one command line at a time from the control connection.
+
+        TCP has no message boundaries: a client may send several commands in
+        one segment or split one command across segments. Input is therefore
+        buffered and split on line endings. Control characters are removed so
+        that reflected arguments cannot inject additional reply lines.
+        """
+        buffer = b""
+        while True:
+            chunk = client_socket.recv(1024)
+            if not chunk:
+                return
+            buffer += chunk
+            while b"\n" in buffer:
+                raw, buffer = buffer.split(b"\n", 1)
+                if len(raw) > MAX_COMMAND_LENGTH:
+                    self._send_response(client_socket, "500 Line too long.")
+                    return
+                line = _CONTROL_CHARACTERS.sub("", raw.decode("utf-8", errors="ignore")).strip()
+                if line:
+                    yield line
+            if len(buffer) > MAX_COMMAND_LENGTH:
+                self._send_response(client_socket, "500 Line too long.")
+                return
 
     def _send_response(self, client_socket: socket.socket, response: str) -> None:
         """Send FTP response to client."""

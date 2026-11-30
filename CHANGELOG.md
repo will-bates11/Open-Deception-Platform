@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- The FTP honeypot parses its control connection line by line: pipelined and fragmented commands are handled correctly, credentials sent in one segment are recorded, overlong lines end the session, and control characters are no longer reflected into replies
 - Assets deployed without an explicit port persist and report their effective `host` and `port`; assets stored without them are backfilled at startup, so the dashboard no longer shows the listener as "Not set"
 - The CPU deployment gate evaluates utilization averaged over 15 seconds instead of an instantaneous sample, so short bursts no longer block deployments; `GET /capacity` reports `cpu_window_seconds`
 - The API image contains the bundled plugins, so SIEM forwarding works outside Docker Compose; `PLUGIN_DIR` is honored and `GET /plugins` warns when `SIEM_WEBHOOK_URL` is set without the SIEM plugin loaded

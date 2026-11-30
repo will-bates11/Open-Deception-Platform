@@ -194,6 +194,7 @@ Honeypot listeners are restored when the API starts. Every persisted asset that 
 - [ ] Set `ADMIN_PASSWORD` and `VIEWER_PASSWORD` to strong passwords
 - [ ] Set `DATABASE_URL` to a persistent SQLite path or a PostgreSQL connection string
 - [ ] Set `CORS_ORIGINS` to your actual dashboard domain
+- [ ] Set `METRICS_TOKEN` (and configure the same token in Prometheus) or `ENABLE_METRICS=false` if the management port is reachable by anything other than your Prometheus server
 
 Production startup fails closed when debug mode is enabled, the JWT secret is a known placeholder or shorter than 32 characters, account passwords are missing, shared, default, or shorter than 12 characters, or CORS origins are not explicit HTTPS origins. There are no default credentials in any mode. `scripts/configure_env.py` generates `JWT_SECRET_KEY`, `ADMIN_PASSWORD`, `VIEWER_PASSWORD`, and `GF_ADMIN_PASSWORD` into `.env` (readable by the owner only). If the API starts outside production without configured account passwords, it generates them once and writes them to `data/initial_credentials.txt`; the log names that file and never contains the passwords. Docker Compose refuses to start until `.env` provides these values.
 

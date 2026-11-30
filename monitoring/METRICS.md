@@ -61,3 +61,13 @@ python scripts/monitoring_smoke.py
 ```
 
 Prometheus configuration and rule syntax are checked in CI with `promtool`.
+
+## Access control
+
+`/metrics` is served on the management port. It reveals the asset inventory, event and attack rates, API usage, and host resource figures, so restrict who can reach it:
+
+- Docker Compose binds the management port to loopback and Prometheus scrapes it over the internal network.
+- Set `METRICS_TOKEN` to require a bearer token, and give Prometheus the same value through `authorization.credentials_file` (or `credentials`) in the `honeypot-api` scrape job of `monitoring/prometheus.yml`.
+- Set `ENABLE_METRICS=false` to disable the endpoint.
+
+The endpoint is rate limited to 120 requests per minute per client.

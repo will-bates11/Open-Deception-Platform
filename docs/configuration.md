@@ -43,6 +43,9 @@ Configuration status has these meanings:
 | `ASSET_MIN_FILE_DESCRIPTORS` | Implemented | Refuses deployment below this remaining descriptor threshold on operating systems that expose descriptor limits. |
 | `MAX_UNHEALTHY_ASSETS` | Implemented | Refuses deployment when the number of unhealthy assets exceeds this threshold. The safe default requires unhealthy assets to be repaired or removed first. |
 | `EVENT_TRUSTED_PROXY_CIDRS` | Implemented | Allows listed proxies to provide canonical client addresses through forwarding headers. |
+| `ENABLE_METRICS` | Implemented | Serves Prometheus metrics at `/metrics` (default `true`). `false` makes the endpoint return 404. |
+| `METRICS_TOKEN` | Implemented | When set, `/metrics` requires `Authorization: Bearer <token>`. Unset leaves the endpoint open to anything that can reach the management port. |
+| `API_DOCS_ENABLED` | Implemented | Serves `/docs`, `/redoc`, and `/openapi.json`. Defaults to enabled outside production and disabled in production. |
 | `SIEM_WEBHOOK_URL` | Implemented | Enables event delivery by the bundled SIEM plugin. |
 | `PLUGIN_QUEUE_SIZE` | Implemented | Capacity of the plugin delivery queue (default `10000`). Plugin hooks run on a dedicated worker; when the queue is full, new notifications are dropped and counted in `honeypot_plugin_dispatch_total{outcome="dropped"}`. |
 | `SIEM_WEBHOOK_SECRET` | Implemented | Adds the shared secret to SIEM webhook requests. |
@@ -62,7 +65,6 @@ These names exist in the settings model for compatibility or planned work. Setti
 | `API_HOST` | Parsed only | Start commands explicitly bind the API. |
 | `API_PORT` | Parsed only | Start commands explicitly select port 5000. |
 | `LOG_LEVEL` | Parsed only | Use the root `log_level` key in `CONFIG_PATH`. |
-| `ENABLE_METRICS` | Parsed only | The `/metrics` endpoint is always registered. |
 | `METRICS_PORT` | Parsed only | Metrics are served by the API on its own port. |
 | `ASSET_DEPLOYMENT_TIMEOUT` | Parsed only | No deployment timeout currently consumes this value. |
 | `PLUGIN_DIR` | Implemented | Directory the plugin manager loads plugins from. Defaults to the bundled `plugins` directory, which is also copied into the API image at `/app/plugins`. |

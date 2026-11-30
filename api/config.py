@@ -55,6 +55,11 @@ class Settings(BaseSettings):
 
     # Monitoring settings
     ENABLE_METRICS: bool = True
+    # When set, /metrics requires "Authorization: Bearer <METRICS_TOKEN>".
+    METRICS_TOKEN: Optional[str] = None
+    # Interactive API documentation and the OpenAPI document. Unset means
+    # enabled outside production and disabled in production.
+    API_DOCS_ENABLED: Optional[bool] = None
     METRICS_PORT: int = 9090
 
     # Asset settings
@@ -67,6 +72,12 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.API_ENVIRONMENT == Environment.PRODUCTION
+
+    @property
+    def docs_enabled(self) -> bool:
+        if self.API_DOCS_ENABLED is None:
+            return not self.is_production
+        return self.API_DOCS_ENABLED
 
     @property
     def expose_error_details(self) -> bool:

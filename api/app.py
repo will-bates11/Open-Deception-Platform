@@ -214,8 +214,11 @@ app = FastAPI(
     title="Open Deception Platform API",
     description="API for managing deception technologies and honeypots",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    # The schema describes every management operation, so it is not published
+    # by a production deployment unless explicitly enabled.
+    docs_url="/docs" if settings.docs_enabled else None,
+    redoc_url="/redoc" if settings.docs_enabled else None,
+    openapi_url="/openapi.json" if settings.docs_enabled else None,
     lifespan=lifespan,
 )
 
@@ -237,6 +240,26 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+# Paths whose responses are public, static documentation assets.
+_CACHEABLE_PATHS = frozenset({"/docs", "/redoc", "/openapi.json"})
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    """Add baseline response headers and keep API data out of shared caches."""
+    response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if request.url.path not in _CACHEABLE_PATHS:
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 @app.middleware("http")
@@ -528,8 +551,23 @@ async def health_check():
 
 
 @app.get("/metrics")
-def metrics():
-    """Prometheus metrics endpoint."""
+@limiter.limit("120/minute")
+def metrics(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Prometheus metrics endpoint.
+
+    Disabled entirely with ENABLE_METRICS=false. When METRICS_TOKEN is set, the
+    scraper must present it as a bearer token.
+    """
+    if not settings.ENABLE_METRICS:
+        raise HTTPException(status_code=404, detail="Not Found")
+    if settings.METRICS_TOKEN:
+        presented = credentials.credentials if credentials else ""
+        if not secrets.compare_digest(presented.encode(), settings.METRICS_TOKEN.encode()):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Metrics token required",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
     monitoring.update_assets(orchestrator.list_assets())
     monitoring.update_resources()
     monitoring.plugin_queue.set(orchestrator.plugin_manager.queue_depth)

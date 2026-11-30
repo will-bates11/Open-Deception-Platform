@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security
+- `/docs`, `/redoc`, and `/openapi.json` are disabled in production unless `API_DOCS_ENABLED=true`
+- `/metrics` honors `ENABLE_METRICS`, can require a bearer token (`METRICS_TOKEN`), and is rate limited
+- API responses carry `X-Content-Type-Options`, `X-Frame-Options`, and `Referrer-Policy`, and API data is sent with `Cache-Control: no-store`
 - Failed logins take the same time for known and unknown usernames and are written to the audit log (without the password)
 - Tokens of deactivated or deleted accounts are rejected
 - Removed all default credentials: the API no longer signs tokens with a placeholder `JWT_SECRET_KEY` (a key is generated and stored in `data/jwt_secret` outside production) and no longer seeds `admin123`/`viewer123` (missing passwords are generated once into `data/initial_credentials.txt`)

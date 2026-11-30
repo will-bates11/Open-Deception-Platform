@@ -204,27 +204,47 @@ When TLS terminates at nginx or another trusted reverse proxy, users must access
 
 ## CLI Usage
 
-The CLI communicates with the API over HTTP. Authenticate once and the token is saved to `~/.odp-token`.
+The CLI communicates with the API over HTTP. Authenticate once and the token is saved to `~/.odp-token`, readable by your user only. `ODP_TOKEN` supplies a token without a file; prefer it to `--token`, because command-line arguments are visible to other local users. API errors are printed as a single message and the command exits with status 1.
 
 ```bash
-# Authenticate
+# Authenticate, and later revoke the token and delete the saved copy
 python cli/cli.py login
+python cli/cli.py logout
 
-# Check API health
+# Check API health and deployment capacity
 python cli/cli.py status
+python cli/cli.py capacity
 
-# List deployed assets
+# List deployed assets with their listener, or show one
 python cli/cli.py list
+python cli/cli.py show <asset-id>
 
 # Deploy a honeypot
 python cli/cli.py deploy http --port 8080
 python cli/cli.py deploy ssh --port 2222
 
+# Operate an asset
+python cli/cli.py stop <asset-id>
+python cli/cli.py start <asset-id>
+python cli/cli.py restart <asset-id>
+python cli/cli.py config <asset-id> --port 10001 --set hostname=mx.example.org
+
 # Remove a honeypot
 python cli/cli.py remove <asset-id>
 
-# Tail recent alerts
+# Recent alerts, optionally filtered
 python cli/cli.py alerts --limit 20
+python cli/cli.py alerts --severity high --protocol ssh --from 2026-01-01T00:00:00Z
+
+# Analytics and plugins
+python cli/cli.py credentials
+python cli/cli.py sources
+python cli/cli.py sessions
+python cli/cli.py plugins
+python cli/cli.py plugins disable siem_connector
+
+# Machine-readable output for any command
+python cli/cli.py --json list
 ```
 
 Use `--api-url` to target a non-local API:

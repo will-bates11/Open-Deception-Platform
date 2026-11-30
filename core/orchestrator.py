@@ -782,6 +782,9 @@ class Orchestrator:
             except Exception as e:
                 self.logger.error(f"Error stopping honeypot {asset_id}: {e}")
 
+        # Give queued plugin notifications a bounded chance to be delivered.
+        self.plugin_manager.shutdown()
+
         # Close event bus SQLite connection
         if hasattr(self.event_bus, "close"):
             self.event_bus.close()

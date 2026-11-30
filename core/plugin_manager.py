@@ -1,8 +1,17 @@
+import copy
 import importlib.util
 import logging
 import os
+import queue
+import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from core.monitoring import monitoring
+
+DEFAULT_QUEUE_SIZE = 10_000
+_STOP = object()
 
 
 class PluginError(Exception):
@@ -53,7 +62,99 @@ class PluginManager:
         self.logger = logging.getLogger(__name__)
         self.plugin_dir = Path(plugin_dir) if plugin_dir else Path("plugins")
         self.plugins: Dict[str, Plugin] = {}
+        # Plugin hooks may block on network I/O (for example a SIEM webhook).
+        # They run on a dedicated worker fed by a bounded queue, so the threads
+        # that capture honeypot traffic or serve the API never wait on them.
+        self._queue: queue.Queue = queue.Queue(maxsize=self._queue_size())
+        self._worker: Optional[threading.Thread] = None
+        self._worker_lock = threading.Lock()
+        self.delivered = 0
+        self.failed = 0
+        self.dropped = 0
         self._load_plugins()
+
+    @staticmethod
+    def _queue_size() -> int:
+        try:
+            size = int(os.getenv("PLUGIN_QUEUE_SIZE", str(DEFAULT_QUEUE_SIZE)))
+        except ValueError:
+            size = DEFAULT_QUEUE_SIZE
+        return max(1, size)
+
+    @property
+    def queue_depth(self) -> int:
+        """Number of notifications waiting for the delivery worker."""
+        return self._queue.qsize()
+
+    def _ensure_worker(self) -> None:
+        with self._worker_lock:
+            if self._worker is None or not self._worker.is_alive():
+                self._worker = threading.Thread(target=self._deliver, name="plugin-delivery", daemon=True)
+                self._worker.start()
+
+    def _dispatch(self, hook: str, payload: Dict[str, Any]) -> None:
+        """Queue a notification for delivery without blocking the caller."""
+        if not any(plugin.enabled for plugin in self.plugins.values()):
+            return
+        try:
+            self._queue.put_nowait((hook, payload))
+        except queue.Full:
+            self.dropped += 1
+            monitoring.record_plugin_dispatch("dropped")
+            # Log the first drop and then every thousandth to avoid flooding.
+            if self.dropped == 1 or self.dropped % 1000 == 0:
+                self.logger.error("Plugin delivery queue is full; %s notifications dropped so far", self.dropped)
+            return
+        self._ensure_worker()
+
+    def _deliver(self) -> None:
+        while True:
+            item = self._queue.get()
+            try:
+                if item is _STOP:
+                    return
+                hook, payload = item
+                for plugin in list(self.plugins.values()):
+                    if not plugin.enabled:
+                        continue
+                    try:
+                        getattr(plugin, hook)(payload)
+                        self.delivered += 1
+                        monitoring.record_plugin_dispatch("delivered")
+                    except Exception as e:
+                        self.failed += 1
+                        monitoring.record_plugin_dispatch("failed")
+                        self.logger.error(f"Error in plugin {plugin.name} {hook}: {e}")
+            finally:
+                self._queue.task_done()
+
+    def flush(self, timeout: float = 5.0) -> bool:
+        """Wait until queued notifications have been delivered.
+
+        Returns:
+            True when the queue drained within ``timeout`` seconds.
+        """
+        deadline = time.monotonic() + timeout
+        while self._queue.unfinished_tasks:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.005)
+        return True
+
+    def shutdown(self, timeout: float = 5.0) -> None:
+        """Deliver what is queued, within ``timeout``, and stop the worker."""
+        with self._worker_lock:
+            worker = self._worker
+            self._worker = None
+        if worker is None or not worker.is_alive():
+            return
+        self.flush(timeout)
+        try:
+            self._queue.put_nowait(_STOP)
+        except queue.Full:
+            self.logger.warning("Plugin delivery queue still full at shutdown; pending notifications are discarded")
+            return
+        worker.join(timeout=timeout)
 
     def _load_plugins(self) -> None:
         """Load all plugins from the plugin directory."""
@@ -113,39 +214,19 @@ class PluginManager:
 
     def notify_deployment(self, asset: Dict[str, Any]) -> None:
         """Notify all plugins of asset deployment."""
-        for plugin in self.plugins.values():
-            if plugin.enabled:
-                try:
-                    plugin.on_deploy(asset)
-                except Exception as e:
-                    self.logger.error(f"Error in plugin {plugin.name} on_deploy: {e}")
+        self._dispatch("on_deploy", copy.deepcopy(asset))
 
     def notify_removal(self, asset: Dict[str, Any]) -> None:
         """Notify all plugins of asset removal."""
-        for plugin in self.plugins.values():
-            if plugin.enabled:
-                try:
-                    plugin.on_remove(asset)
-                except Exception as e:
-                    self.logger.error(f"Error in plugin {plugin.name} on_remove: {e}")
+        self._dispatch("on_remove", copy.deepcopy(asset))
 
     def notify_config_update(self, asset: Dict[str, Any]) -> None:
         """Notify all plugins of asset configuration update."""
-        for plugin in self.plugins.values():
-            if plugin.enabled:
-                try:
-                    plugin.on_config_update(asset)
-                except Exception as e:
-                    self.logger.error(f"Error in plugin {plugin.name} on_config_update: {e}")
+        self._dispatch("on_config_update", copy.deepcopy(asset))
 
     def notify_event(self, event: Dict[str, Any]) -> None:
         """Notify all plugins of a honeypot event."""
-        for plugin in self.plugins.values():
-            if plugin.enabled:
-                try:
-                    plugin.on_event(event)
-                except Exception as e:
-                    self.logger.error(f"Error in plugin {plugin.name} on_event: {e}")
+        self._dispatch("on_event", event)
 
     def get_plugin(self, name: str) -> Optional[Plugin]:
         """Get a plugin by name."""

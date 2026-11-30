@@ -60,6 +60,16 @@ metrics:
     unit: attacks
     labels: [asset_type, attack_type]
     cardinality: 8 asset types times 11 attack categories
+  - name: honeypot_plugin_dispatch_total
+    type: counter
+    unit: notifications
+    labels: [outcome]
+    cardinality: 3 outcomes (delivered, failed, dropped)
+  - name: honeypot_plugin_queue_depth
+    type: gauge
+    unit: notifications
+    labels: []
+    cardinality: 1
   - name: honeypot_process_cpu_usage_percent
     type: gauge
     unit: percent

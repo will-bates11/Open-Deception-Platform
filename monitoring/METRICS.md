@@ -30,6 +30,8 @@ Histogram queries must aggregate buckets before calling `histogram_quantile`, fo
 | `honeypot_connections_total` | Counter | `asset_type` | connections | Connections started |
 | `honeypot_active_connections` | Gauge | `asset_type` | connections | Connections currently open. Every TCP honeypot releases its connection when the client disconnects. DNS queries are datagram exchanges and are not counted as connections |
 | `honeypot_attack_attempts_total` | Counter | `asset_type`, `attack_type` | attacks | Authentication attempts and detected attacks |
+| `honeypot_plugin_dispatch_total` | Counter | `outcome` | notifications | Plugin notifications by outcome: `delivered`, `failed` (the plugin raised), or `dropped` (the delivery queue was full) |
+| `honeypot_plugin_queue_depth` | Gauge | none | notifications | Plugin notifications waiting for the delivery worker |
 
 ## Resource metrics
 

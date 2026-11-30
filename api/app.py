@@ -512,6 +512,7 @@ def metrics():
     """Prometheus metrics endpoint."""
     monitoring.update_assets(orchestrator.list_assets())
     monitoring.update_resources()
+    monitoring.plugin_queue.set(orchestrator.plugin_manager.queue_depth)
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -750,7 +751,18 @@ def list_plugins(request: Request, user: Dict = Depends(require_plugins_read)):
         plugin_data = [
             {"name": plugin.name, "version": plugin.version, "enabled": plugin.enabled} for plugin in plugins
         ]
-        return ApiResponse(success=True, message="Plugins retrieved successfully", data={"plugins": plugin_data})
+        manager = orchestrator.plugin_manager
+        delivery = {
+            "queued": manager.queue_depth,
+            "delivered": manager.delivered,
+            "failed": manager.failed,
+            "dropped": manager.dropped,
+        }
+        return ApiResponse(
+            success=True,
+            message="Plugins retrieved successfully",
+            data={"plugins": plugin_data, "delivery": delivery},
+        )
     except Exception as e:
         raise _internal_error(e, "Error listing plugins")
 

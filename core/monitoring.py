@@ -91,6 +91,15 @@ class PlatformMetrics:
             "Detected honeypot attack attempts",
             ("asset_type", "attack_type"),
         )
+        self.plugin_dispatch = Counter(
+            "honeypot_plugin_dispatch_total",
+            "Plugin notifications by delivery outcome",
+            ("outcome",),
+        )
+        self.plugin_queue = Gauge(
+            "honeypot_plugin_queue_depth",
+            "Plugin notifications waiting for delivery",
+        )
         self.process_cpu = Gauge(
             "honeypot_process_cpu_usage_percent",
             "API process CPU utilization percentage",
@@ -116,7 +125,15 @@ class PlatformMetrics:
         normalized = str(value or "").lower()
         return normalized if normalized in allowed else fallback
 
+    PLUGIN_OUTCOMES = ("delivered", "failed", "dropped")
+
+    def record_plugin_dispatch(self, outcome: str) -> None:
+        """Count one plugin notification by outcome."""
+        self.plugin_dispatch.labels(outcome=self._bounded(outcome, self.PLUGIN_OUTCOMES)).inc()
+
     def _initialize_bounded_series(self) -> None:
+        for outcome in self.PLUGIN_OUTCOMES:
+            self.plugin_dispatch.labels(outcome=outcome)
         for asset_type in self.ASSET_TYPES:
             self.connections.labels(asset_type=asset_type)
             self.active_connections.labels(asset_type=asset_type).set(0)

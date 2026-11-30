@@ -432,6 +432,7 @@ class TestPluginManagerOnEvent(unittest.TestCase):
         event = {"id": 1, "event_type": "connection_started"}
         pm.notify_event(event)
 
+        self.assertTrue(pm.flush())
         mock_plugin.on_event.assert_called_once_with(event)
 
     def test_notify_event_skips_disabled_plugins(self):
@@ -460,6 +461,8 @@ class TestPluginManagerOnEvent(unittest.TestCase):
 
         # Should not raise
         pm.notify_event({"id": 1})
+        self.assertTrue(pm.flush())
+        self.assertEqual(pm.failed, 1)
 
 
 class TestBaseHoneypotEventCallback(unittest.TestCase):

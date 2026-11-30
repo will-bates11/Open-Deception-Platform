@@ -30,6 +30,8 @@ class SIEMConnector(Plugin):
         self._webhook_url: Optional[str] = os.environ.get("SIEM_WEBHOOK_URL")
         self._webhook_secret: Optional[str] = os.environ.get("SIEM_WEBHOOK_SECRET")
 
+        # One pooled session: every delivery reuses the connection to the SIEM.
+        self._session = requests.Session()
         if not self._webhook_url:
             logger.warning(
                 "SIEM_WEBHOOK_URL not configured. SIEM plugin will log events locally but will not forward them."
@@ -108,7 +110,7 @@ class SIEMConnector(Plugin):
 
         for attempt in range(1, self.MAX_RETRIES + 2):  # 1 initial + MAX_RETRIES
             try:
-                response = requests.post(
+                response = self._session.post(
                     self._webhook_url,
                     json=payload,
                     headers=headers,

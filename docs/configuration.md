@@ -43,6 +43,7 @@ Configuration status has these meanings:
 | `MAX_UNHEALTHY_ASSETS` | Implemented | Refuses deployment when the number of unhealthy assets exceeds this threshold. The safe default requires unhealthy assets to be repaired or removed first. |
 | `EVENT_TRUSTED_PROXY_CIDRS` | Implemented | Allows listed proxies to provide canonical client addresses through forwarding headers. |
 | `SIEM_WEBHOOK_URL` | Implemented | Enables event delivery by the bundled SIEM plugin. |
+| `PLUGIN_QUEUE_SIZE` | Implemented | Capacity of the plugin delivery queue (default `10000`). Plugin hooks run on a dedicated worker; when the queue is full, new notifications are dropped and counted in `honeypot_plugin_dispatch_total{outcome="dropped"}`. |
 | `SIEM_WEBHOOK_SECRET` | Implemented | Adds the shared secret to SIEM webhook requests. |
 | `GF_ADMIN_PASSWORD` | Compose | Sets the Grafana administrator password. |
 | `OPEN_DECEPTION_API_URL` | Implemented | Changes the default API URL used by the CLI. |

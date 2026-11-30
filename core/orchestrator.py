@@ -242,6 +242,9 @@ class Orchestrator:
             bind_host = os.getenv("HONEYPOT_BIND_HOST") or cfg.get("host", "0.0.0.0")
             self._check_socket_available(bind_host, requested_port, protocol)
 
+            # Persist the effective listener so clients can see where an asset
+            # deployed on its default port is actually bound.
+            cfg = {**cfg, "port": requested_port, "host": bind_host}
             asset_config = {
                 "id": asset_id,
                 "type": asset_type,
@@ -302,6 +305,20 @@ class Orchestrator:
             "host": os.getenv("HONEYPOT_BIND_HOST") or cfg.get("host", "0.0.0.0"),
         }
 
+    def _with_effective_listener(self, asset: Dict[str, Any]) -> Dict[str, Any]:
+        """Record the effective host and port on assets stored without them.
+
+        Assets deployed by earlier releases on a default port have an empty
+        configuration. Filling it in keeps every asset response self-describing.
+        """
+        cfg = asset.get("config") or {}
+        if "port" in cfg and "host" in cfg:
+            return asset
+        runtime_config = self._runtime_config(asset)
+        updated = copy.deepcopy(asset)
+        updated["config"] = {**cfg, "port": runtime_config["port"], "host": runtime_config["host"]}
+        return self.asset_manager.update_asset(asset["id"], updated)
+
     def _ensure_runtime(self, asset: Dict[str, Any]) -> Any:
         """Return the registered runtime for an asset, building one when missing.
 
@@ -351,6 +368,7 @@ class Orchestrator:
                 try:
                     if not self._is_valid_asset_type(asset.get("type", "")):
                         raise DeploymentError(f"Invalid asset type: {asset.get('type')}")
+                    asset = self._with_effective_listener(asset)
                     runtime = self._ensure_runtime(asset)
                     if asset.get("status") == "stopped":
                         results[asset_id] = "stopped"

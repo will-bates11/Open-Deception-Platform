@@ -183,3 +183,18 @@ def test_running_asset_without_runtime_is_reported_as_error(make_orchestrator):
 
     assert orchestrator.check_asset_health() == {asset["id"]: "error"}
     assert orchestrator.check_asset_health() == {}
+
+
+def test_orchestrator_can_be_started_again_after_shutdown(make_orchestrator):
+    orchestrator = make_orchestrator()
+    orchestrator.event_bus.publish({"honeypot_type": "http", "event_type": "http_request"})
+    orchestrator.shutdown()
+    assert not orchestrator.event_bus.has_persistent_storage
+    assert not orchestrator._health_check_thread.is_alive()
+
+    orchestrator.start()
+    orchestrator.start()
+
+    assert orchestrator.event_bus.has_persistent_storage
+    assert orchestrator._health_check_thread.is_alive()
+    assert orchestrator.event_bus.count_events() == 1

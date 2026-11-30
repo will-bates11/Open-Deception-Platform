@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
+
 ### Changed
+- `/alerts` and `/analytics/*` reject invalid query parameters with 422 (unparseable or inverted time bounds, unknown severity, protocol, or honeypot type, malformed source address) instead of returning an empty result
+- Event severities are assigned from a complete catalog: authentication attempts, file transfers, and submitted content are `medium` on every protocol
 - Plugin notifications, including SIEM webhook delivery, run on a dedicated worker fed by a bounded queue (`PLUGIN_QUEUE_SIZE`, default 10000) instead of the honeypot, reactor, and API threads; delivery outcomes are exported as `honeypot_plugin_dispatch_total` and `honeypot_plugin_queue_depth` and returned by `GET /plugins`
 - Event time-range filters compare canonical UTC timestamps directly, so they use the timestamp index; `Z`, numeric offset, and naive UTC bounds behave identically on `/alerts`, `/dashboard/*`, and `/analytics/*`
 - Dashboard activity and credential analytics aggregate in SQL instead of loading rows into Python
@@ -26,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- The API can be started again in the same process after a shutdown: the event store and the health check are reopened
 - Enabling or disabling an unknown plugin returns 404 `plugin_not_found` instead of success; the enabled state of plugins persists across restarts
 - The event store is created next to the configured SQLite database (or at `EVENTS_DB_PATH`) instead of a fixed `data/events.db`, the orchestrator and API share one default `DATABASE_URL`, and the test suite no longer writes into the repository `data/` directory
 - An `Authorization: Bearer` token is authoritative over a stale session cookie

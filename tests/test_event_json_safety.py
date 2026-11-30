@@ -83,16 +83,15 @@ def test_event_bus_persists_and_serves_non_serializable_payloads(tmp_path):
 
 
 def test_alerts_endpoint_serves_events_with_arbitrary_payload_objects():
-    orchestrator.event_bus.publish(
-        {
-            "honeypot_id": "json-safety",
-            "honeypot_type": "smtp",
-            "event_type": "smtp_connection_lost",
-            "data": {"ip": "192.0.2.77", "sender": smtp.Address(b"a@b.c"), "extra": Opaque()},
-        }
-    )
-
     with TestClient(app) as client:
+        orchestrator.event_bus.publish(
+            {
+                "honeypot_id": "json-safety",
+                "honeypot_type": "smtp",
+                "event_type": "smtp_connection_lost",
+                "data": {"ip": "192.0.2.77", "sender": smtp.Address(b"a@b.c"), "extra": Opaque()},
+            }
+        )
         response = client.get("/alerts", params={"limit": 500})
         filtered = client.get("/alerts", params={"honeypot_id": "json-safety"})
 

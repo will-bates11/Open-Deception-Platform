@@ -98,6 +98,19 @@ class Orchestrator:
         self._health_check_thread = threading.Thread(target=self._run_health_checks, daemon=True)
         self._health_check_thread.start()
 
+    def start(self) -> None:
+        """Bring background services back after ``shutdown``.
+
+        The orchestrator is created once per process, while the API lifespan
+        can start and stop more than once in it. Calling this on a running
+        orchestrator does nothing.
+        """
+        self.event_bus.reopen()
+        if not self._health_check_thread.is_alive():
+            self._health_check_stop = threading.Event()
+            self._health_check_thread = threading.Thread(target=self._run_health_checks, daemon=True)
+            self._health_check_thread.start()
+
     def _load_config(self, config_path: Optional[str]) -> Dict[str, Any]:
         """Load configuration from file or use defaults."""
         default_config = {

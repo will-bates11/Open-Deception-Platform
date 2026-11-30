@@ -153,32 +153,18 @@ class TestAPI(unittest.TestCase):
 
         self.assertEqual(response.status_code, 422)
 
-    @patch("api.app.orchestrator")
-    def test_deprecated_lifecycle_routes_include_sunset_headers(self, mock_orchestrator):
-        mock_orchestrator.deploy_asset.return_value = {"id": "legacy", "type": "http", "status": "running"}
-        mock_orchestrator.remove_asset.return_value = {"status": "removed", "id": "legacy"}
-
-        with patch("api.app.logger") as mock_logger:
-            canonical_deploy = self.client.post("/assets", json={"type": "http"})
-            deploy = self.client.post("/assets/deploy", json={"type": "http"})
-            canonical_remove = self.client.delete("/assets/legacy")
-            remove = self.client.post("/assets/remove", json={"id": "legacy"})
+    def test_removed_lifecycle_routes_are_not_served(self):
+        """The compatibility routes were removed after their published sunset date."""
+        deploy = self.client.post("/assets/deploy", json={"type": "http"})
+        remove = self.client.post("/assets/remove", json={"id": "legacy"})
 
         for response in (deploy, remove):
-            self.assertEqual(response.headers["deprecation"], "true")
-            self.assertEqual(response.headers["sunset"], "Thu, 15 Oct 2026 00:00:00 GMT")
-            self.assertIn('rel="successor-version"', response.headers["link"])
-        self.assertEqual(deploy.json(), canonical_deploy.json())
-        self.assertEqual(remove.json(), canonical_remove.json())
-        deprecated_logs = [call for call in mock_logger.warning.call_args_list if "deprecated_endpoint" in call.args[0]]
-        self.assertEqual(len(deprecated_logs), 2)
-
-    def test_deprecated_validation_error_still_includes_sunset_headers(self):
-        response = self.client.post("/assets/deploy", json={})
-
-        self.assertEqual(response.status_code, 422)
-        self.assertEqual(response.headers["deprecation"], "true")
-        self.assertIn("sunset", response.headers)
+            self.assertIn(response.status_code, (404, 405))
+            self.assertNotIn("deprecation", response.headers)
+            self.assertNotIn("sunset", response.headers)
+        paths = self.client.get("/openapi.json").json()["paths"]
+        self.assertNotIn("/assets/deploy", paths)
+        self.assertNotIn("/assets/remove", paths)
 
     @patch("api.app.orchestrator")
     def test_deployment_failure_returns_structured_error(self, mock_orchestrator):

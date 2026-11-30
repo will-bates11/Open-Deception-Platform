@@ -57,6 +57,7 @@ def client():
 @pytest.fixture
 def published():
     marker = "redaction-suite"
+    orchestrator.start()
     for honeypot_type, event_type, data in EVENTS:
         orchestrator.event_bus.publish(
             {

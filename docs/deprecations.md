@@ -6,18 +6,20 @@ Deprecated API routes remain functional for a documented compatibility window. D
 - a `Sunset` date in HTTP-date format
 - a `Link` header naming the canonical successor
 
-The server also writes an `audit deprecated_endpoint` warning so operators can identify clients that still require migration.
+The server also writes an `audit deprecated_endpoint` warning so operators can identify clients that still require migration. After the sunset date a deprecated route is removed and no longer served.
 
-## Asset lifecycle routes
+No routes are deprecated at present.
 
-| Deprecated route | Canonical route | Sunset |
-| --- | --- | --- |
-| `POST /assets/deploy` | `POST /assets` | October 15, 2026 |
-| `POST /assets/remove` with `{"id":"ASSET_ID"}` | `DELETE /assets/ASSET_ID` | October 15, 2026 |
+## Removed routes
 
-The deprecated routes are scheduled for removal in the first release after October 15, 2026. The dashboard, CLI, examples, and automated lifecycle suites use the canonical routes now.
+| Removed route | Replacement | Sunset | Status |
+| --- | --- | --- | --- |
+| `POST /assets/deploy` | `POST /assets` | October 15, 2026 | Removed |
+| `POST /assets/remove` with `{"id":"ASSET_ID"}` | `DELETE /assets/ASSET_ID` | October 15, 2026 | Removed |
 
-Deploy request bodies do not change during migration:
+Requests to the removed routes are answered like any other unknown route and are no longer part of the OpenAPI document. The dashboard, CLI, examples, and automated lifecycle suites use the canonical routes.
+
+Deploy request bodies are the same on the canonical route:
 
 ```json
 {

@@ -72,10 +72,12 @@ def test_memory_only_mode_assigns_sequential_ids():
 
 def test_alerts_endpoint_reports_consistent_count_total_and_ids():
     marker = "identity-check"
-    for _ in range(3):
-        orchestrator.event_bus.publish({"honeypot_id": marker, "honeypot_type": "http", "event_type": "http_request"})
 
     with TestClient(app) as client:
+        for _ in range(3):
+            orchestrator.event_bus.publish(
+                {"honeypot_id": marker, "honeypot_type": "http", "event_type": "http_request"}
+            )
         filtered = client.get("/alerts", params={"honeypot_id": marker, "limit": 2}).json()["data"]
         unfiltered = client.get("/alerts", params={"limit": 500}).json()["data"]
 

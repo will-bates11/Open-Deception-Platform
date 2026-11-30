@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from queue import Empty, Queue
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import Any, Awaitable, Callable, Dict, Literal, Optional
 
 import jwt
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, status
@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from pydantic import BaseModel, Field, StrictStr
+from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -40,6 +40,7 @@ from api.database import User, get_db, init_db
 from api.redaction import event_for_role
 from api.session_store import is_token_revoked, purge_expired_revocations, revoke_token
 from core.capacity import CapacityError
+from core.event_schema import normalize_ip
 from core.logging_service import setup_logging
 from core.monitoring import monitoring
 from core.orchestrator import (
@@ -49,6 +50,7 @@ from core.orchestrator import (
     Orchestrator,
 )
 from core.plugin_manager import PluginNotFoundError
+from honeypots.factory import HoneypotFactory
 
 logger = logging.getLogger(__name__)
 
@@ -60,26 +62,12 @@ DASHBOARD_ACTIVITY_RANGES = {
     "7d": (timedelta(days=7), 6 * 60 * 60),
     "30d": (timedelta(days=30), 24 * 60 * 60),
 }
-ASSET_LIFECYCLE_SUNSET = "Thu, 15 Oct 2026 00:00:00 GMT"
-DEPRECATED_ASSET_ROUTES = {
-    "/assets/deploy": '</assets>; rel="successor-version"',
-    "/assets/remove": '</assets>; rel="successor-version"; title="Use DELETE /assets/{asset_id}"',
-}
 
 
 # Pydantic models for request/response validation
 class AssetDeployRequest(BaseModel):
     type: str = Field(..., description="Type of asset to deploy", pattern="^[a-z_]+$", min_length=2, max_length=50)
     config: Optional[Dict[str, Any]] = Field(default=None, description="Optional configuration for the asset")
-
-
-class AssetRemoveRequest(BaseModel):
-    id: StrictStr = Field(..., description="ID of the asset to remove", min_length=1, max_length=100)
-
-
-class AssetUpdateRequest(BaseModel):
-    id: str = Field(..., description="ID of the asset to update")
-    config: Dict[str, Any] = Field(..., description="New configuration for the asset")
 
 
 class ApiResponse(BaseModel):
@@ -204,6 +192,8 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Database initialisation skipped: {e}")
 
+    orchestrator.start()
+
     # Honeypot runtimes live in memory only; rebuild them for persisted assets.
     restored = orchestrator.restore_assets()
     if restored:
@@ -247,27 +237,6 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
-
-
-@app.middleware("http")
-async def signal_deprecated_asset_routes(
-    request: Request, call_next: Callable[[Request], Awaitable[Response]]
-) -> Response:
-    """Add lifecycle deprecation metadata to every legacy-route response."""
-    response = await call_next(request)
-    successor = DEPRECATED_ASSET_ROUTES.get(request.url.path)
-    if successor:
-        response.headers["Deprecation"] = "true"
-        response.headers["Sunset"] = ASSET_LIFECYCLE_SUNSET
-        response.headers["Link"] = successor
-        logger.warning(
-            "audit deprecated_endpoint method=%s path=%s successor=%s ip=%s",
-            request.method,
-            request.url.path,
-            successor,
-            request.client.host if request.client else "unknown",
-        )
-    return response
 
 
 @app.middleware("http")
@@ -667,7 +636,7 @@ def dashboard_activity(
 
 
 def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dict) -> ApiResponse:
-    """Shared deploy logic used by canonical and deprecated endpoints."""
+    """Deploy an asset and translate orchestrator errors into API errors."""
     try:
         result = orchestrator.deploy_asset(body.type, body.config, actor=user)
         _audit_admin_success(request, user, "asset_deploy", str(result.get("id") or body.type))
@@ -681,7 +650,7 @@ def _do_deploy_asset(request: Request, body: AssetDeployRequest, user: Dict) -> 
 
 
 def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiResponse:
-    """Shared remove logic used by canonical and deprecated endpoints."""
+    """Remove an asset and translate orchestrator errors into API errors."""
     try:
         result = orchestrator.remove_asset(asset_id)
         if result.get("status") == "not_found":
@@ -742,22 +711,6 @@ def control_asset(
         raise _asset_runtime_unavailable(asset_id)
     except Exception as e:
         raise _internal_error(e, "Error controlling asset")
-
-
-@app.post("/assets/deploy", response_model=ApiResponse, deprecated=True)
-@limiter.limit("120/minute")
-def deploy_asset(request: Request, body: AssetDeployRequest, user: Dict = Depends(require_assets_manage)):
-    """Deprecated compatibility route. Scheduled for removal after 2026-10-15."""
-    return _do_deploy_asset(request, body, user)
-
-
-@app.post("/assets/remove", response_model=ApiResponse, deprecated=True)
-@limiter.limit("120/minute")
-def remove_asset(request: Request, body: AssetRemoveRequest, user: Dict = Depends(require_assets_manage)):
-    """Deprecated compatibility route. Scheduled for removal after 2026-10-15."""
-    if not body.id or not isinstance(body.id, str):
-        raise HTTPException(status_code=422, detail="Field 'id' is required")
-    return _do_remove_asset(request, body.id, user)
 
 
 @app.get("/assets/{asset_id}", response_model=ApiResponse)
@@ -854,25 +807,64 @@ def disable_plugin(request: Request, plugin_name: str, user: Dict = Depends(requ
         raise _internal_error(e, "Error disabling plugin")
 
 
+def _invalid_query(parameter: str, message: str) -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail=[{"type": "value_error", "loc": ["query", parameter], "msg": message}],
+    )
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def event_time_range(
+    time_from: Optional[datetime] = Query(
+        default=None, description="Include events from this ISO 8601 timestamp. Values without an offset are UTC."
+    ),
+    time_to: Optional[datetime] = Query(
+        default=None, description="Include events up to this ISO 8601 timestamp. Values without an offset are UTC."
+    ),
+) -> tuple[Optional[str], Optional[str]]:
+    """Validate an optional event time range and return canonical UTC bounds."""
+    lower = _as_utc(time_from) if time_from else None
+    upper = _as_utc(time_to) if time_to else None
+    if lower and upper and lower > upper:
+        raise _invalid_query("time_from", "time_from must not be later than time_to")
+    return (lower.isoformat() if lower else None, upper.isoformat() if upper else None)
+
+
 @app.get("/alerts")
 @limiter.limit("120/minute")
 def get_alerts(
     request: Request,
     limit: int = Query(default=50, ge=1, le=500, description="Maximum number of alerts to return"),
     offset: int = Query(default=0, ge=0, description="Number of alerts to skip"),
-    honeypot_id: Optional[str] = Query(default=None, description="Filter by exact honeypot identifier"),
-    event_type: Optional[str] = Query(default=None, description="Filter by event type"),
-    honeypot_type: Optional[str] = Query(default=None, description="Filter by honeypot type"),
-    protocol: Optional[str] = Query(default=None, description="Filter by canonical protocol"),
-    severity: Optional[str] = Query(default=None, description="Filter by severity level"),
-    time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
-    time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
-    source_ip: Optional[str] = Query(default=None, description="Filter by source IP address"),
+    honeypot_id: Optional[str] = Query(default=None, max_length=100, description="Filter by exact honeypot identifier"),
+    event_type: Optional[str] = Query(
+        default=None, max_length=64, pattern="^[A-Za-z0-9_]+$", description="Filter by event type"
+    ),
+    honeypot_type: Optional[str] = Query(default=None, max_length=50, description="Filter by honeypot type"),
+    protocol: Optional[str] = Query(default=None, max_length=50, description="Filter by canonical protocol"),
+    severity: Optional[Literal["low", "medium", "high", "critical"]] = Query(
+        default=None, description="Filter by severity level"
+    ),
+    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
+    source_ip: Optional[str] = Query(default=None, max_length=45, description="Filter by source IP address"),
     source_port: Optional[int] = Query(default=None, ge=1, le=65535, description="Filter by source port"),
-    session_id: Optional[str] = Query(default=None, description="Filter by session ID"),
+    session_id: Optional[str] = Query(default=None, max_length=100, description="Filter by session ID"),
     user: Dict = Depends(require_alerts_read),
 ):
     """Get recent alerts/events with optional filtering."""
+    known_types = set(HoneypotFactory._honeypot_classes)
+    for parameter, value in (("honeypot_type", honeypot_type), ("protocol", protocol)):
+        if value is not None and value.lower() not in known_types:
+            raise _invalid_query(parameter, f"Unknown {parameter}; expected one of: {', '.join(sorted(known_types))}")
+    honeypot_type = honeypot_type.lower() if honeypot_type else None
+    protocol = protocol.lower() if protocol else None
+    if source_ip is not None and not normalize_ip(source_ip):
+        raise _invalid_query("source_ip", "source_ip must be an IPv4 or IPv6 address")
+    time_from, time_to = time_range
     try:
         event_filters = dict(
             limit=limit,
@@ -948,11 +940,11 @@ async def alerts_stream(user: Dict = Depends(require_alerts_read)):
 def analytics_credentials(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of credential combos to return"),
-    time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
-    time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
+    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
     user: Dict = Depends(require_credentials_read),
 ):
     """Get top username/password combinations from auth events."""
+    time_from, time_to = time_range
     try:
         _audit_admin_success(request, user, "credential_analytics_read", "captured_credentials")
         if not orchestrator.event_bus.has_persistent_storage:
@@ -975,11 +967,11 @@ def analytics_credentials(
 def analytics_sources(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of source IPs to return"),
-    time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
-    time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
+    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
     user: Dict = Depends(require_analytics_read),
 ):
     """Get top source IPs by event count."""
+    time_from, time_to = time_range
     try:
         if not orchestrator.event_bus.has_persistent_storage:
             return {
@@ -1001,11 +993,11 @@ def analytics_sources(
 def analytics_sessions(
     request: Request,
     limit: int = Query(default=50, ge=1, le=200, description="Maximum number of sessions to return"),
-    time_from: Optional[str] = Query(default=None, description="Filter events from this ISO8601 timestamp"),
-    time_to: Optional[str] = Query(default=None, description="Filter events up to this ISO8601 timestamp"),
+    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
     user: Dict = Depends(require_analytics_read),
 ):
     """Get recent session summaries grouped by session_id."""
+    time_from, time_to = time_range
     try:
         if not orchestrator.event_bus.has_persistent_storage:
             return {

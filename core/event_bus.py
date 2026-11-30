@@ -975,6 +975,11 @@ class EventBus:
             self.logger.error(f"Failed to query sessions from SQLite: {e}")
             return []
 
+    def reopen(self) -> None:
+        """Reconnect to the configured event store after ``close``."""
+        if self._db_path and self._conn is None:
+            self._init_db(self._db_path)
+
     def close(self) -> None:
         """Close the SQLite connection if open."""
         # Hold the database lock so no other thread is inside a statement on the

@@ -18,10 +18,11 @@ os.environ.setdefault("API_DEBUG", "false")
 os.environ.setdefault("ADMIN_PASSWORD", "admin123")
 os.environ.setdefault("VIEWER_PASSWORD", "viewer123")
 
-# Use a temp file SQLite so all connections share the same initialized database.
-_test_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-_test_db.close()
-os.environ.setdefault("DATABASE_URL", f"sqlite:///{_test_db.name}")
+# Use a SQLite file in a private temporary directory so all connections share
+# the same initialized database. Events and other persistent state are stored
+# next to the database, so the directory must be unique to this test session.
+_test_state_dir = tempfile.mkdtemp(prefix="odp-tests-")
+os.environ.setdefault("DATABASE_URL", f"sqlite:///{os.path.join(_test_state_dir, 'open_deception.db')}")
 
 # Initialize DB tables and seed default users once before tests run.
 try:
@@ -90,6 +91,9 @@ _DATA_DIR_EXISTED = os.path.exists(_REPOSITORY_DATA_DIR)
 
 def pytest_sessionfinish(session, exitstatus):
     """Fail the run if tests wrote into the repository's operational data directory."""
+    import shutil
+
+    shutil.rmtree(_test_state_dir, ignore_errors=True)
     if not _DATA_DIR_EXISTED and os.path.exists(_REPOSITORY_DATA_DIR) and exitstatus == 0:
         session.exitstatus = 1
         print(f"\nERROR: the test run created {_REPOSITORY_DATA_DIR}; tests must use temporary storage")

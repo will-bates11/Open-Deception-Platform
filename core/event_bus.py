@@ -74,6 +74,10 @@ class EventBus:
 
             self._conn = sqlite3.connect(db_path, check_same_thread=False)
             self._conn.execute("PRAGMA journal_mode=WAL")
+            # In WAL mode NORMAL stays consistent across crashes and only risks
+            # the most recent transactions on power loss, while avoiding a
+            # filesystem sync for every single event.
+            self._conn.execute("PRAGMA synchronous=NORMAL")
 
             self._conn.execute("""
                 CREATE TABLE IF NOT EXISTS events (
@@ -295,6 +299,7 @@ class EventBus:
                     conn.commit()
                     event_id = cursor.lastrowid
             except Exception as e:
+                monitoring.record_persist_failure()
                 self.logger.error(f"Failed to persist event to SQLite: {e}")
         else:
             with self._lock:
@@ -974,6 +979,58 @@ class EventBus:
         except Exception as e:
             self.logger.error(f"Failed to query sessions from SQLite: {e}")
             return []
+
+    def prune(self, retention_days: int = 0, max_rows: int = 0) -> int:
+        """Delete events beyond the retention limits and return how many were removed.
+
+        Args:
+            retention_days: Delete events older than this many days. 0 keeps all.
+            max_rows: Keep at most this many of the newest events. 0 keeps all.
+
+        Freed pages are reused by later inserts, so the database file stops
+        growing once a limit is in effect; it does not shrink.
+        """
+        if self._conn is None or (retention_days <= 0 and max_rows <= 0):
+            return 0
+        removed = 0
+        try:
+            with self._db_lock:
+                conn = self._conn
+                if conn is None:
+                    return 0
+                if retention_days > 0:
+                    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat()
+                    removed += conn.execute("DELETE FROM events WHERE timestamp < ?", (cutoff,)).rowcount
+                if max_rows > 0:
+                    removed += conn.execute(
+                        "DELETE FROM events WHERE id <= (SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                        (max_rows,),
+                    ).rowcount
+                conn.commit()
+        except Exception as e:
+            self.logger.error(f"Failed to prune events: {e}")
+            return removed
+        if removed:
+            self.logger.info(f"Pruned {removed} events beyond the retention limits")
+        return removed
+
+    def storage_stats(self) -> Dict[str, int]:
+        """Return the number of persisted events and the size of the event store in bytes."""
+        if self._conn is None or not self._db_path:
+            return {"rows": self.event_count, "bytes": 0}
+        size = 0
+        for suffix in ("", "-wal"):
+            try:
+                size += os.path.getsize(self._db_path + suffix)
+            except OSError:
+                pass
+        try:
+            # The ID range is two index lookups; COUNT(*) would scan the table on
+            # every scrape. It overcounts only by rows deleted from the middle.
+            rows = int(self._fetch("SELECT COALESCE(MAX(id) - MIN(id) + 1, 0) FROM events")[0][0][0])
+        except Exception:
+            rows = 0
+        return {"rows": rows, "bytes": size}
 
     def reopen(self) -> None:
         """Reconnect to the configured event store after ``close``."""

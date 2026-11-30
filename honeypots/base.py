@@ -158,7 +158,17 @@ class BaseHoneypot(ABC):
                 "data": data,
             }
         )
-        self.logger.info(f"Event: {event}")
+        # Payloads hold captured credentials and attacker-controlled text. The
+        # application log gets a summary; the payload is available at DEBUG.
+        self.logger.info(
+            "Event: type=%s severity=%s honeypot=%s source=%s session=%s",
+            event["event_type"],
+            event["severity"],
+            self.id,
+            event.get("source_ip") or "-",
+            event.get("session_id") or "-",
+        )
+        self.logger.debug("Event payload: %s", event)
 
         if self.event_callback:
             try:

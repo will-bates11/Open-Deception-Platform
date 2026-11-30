@@ -11,9 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
+- Event retention by age (`EVENT_RETENTION_DAYS`) and row count (`EVENT_MAX_ROWS`), applied at startup and hourly; both are off by default
+- Metrics `honeypot_event_store_rows`, `honeypot_event_store_bytes`, and `honeypot_event_persist_failures_total`
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- The event store uses `synchronous=NORMAL` in WAL mode, removing a filesystem sync per event
 - `/alerts` and `/analytics/*` reject invalid query parameters with 422 (unparseable or inverted time bounds, unknown severity, protocol, or honeypot type, malformed source address) instead of returning an empty result
 - Event severities are assigned from a complete catalog: authentication attempts, file transfers, and submitted content are `medium` on every protocol
 - Plugin notifications, including SIEM webhook delivery, run on a dedicated worker fed by a bounded queue (`PLUGIN_QUEUE_SIZE`, default 10000) instead of the honeypot, reactor, and API threads; delivery outcomes are exported as `honeypot_plugin_dispatch_total` and `honeypot_plugin_queue_depth` and returned by `GET /plugins`
@@ -24,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security
+- Application logs record a one-line summary per event; payloads, which contain captured credentials, are logged only at DEBUG
 - The CLI stores its token in a file readable by the owner only
 - `/docs`, `/redoc`, and `/openapi.json` are disabled in production unless `API_DOCS_ENABLED=true`
 - `/metrics` honors `ENABLE_METRICS`, can require a bearer token (`METRICS_TOKEN`), and is rate limited

@@ -60,6 +60,21 @@ metrics:
     unit: attacks
     labels: [asset_type, attack_type]
     cardinality: 8 asset types times 11 attack categories
+  - name: honeypot_event_persist_failures_total
+    type: counter
+    unit: events
+    labels: []
+    cardinality: 1
+  - name: honeypot_event_store_rows
+    type: gauge
+    unit: events
+    labels: []
+    cardinality: 1
+  - name: honeypot_event_store_bytes
+    type: gauge
+    unit: bytes
+    labels: []
+    cardinality: 1
   - name: honeypot_plugin_dispatch_total
     type: counter
     unit: notifications

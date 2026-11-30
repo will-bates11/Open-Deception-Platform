@@ -89,6 +89,9 @@ class Orchestrator:
 
         self.honeypot_factory = HoneypotFactory()
         self._setup_logging()
+        self._event_retention_days = self._non_negative_int("EVENT_RETENTION_DAYS")
+        self._event_max_rows = self._non_negative_int("EVENT_MAX_ROWS")
+        self._last_prune = 0.0
 
         # Lock for deploy/remove to prevent races on concurrent asset operations
         self._asset_lock = threading.Lock()
@@ -106,6 +109,7 @@ class Orchestrator:
         orchestrator does nothing.
         """
         self.event_bus.reopen()
+        self.prune_events(force=True)
         if not self._health_check_thread.is_alive():
             self._health_check_stop = threading.Event()
             self._health_check_thread = threading.Thread(target=self._run_health_checks, daemon=True)
@@ -752,13 +756,42 @@ class Orchestrator:
         finally:
             test_socket.close()
 
+    PRUNE_INTERVAL_SECONDS = 3600
+
+    def _non_negative_int(self, variable_name: str) -> int:
+        """Read an optional non-negative integer setting; 0 disables the limit."""
+        raw = os.getenv(variable_name, "").strip()
+        if not raw:
+            return 0
+        try:
+            value = int(raw)
+        except ValueError:
+            value = -1
+        if value < 0:
+            raise ConfigurationError(f"{variable_name} must be a non-negative integer")
+        return value
+
+    def prune_events(self, force: bool = False) -> int:
+        """Apply the configured event retention limits, at most once per interval."""
+        if self._event_retention_days <= 0 and self._event_max_rows <= 0:
+            return 0
+        now = time.monotonic()
+        if not force and self._last_prune and now - self._last_prune < self.PRUNE_INTERVAL_SECONDS:
+            return 0
+        self._last_prune = now
+        return self.event_bus.prune(self._event_retention_days, self._event_max_rows)
+
     def _run_health_checks(self) -> None:
-        """Run a health check pass every 30 seconds until shutdown."""
+        """Run periodic maintenance every 30 seconds until shutdown."""
         while not self._health_check_stop.wait(30):
             try:
                 self.check_asset_health()
             except Exception as e:
                 self.logger.error(f"Error during health check: {e}")
+            try:
+                self.prune_events()
+            except Exception as e:
+                self.logger.error(f"Error during event pruning: {e}")
 
     def _runtime_is_healthy(self, asset_type: str, honeypot: Any) -> bool:
         """Report whether a runtime that should be serving traffic is doing so.

@@ -84,7 +84,7 @@ class SIEMConnector(Plugin):
             "source_ip": event.get("source_ip", "unknown"),
             "details": event,
         }
-        logger.info(
+        logger.debug(
             "Honeypot event received: type=%s severity=%s source_ip=%s",
             payload["event_type"],
             payload["severity"],

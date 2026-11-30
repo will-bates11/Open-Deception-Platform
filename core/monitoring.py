@@ -91,6 +91,12 @@ class PlatformMetrics:
             "Detected honeypot attack attempts",
             ("asset_type", "attack_type"),
         )
+        self.persist_failures = Counter(
+            "honeypot_event_persist_failures_total",
+            "Events that could not be written to the event store",
+        )
+        self.event_store_rows = Gauge("honeypot_event_store_rows", "Approximate number of persisted events")
+        self.event_store_bytes = Gauge("honeypot_event_store_bytes", "Size of the event store on disk in bytes")
         self.plugin_dispatch = Counter(
             "honeypot_plugin_dispatch_total",
             "Plugin notifications by delivery outcome",
@@ -126,6 +132,15 @@ class PlatformMetrics:
         return normalized if normalized in allowed else fallback
 
     PLUGIN_OUTCOMES = ("delivered", "failed", "dropped")
+
+    def record_persist_failure(self) -> None:
+        """Count one event that could not be persisted."""
+        self.persist_failures.inc()
+
+    def update_event_store(self, stats: Dict[str, int]) -> None:
+        """Publish the size of the event store."""
+        self.event_store_rows.set(stats.get("rows", 0))
+        self.event_store_bytes.set(stats.get("bytes", 0))
 
     def record_plugin_dispatch(self, outcome: str) -> None:
         """Count one plugin notification by outcome."""

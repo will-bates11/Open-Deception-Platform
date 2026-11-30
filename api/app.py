@@ -571,6 +571,7 @@ def metrics(request: Request, credentials: HTTPAuthorizationCredentials = Depend
     monitoring.update_assets(orchestrator.list_assets())
     monitoring.update_resources()
     monitoring.plugin_queue.set(orchestrator.plugin_manager.queue_depth)
+    monitoring.update_event_store(orchestrator.event_bus.storage_stats())
     return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 

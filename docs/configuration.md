@@ -26,6 +26,8 @@ Configuration status has these meanings:
 | `VIEWER_PASSWORD` | Implemented | Seeds the viewer password when the user database is empty, with the same generated fallback. |
 | `DATABASE_URL` | Implemented | Selects shared SQLite or PostgreSQL storage for users, assets, and token revocations. SQLite also enables the separate `data/events.db` event store. |
 | `EVENTS_DB_PATH` | Implemented | Path of the SQLite event store. Defaults to `events.db` in the directory of the SQLite `DATABASE_URL`, so all persistent state moves together. With a PostgreSQL `DATABASE_URL` and no explicit path, events are kept only in a 1000-entry memory buffer and analytics endpoints return empty results. |
+| `EVENT_RETENTION_DAYS` | Implemented | Deletes persisted events older than this many days. `0` or unset keeps events indefinitely. Applied at startup and hourly. |
+| `EVENT_MAX_ROWS` | Implemented | Keeps at most this many of the newest persisted events. `0` or unset applies no limit. Applied at startup and hourly. |
 | `CORS_ORIGINS` | Implemented | Comma-separated browser origins. Production requires explicit HTTPS origins. |
 | `LOG_FORMAT` | Implemented | Set to `json` for structured application logs. Any other value uses plain text. |
 | `CONFIG_PATH` | Implemented | Selects the YAML file. Only the root `log_level` key is currently consumed. |

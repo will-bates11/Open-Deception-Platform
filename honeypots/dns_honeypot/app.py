@@ -150,6 +150,9 @@ class CustomDNSResolver(common.ResolverBase):
     def __init__(self, honeypot: "DNSHoneypot"):
         super().__init__()
         self.honeypot = honeypot
+        # Peer of the query being resolved. A resolver has no transport, so the
+        # server factory records the peer here before it dispatches the query.
+        self.current_peer = ("", 0)
 
     def query(self, query, timeout=None):
         """Handle DNS query with enriched logging and tunneling detection.
@@ -164,15 +167,7 @@ class CustomDNSResolver(common.ResolverBase):
         query_type_id = query.type
         query_type = QUERY_TYPE_MAP.get(query_type_id, f"UNKNOWN({query_type_id})")
 
-        # Try to get source IP from transport; may not be available
-        source_ip = ""
-        source_port = 0
-        try:
-            peer = self.transport.getPeer()
-            source_ip = peer.host
-            source_port = peer.port
-        except Exception:
-            pass
+        source_ip, source_port = self.current_peer
 
         # Build enriched event data
         event_data = {
@@ -209,9 +204,32 @@ class CustomDNSServerFactory(server.DNSServerFactory):
     """Custom DNS server factory for the honeypot."""
 
     def __init__(self, honeypot: "DNSHoneypot"):
-        resolver = CustomDNSResolver(honeypot)
-        super().__init__(clients=[resolver])
+        self.honeypot_resolver = CustomDNSResolver(honeypot)
+        super().__init__(clients=[self.honeypot_resolver])
         self.honeypot = honeypot
+
+    def handleQuery(self, message, protocol, address):
+        """Record the client address for the resolver, then answer the query.
+
+        ``address`` is the UDP peer. It is ``None`` for stream transports, where
+        the peer comes from the connection instead. Resolution is synchronous on
+        the reactor thread, so the recorded peer cannot be observed by another
+        query.
+        """
+        peer = ("", 0)
+        if address:
+            peer = (str(address[0]), int(address[1]))
+        else:
+            try:
+                transport_peer = protocol.transport.getPeer()
+                peer = (str(transport_peer.host), int(transport_peer.port))
+            except Exception:
+                self.honeypot.logger.debug("DNS query without a resolvable peer address")
+        self.honeypot_resolver.current_peer = peer
+        try:
+            return super().handleQuery(message, protocol, address)
+        finally:
+            self.honeypot_resolver.current_peer = ("", 0)
 
 
 class DNSHoneypot(BaseHoneypot):

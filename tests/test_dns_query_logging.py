@@ -377,7 +377,7 @@ class TestDNSEventLogging:
 
 
 # ---------------------------------------------------------------------------
-# CustomDNSResolver.query integration (mocked transport)
+# CustomDNSResolver.query integration (peer recorded by the server factory)
 # ---------------------------------------------------------------------------
 
 
@@ -388,10 +388,7 @@ class TestCustomDNSResolverQuery:
         honeypot = _make_honeypot()
         events = _collect_events(honeypot)
         resolver = CustomDNSResolver(honeypot)
-        # Mock transport so getPeer() works
-        mock_transport = MagicMock()
-        mock_transport.getPeer.return_value = MagicMock(host="192.168.1.100", port=5353)
-        resolver.transport = mock_transport
+        resolver.current_peer = ("192.168.1.100", 5353)
         return resolver, honeypot, events
 
     def test_query_extracts_domain_and_type(self):
@@ -450,14 +447,11 @@ class TestCustomDNSResolverQuery:
         tunnel_events = _find_events(events, "dns_tunnel_suspected")
         assert len(tunnel_events) == 0
 
-    def test_query_handles_missing_transport(self):
-        """If transport is unavailable, source_ip should default to empty string."""
+    def test_query_without_recorded_peer_has_empty_source(self):
+        """A query resolved outside the server factory has no known peer."""
         honeypot = _make_honeypot()
         events = _collect_events(honeypot)
         resolver = CustomDNSResolver(honeypot)
-        # Do not set resolver.transport, it will raise on getPeer()
-        resolver.transport = MagicMock()
-        resolver.transport.getPeer.side_effect = AttributeError("no transport")
 
         mock_query = MagicMock()
         mock_query.name.name = b"example.com"

@@ -65,7 +65,7 @@ These names exist in the settings model for compatibility or planned work. Setti
 | `ENABLE_METRICS` | Parsed only | The `/metrics` endpoint is always registered. |
 | `METRICS_PORT` | Parsed only | Metrics are served by the API on its own port. |
 | `ASSET_DEPLOYMENT_TIMEOUT` | Parsed only | No deployment timeout currently consumes this value. |
-| `PLUGIN_DIR` | Parsed only | The plugin manager currently uses the repository `plugins` directory. |
+| `PLUGIN_DIR` | Implemented | Directory the plugin manager loads plugins from. Defaults to the bundled `plugins` directory, which is also copied into the API image at `/app/plugins`. |
 | `ENABLED_PLUGINS` | Parsed only | Plugins are discovered by the plugin manager instead. |
 
 Keys previously shown for Redis, database pools, application TLS certificate paths, file logging, nested YAML sections, email, and dashboard features are not implemented. They have been removed from active templates. Terminate TLS at the documented reverse proxy, and use the platform features that are explicitly described as implemented.

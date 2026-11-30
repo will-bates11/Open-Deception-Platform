@@ -15,6 +15,9 @@ COPY api/ ./api/
 COPY core/ ./core/
 COPY honeypots/ ./honeypots/
 COPY config/ ./config/
+# Bundled plugins ship in the image so they load without a bind mount. Mounting
+# a directory at /app/plugins replaces them with a custom set.
+COPY plugins/ ./plugins/
 
 RUN python -m pip uninstall --yes setuptools wheel pip \
     && groupadd --gid 1000 appuser \

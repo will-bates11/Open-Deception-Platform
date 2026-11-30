@@ -34,3 +34,5 @@ python scripts/standalone_image_smoke.py odp-dns:ci odp-ftp:ci odp-http:ci odp-m
 ```
 
 CI reports image sizes against explicit upper bounds and scans all built images for fixed high and critical vulnerabilities with a pinned Trivy image.
+
+The API image contains the bundled `plugins/` directory, so the SIEM integration loads in any deployment of the image. Docker Compose bind mounts `./plugins` over it; mount another directory at `/app/plugins`, or set `PLUGIN_DIR`, to run a custom plugin set. `GET /plugins` reports a warning when `SIEM_WEBHOOK_URL` is set but the SIEM plugin is not loaded.

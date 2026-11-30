@@ -765,7 +765,7 @@ def list_plugins(request: Request, user: Dict = Depends(require_plugins_read)):
         return ApiResponse(
             success=True,
             message="Plugins retrieved successfully",
-            data={"plugins": plugin_data, "delivery": delivery},
+            data={"plugins": plugin_data, "delivery": delivery, "warnings": manager.configuration_warnings()},
         )
     except Exception as e:
         raise _internal_error(e, "Error listing plugins")

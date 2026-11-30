@@ -69,7 +69,11 @@ class PluginNotFoundError(PluginError):
 class PluginManager:
     def __init__(self, plugin_dir: Optional[str] = None, state_path: Optional[Path] = None):
         self.logger = logging.getLogger(__name__)
-        self.plugin_dir = Path(plugin_dir) if plugin_dir else Path("plugins")
+        # An explicit argument wins, then PLUGIN_DIR, then the bundled plugins
+        # next to this package. The default is absolute so it does not depend
+        # on the working directory of the process.
+        configured_dir = plugin_dir or os.getenv("PLUGIN_DIR")
+        self.plugin_dir = Path(configured_dir) if configured_dir else Path(__file__).resolve().parent.parent / "plugins"
         # Names of plugins an administrator disabled. Persisted so that, for
         # example, a disabled SIEM forwarder stays disabled across restarts.
         self._state_path = state_path
@@ -85,6 +89,18 @@ class PluginManager:
         self.dropped = 0
         self._load_plugins()
         self._apply_saved_state()
+        for warning in self.configuration_warnings():
+            self.logger.warning(warning)
+
+    def configuration_warnings(self) -> List[str]:
+        """Return configuration that cannot take effect with the loaded plugins."""
+        warnings = []
+        if os.getenv("SIEM_WEBHOOK_URL") and "siem_connector" not in self.plugins:
+            warnings.append(
+                f"SIEM_WEBHOOK_URL is set but the SIEM plugin is not loaded from {self.plugin_dir}; "
+                "events are not being forwarded"
+            )
+        return warnings
 
     def _apply_saved_state(self) -> None:
         if self._state_path is None:

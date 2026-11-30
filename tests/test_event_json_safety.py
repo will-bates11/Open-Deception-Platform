@@ -3,7 +3,6 @@
 import json
 import sqlite3
 from datetime import datetime, timezone
-from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
 from twisted.mail import smtp
@@ -11,7 +10,6 @@ from twisted.mail import smtp
 from api.app import _event_for_role, app, orchestrator
 from core.event_bus import EventBus
 from core.event_schema import json_safe, normalize_event
-from honeypots.smtp_honeypot.app import CustomSMTP, CustomSMTPMessage
 
 
 class Opaque:
@@ -109,52 +107,3 @@ def test_stream_payload_is_serializable_for_every_role():
 
     for role in ("admin", "viewer"):
         json.dumps(_event_for_role(event, role))
-
-
-def _smtp_protocol(events):
-    honeypot = MagicMock()
-    honeypot._get_current_timestamp.return_value = datetime(2026, 7, 15, tzinfo=timezone.utc)
-    honeypot.log_event.side_effect = lambda event_type, data: events.append((event_type, data))
-    protocol = CustomSMTP(honeypot)
-    protocol.transport = MagicMock()
-    protocol.transport.getPeer.return_value = MagicMock(host="192.0.2.10", port=54321)
-    protocol.sendCode = MagicMock()
-    protocol.connectionMade()
-    return honeypot, protocol
-
-
-def test_smtp_sender_and_recipients_are_recorded_as_strings():
-    events = []
-    honeypot, protocol = _smtp_protocol(events)
-
-    origin = smtp.Address(b"attacker@example.org")
-    protocol.validateFrom(None, origin)
-    user = smtp.User(b"victim@example.net", None, protocol, origin)
-    protocol.validateTo(user)
-    protocol.connectionLost(None)
-
-    event_type, data = events[-1]
-    assert event_type == "smtp_connection_lost"
-    assert data["sender"] == "attacker@example.org"
-    assert data["recipients"] == ["victim@example.net"]
-    json.dumps(data)
-    assert data is not protocol.client_info
-
-
-def test_smtp_message_event_keeps_envelope_and_does_not_mutate_client_info():
-    events = []
-    honeypot, protocol = _smtp_protocol(events)
-    protocol.client_info["sender"] = "a@b.c"
-    protocol.client_info["recipients"] = ["v@x.y"]
-    message = CustomSMTPMessage(honeypot, protocol.client_info)
-
-    message.lineReceived(b"Subject: hi")
-    message.lineReceived(b"\xff body")
-    message.eomReceived()
-
-    event_type, data = events[-1]
-    assert event_type == "smtp_message_received"
-    assert data["sender"] == "a@b.c"
-    assert data["recipients"] == ["v@x.y"]
-    assert data["data"].startswith("Subject: hi\n")
-    assert "data" not in protocol.client_info

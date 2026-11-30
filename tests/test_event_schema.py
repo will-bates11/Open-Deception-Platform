@@ -52,6 +52,7 @@ PROTOCOL_EVENTS = {
         "config_updated",
         "smtp_connection",
         "smtp_connection_lost",
+        "smtp_auth_attempt",
         "smtp_message_received",
     },
     "ssh": {

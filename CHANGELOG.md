@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Fixed
+- SMTP honeypot completes real sessions: `EHLO`, `AUTH PLAIN`/`AUTH LOGIN`, and `DATA` are accepted, credentials are recorded as `smtp_auth_attempt`, and messages as `smtp_message_received` with bounded content
 - Honeypots release tracked connections when clients disconnect: FTP and SSH no longer refuse all clients after `max_connections` total connections, and `honeypot_active_connections` returns to zero
 - `max_connections` limits concurrent connections; connection IDs stay unique; every TCP honeypot emits `connection_closed`
 - Telnet events carry their own session ID instead of the most recent connection's

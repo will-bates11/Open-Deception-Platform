@@ -38,7 +38,7 @@ Open Deception Platform lets you spin up realistic honeypot services, collect co
 | FTP     | TCP      | 2121        | Fake file server, logs credential attempts |
 | SSH     | TCP      | 2222        | Banner and auth simulation              |
 | DNS     | UDP      | 5353        | Logs query types and detects tunneling  |
-| SMTP    | TCP      | 2525        | Captures relay attempts                 |
+| SMTP    | TCP      | 2525        | ESMTP with AUTH; captures credentials and messages |
 | MySQL   | TCP      | 3307        | Logs queries and credential probes      |
 | Telnet  | TCP      | 2323        | Shell simulation with command logging   |
 
@@ -181,6 +181,8 @@ Docker Compose uses bounded published TCP and UDP ranges. Kubernetes uses a sing
 The complete architecture, firewall guidance, range configuration, collision behavior, and host-side protocol test are documented in [docs/networking.md](docs/networking.md).
 
 Asset configuration updates use restart-based application for every field. No honeypot field currently supports in-place live reload. `PUT /assets/{asset_id}/config` validates the merged configuration, replaces the listener, and persists the effective configuration only after the replacement starts. If startup or persistence fails, the previous listener and stored record are restored.
+
+The SMTP honeypot accepts `HELO`, `EHLO`, `AUTH PLAIN`, `AUTH LOGIN`, `MAIL`, `RCPT`, and `DATA`. It records submitted credentials as `smtp_auth_attempt` events and accepted messages as `smtp_message_received` events. Optional SMTP asset configuration: `hostname` (default `mail01.localdomain`), `software` (default `Postfix`), `accept_auth` (default `true`; `false` answers every AUTH with 535), and `max_message_bytes` (stored message content cap, default 65536, bounded to 1024 through 1048576). TLS is not offered.
 
 Honeypot listeners are restored when the API starts. Every persisted asset that was not stopped by an operator is started again from its stored configuration, and stopped assets stay stopped until they are started. An asset that cannot be restored (for example because its port is taken) is reported with status `error` and a `status_reason`. A periodic health check marks an asset `unhealthy` when its listener is expected to run but does not, and returns it to `running` when it recovers. Stopped assets are never counted as unhealthy.
 

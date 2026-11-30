@@ -25,6 +25,12 @@ The visual Playwright suite enforces route readiness and route interaction budge
 
 Budget increases require the same review as a baseline change. The pull request must explain the measured regression, why optimization is not appropriate, and the user impact of the new limit.
 
+### Budget history
+
+| Limit | Change | Reason |
+| --- | --- | --- |
+| `javascriptGzipBytes` | 192000 to 192500 | Resolving the API address at runtime (so one container image serves every environment) and encoding analytics time bounds add about 70 gzip bytes. The previous limit left no headroom above the measured bundle, and the search for unused exports found none that the bundler does not already remove. User impact is under 0.05 percent of the download. Reducing the initial download through route-level code splitting is tracked in issue #114. |
+
 ## Production smoke policy
 
 The real-platform Playwright suite runs against the production dashboard container and API. Its happy path fails on browser console errors or failed network requests in addition to checking login, dashboard data, settings persistence, and logout.

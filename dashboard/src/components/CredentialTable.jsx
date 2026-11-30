@@ -31,7 +31,9 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
     try {
       setLoading(true);
       setError(null);
-      const result = await apiFetch(`/analytics/credentials?limit=${limit}&time_from=${timeFrom}`);
+      // Encode the bound: an ISO 8601 offset contains "+", which a query string reads as a space.
+      const query = new URLSearchParams({ limit: String(limit), time_from: timeFrom });
+      const result = await apiFetch(`/analytics/credentials?${query}`);
       const data = (result.data && result.data.credentials) || result.data || [];
       setCredentials(Array.isArray(data) ? data : []);
     } catch (err) {

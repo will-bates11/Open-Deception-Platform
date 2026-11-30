@@ -34,6 +34,20 @@ describe('analytics tables', () => {
     });
   });
 
+  it('encodes time bounds that carry a numeric UTC offset', async () => {
+    render(<SourceIPTable timeFrom="2026-07-15T00:00:00.123456+00:00" />);
+    render(<CredentialTable timeFrom="2026-07-15T00:00:00.123456+00:00" />);
+
+    expect(await screen.findByText('203.0.113.7')).toBeVisible();
+    expect(await screen.findByText('toor')).toBeVisible();
+    const requested = apiFetchMock.mock.calls.map(([path]) => path);
+    expect(requested).toHaveLength(2);
+    for (const path of requested) {
+      expect(path).toContain('time_from=2026-07-15T00%3A00%3A00.123456%2B00%3A00');
+      expect(new URL(path, 'http://api.test').searchParams.get('time_from')).toBe('2026-07-15T00:00:00.123456+00:00');
+    }
+  });
+
   it('filters source addresses without hiding the result context', async () => {
     const user = userEvent.setup();
     render(<SourceIPTable timeFrom="2026-07-15T00:00:00Z" />);

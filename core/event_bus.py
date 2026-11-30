@@ -335,7 +335,9 @@ class EventBus:
             source_ip = normalize_ip(source_ip)
             if not source_ip:
                 return []
-        use_sqlite = (honeypot_id or time_from or time_to or source_ip or source_port or session_id) and self._conn is not None
+        use_sqlite = (
+            honeypot_id or time_from or time_to or source_ip or source_port or session_id
+        ) and self._conn is not None
 
         if use_sqlite:
             return self._query_sqlite(
@@ -634,7 +636,7 @@ class EventBus:
             raise ValueError("Invalid dashboard activity range")
 
         bucket_count = max(1, int((end - start + interval_seconds - 1) // interval_seconds))
-        buckets = [
+        buckets: List[Dict[str, Any]] = [
             {
                 "start": datetime.fromtimestamp(start + (index * interval_seconds), tz=timezone.utc).isoformat(),
                 "total": 0,

@@ -41,6 +41,22 @@ class DeploymentError(OrchestratorError):
     pass
 
 
+class AssetNotFoundError(OrchestratorError):
+    """Raised when an operation targets an asset that does not exist."""
+
+    def __init__(self, asset_id: str):
+        super().__init__(f"Asset {asset_id} not found")
+        self.asset_id = asset_id
+
+
+class AssetRuntimeUnavailableError(OrchestratorError):
+    """Raised when a persisted asset has no honeypot runtime to operate on."""
+
+    def __init__(self, asset_id: str):
+        super().__init__(f"Asset {asset_id} has no active honeypot runtime")
+        self.asset_id = asset_id
+
+
 class Orchestrator:
     DEFAULT_PORTS = {
         "http": 8080,
@@ -247,10 +263,10 @@ class Orchestrator:
         with self._asset_lock:
             asset = self.asset_manager.get_asset(asset_id)
             if not asset:
-                raise OrchestratorError(f"Asset {asset_id} not found")
+                raise AssetNotFoundError(asset_id)
             runtime = self.honeypot_factory.get_honeypot(asset_id)
             if runtime is None:
-                raise OrchestratorError(f"Asset {asset_id} has no active honeypot runtime")
+                raise AssetRuntimeUnavailableError(asset_id)
             if action not in {"start", "stop", "restart"}:
                 raise DeploymentError(f"Unsupported asset action: {action}")
 
@@ -430,16 +446,12 @@ class Orchestrator:
             Dict containing asset status
 
         Raises:
-            OrchestratorError: If status check fails
+            AssetNotFoundError: If the asset does not exist
         """
-        try:
-            asset = self.asset_manager.get_asset(asset_id)
-            if not asset:
-                raise OrchestratorError(f"Asset {asset_id} not found")
-            return asset
-        except Exception as e:
-            self.logger.error(f"Error getting asset status: {e}")
-            raise OrchestratorError(f"Failed to get asset status: {e}")
+        asset = self.asset_manager.get_asset(asset_id)
+        if not asset:
+            raise AssetNotFoundError(asset_id)
+        return asset
 
     def update_asset_config(self, asset_id: str, config: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -477,12 +489,12 @@ class Orchestrator:
 
         stored_asset = self.asset_manager.get_asset(asset_id)
         if not stored_asset:
-            raise OrchestratorError(f"Asset {asset_id} not found")
+            raise AssetNotFoundError(asset_id)
 
         old_asset = copy.deepcopy(stored_asset)
         old_honeypot = self.honeypot_factory.get_honeypot(asset_id)
         if old_honeypot is None:
-            raise OrchestratorError(f"Asset {asset_id} has no active honeypot runtime")
+            raise AssetRuntimeUnavailableError(asset_id)
 
         asset_type = old_asset["type"]
         protocol = self._get_asset_protocol(asset_type)

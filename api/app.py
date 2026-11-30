@@ -40,7 +40,12 @@ from api.session_store import is_token_revoked, purge_expired_revocations, revok
 from core.capacity import CapacityError
 from core.logging_service import setup_logging
 from core.monitoring import monitoring
-from core.orchestrator import DeploymentError, Orchestrator
+from core.orchestrator import (
+    AssetNotFoundError,
+    AssetRuntimeUnavailableError,
+    DeploymentError,
+    Orchestrator,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -383,6 +388,23 @@ def _audit_admin_success(request: Request, user: Dict, action: str, target: str)
     )
 
 
+def _asset_not_found(asset_id: str) -> HTTPException:
+    return HTTPException(
+        status_code=404,
+        detail={"code": "asset_not_found", "message": f"Asset {asset_id} was not found"},
+    )
+
+
+def _asset_runtime_unavailable(asset_id: str) -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": "asset_runtime_unavailable",
+            "message": f"Asset {asset_id} has no active honeypot runtime",
+        },
+    )
+
+
 def _internal_error(e: Exception, context: str) -> HTTPException:
     """Return a safe 500 HTTPException unless debug details are explicitly enabled."""
     logging.error(f"{context}: {e}")
@@ -623,10 +645,7 @@ async def _do_remove_asset(request: Request, asset_id: str, user: Dict) -> ApiRe
     try:
         result = orchestrator.remove_asset(asset_id)
         if result.get("status") == "not_found":
-            raise HTTPException(
-                status_code=404,
-                detail={"code": "asset_not_found", "message": f"Asset {asset_id} was not found"},
-            )
+            raise _asset_not_found(asset_id)
         _audit_admin_success(request, user, "asset_remove", asset_id)
         return ApiResponse(success=True, message=f"Asset {asset_id} removed successfully", data=result)
     except HTTPException:
@@ -677,10 +696,10 @@ async def control_asset(
         return ApiResponse(success=True, message=f"Asset {asset_id} {action} completed successfully", data=result)
     except DeploymentError as e:
         raise HTTPException(status_code=400, detail={"code": "asset_action_failed", "message": str(e)})
-    except OrchestratorError as e:
-        if "not found" in str(e):
-            raise HTTPException(status_code=404, detail={"code": "asset_not_found", "message": str(e)})
-        raise HTTPException(status_code=409, detail={"code": "asset_runtime_unavailable", "message": str(e)})
+    except AssetNotFoundError:
+        raise _asset_not_found(asset_id)
+    except AssetRuntimeUnavailableError:
+        raise _asset_runtime_unavailable(asset_id)
     except Exception as e:
         raise _internal_error(e, "Error controlling asset")
 
@@ -708,6 +727,8 @@ async def get_asset_status(request: Request, asset_id: str, user: Dict = Depends
     try:
         result = orchestrator.get_asset_status(asset_id)
         return ApiResponse(success=True, message="Asset status retrieved successfully", data=result)
+    except AssetNotFoundError:
+        raise _asset_not_found(asset_id)
     except Exception as e:
         raise _internal_error(e, "Error getting asset status")
 
@@ -723,7 +744,11 @@ async def update_asset_config(
         _audit_admin_success(request, user, "asset_config_update", asset_id)
         return ApiResponse(success=True, message=f"Asset {asset_id} configuration updated successfully", data=result)
     except DeploymentError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail={"code": "asset_config_invalid", "message": str(e)})
+    except AssetNotFoundError:
+        raise _asset_not_found(asset_id)
+    except AssetRuntimeUnavailableError:
+        raise _asset_runtime_unavailable(asset_id)
     except Exception as e:
         raise _internal_error(e, "Error updating asset config")
 

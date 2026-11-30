@@ -188,10 +188,10 @@ class TestAPIGetNonExistentAsset(unittest.TestCase):
         app.dependency_overrides.clear()
 
     def test_get_nonexistent_asset_returns_error(self):
-        """GET /assets/nonexistent-id should return a 500 (OrchestratorError)."""
+        """GET /assets/nonexistent-id should return a structured 404."""
         response = self.client.get("/assets/nonexistent-id-12345")
-        # The endpoint catches OrchestratorError and returns 500
-        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"]["code"], "asset_not_found")
 
 
 # ---------------------------------------------------------------------------

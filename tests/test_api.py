@@ -229,7 +229,10 @@ class TestAPI(unittest.TestCase):
         response = self.client.put("/assets/asset-1/config", json={"port": 8081})
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["detail"], "TCP port 8081 is already in use")
+        self.assertEqual(
+            response.json()["detail"],
+            {"code": "asset_config_invalid", "message": "TCP port 8081 is already in use"},
+        )
 
     @patch("api.app.orchestrator")
     def test_list_plugins_endpoint(self, mock_orchestrator):

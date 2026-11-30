@@ -13,8 +13,6 @@ class CustomSMTPMessage:
     def __init__(self, honeypot: "SMTPHoneypot", client_info: Dict[str, Any]):
         self.honeypot = honeypot
         self.client_info = client_info
-        self.sender = None
-        self.recipients = []
         self.data = []
 
     def lineReceived(self, line):
@@ -24,13 +22,10 @@ class CustomSMTPMessage:
     def eomReceived(self):
         """Handle end of message."""
         message_info = {
-            "sender": self.sender,
-            "recipients": self.recipients,
-            "data": b"\n".join(self.data).decode(),
+            "data": b"\n".join(self.data).decode("utf-8", errors="replace"),
             "timestamp": self.honeypot._get_current_timestamp().isoformat(),
         }
-        self.client_info.update(message_info)
-        self.honeypot.log_event("smtp_message_received", self.client_info)
+        self.honeypot.log_event("smtp_message_received", {**self.client_info, **message_info})
         return None
 
 
@@ -66,19 +61,20 @@ class CustomSMTP(smtp.SMTP):
 
     def validateFrom(self, helo, origin):
         """Validate sender."""
-        self.client_info["sender"] = origin
+        # Twisted hands over Address objects. Events must hold plain strings.
+        self.client_info["sender"] = str(origin)
         return origin
 
     def validateTo(self, user):
         """Validate recipient."""
         if "recipients" not in self.client_info:
             self.client_info["recipients"] = []
-        self.client_info["recipients"].append(user)
+        self.client_info["recipients"].append(str(user.dest))
         return lambda: CustomSMTPMessage(self.honeypot, self.client_info)
 
     def connectionLost(self, reason):
         """Handle connection loss."""
-        self.honeypot.log_event("smtp_connection_lost", self.client_info)
+        self.honeypot.log_event("smtp_connection_lost", dict(self.client_info or {}))
 
 
 class SMTPHoneypot(BaseHoneypot):

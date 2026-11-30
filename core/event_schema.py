@@ -17,6 +17,33 @@ CANONICAL_EVENT_FIELDS = (
     "session_id",
 )
 SEVERITIES = frozenset({"low", "medium", "high", "critical"})
+_MAX_JSON_DEPTH = 32
+
+
+def json_safe(value: Any, _depth: int = 0) -> Any:
+    """Return a detached copy of ``value`` built only from JSON-native types.
+
+    Honeypot payloads originate from protocol libraries and may carry arbitrary
+    objects. Events are persisted, streamed, and returned by the API as JSON, so
+    anything that is not JSON-native is replaced by its string form here rather
+    than failing later in a shared code path. The copy also detaches the event
+    from dictionaries the honeypot keeps mutating after publication.
+    """
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if value == value and value not in (float("inf"), float("-inf")) else str(value)
+    if _depth >= _MAX_JSON_DEPTH:
+        return str(value)
+    if isinstance(value, Mapping):
+        return {str(key): json_safe(item, _depth + 1) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [json_safe(item, _depth + 1) for item in value]
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", errors="replace")
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return str(value)
 
 
 def normalize_ip(value: Any) -> str:
@@ -170,14 +197,14 @@ def normalize_event(
 ) -> dict[str, Any]:
     """Return an event with canonical, validated top-level fields."""
     raw_data = event.get("data")
-    data = dict(raw_data) if isinstance(raw_data, Mapping) else {}
+    data = json_safe(raw_data) if isinstance(raw_data, Mapping) else {}
     source_ip, source_port = _proxy_aware_source(_source_from_payload(event, data), data, trusted_proxies)
     protocol = str(event.get("protocol") or event.get("honeypot_type") or data.get("protocol") or "").strip().lower()
     severity = str(event.get("severity") or "low").strip().lower()
     if severity not in SEVERITIES:
         severity = "low"
 
-    normalized = dict(event)
+    normalized = {str(key): json_safe(item) for key, item in event.items()}
     normalized.update(
         {
             "timestamp": _normalize_timestamp(event.get("timestamp")),

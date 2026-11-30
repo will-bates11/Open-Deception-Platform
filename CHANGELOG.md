@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- The dashboard reads the API address at container start (`API_URL`, set through `DASHBOARD_API_URL` in Compose) instead of only at build time; assets are gzip compressed and content-hashed files are cached as immutable
 - Alert rule `AssetDown` is renamed `APIDown` to match what it measures; new rules `UnhealthyAssets`, `SilentSensors`, `EventPersistenceFailing`, and `PluginDeliveryFailing`
 - `honeypot_assets` reports `unhealthy` assets under their own status label instead of `other`; the Grafana service has CPU and memory limits
 - The event store uses `synchronous=NORMAL` in WAL mode, removing a filesystem sync per event
@@ -29,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security
+- The dashboard container sends a Content-Security-Policy and other security headers, forbids framing, and no longer discloses the nginx version
 - Application logs record a one-line summary per event; payloads, which contain captured credentials, are logged only at DEBUG
 - The CLI stores its token in a file readable by the owner only
 - `/docs`, `/redoc`, and `/openapi.json` are disabled in production unless `API_DOCS_ENABLED=true`
@@ -44,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- Dashboard analytics requests encode their time bound, so a timestamp with a `+00:00` offset is no longer corrupted in the query string
 - The CLI prints the API error message and exits with status 1 instead of a traceback, lists the listener of each asset, and no longer forces `host: 0.0.0.0` on deployments
 - The FTP honeypot parses its control connection line by line: pipelined and fragmented commands are handled correctly, credentials sent in one segment are recorded, overlong lines end the session, and control characters are no longer reflected into replies
 - Assets deployed without an explicit port persist and report their effective `host` and `port`; assets stored without them are backfilled at startup, so the dashboard no longer shows the listener as "Not set"

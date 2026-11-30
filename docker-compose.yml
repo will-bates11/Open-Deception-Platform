@@ -75,6 +75,9 @@ services:
         VITE_API_URL: http://localhost:5000
     ports:
       - "127.0.0.1:3000:3000"
+    environment:
+      # Address browsers use to reach the API. Applied at container start.
+      API_URL: ${DASHBOARD_API_URL:-http://localhost:5000}
     depends_on:
       - api
     user: "101:101"

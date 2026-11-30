@@ -1,6 +1,7 @@
 *
 !index.html
 !nginx.conf
+!docker-entrypoint.sh
 !package.json
 !package-lock.json
 !vite.config.js

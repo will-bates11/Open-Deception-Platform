@@ -34,6 +34,20 @@ def main() -> int:
     if not dashboard_ignore.startswith("*") or "!src/**" not in dashboard_ignore:
         fail("dashboard/.dockerignore must use an allowlist", failures)
 
+    dashboard_nginx = (ROOT / "dashboard" / "nginx.conf").read_text(encoding="utf-8")
+    for required in (
+        "Content-Security-Policy",
+        "frame-ancestors 'none'",
+        "X-Content-Type-Options",
+        "X-Frame-Options",
+        "Referrer-Policy",
+        "server_tokens off",
+        "gzip on",
+        "immutable",
+    ):
+        if required not in dashboard_nginx:
+            fail(f"dashboard/nginx.conf must configure {required}", failures)
+
     for name in HONEYPOT_TYPES:
         directory = ROOT / "honeypots" / f"{name}_honeypot"
         ignore = directory / "Dockerfile.dockerignore"

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Event IDs are the persisted row IDs, so an event keeps one identifier across endpoints and restarts; `/alerts` without filters now lists and paginates the full persisted history
 - Persisted assets are restored with working listeners when the API starts; assets that cannot be restored are reported as `error` with a `status_reason` instead of `running`
 - Lifecycle and configuration actions rebuild a missing honeypot runtime instead of failing
 - Stopped assets are no longer reported as `unhealthy` and no longer block new deployments; unhealthy assets return to `running` when they recover

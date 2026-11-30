@@ -500,7 +500,8 @@ class TestEventBusSQLiteErrorHandling(unittest.TestCase):
             }
         )
         self.assertIsNotNone(result)
-        self.assertEqual(result["id"], 1)
+        # An event that could not be persisted has no stable identifier.
+        self.assertIsNone(result["id"])
         self.assertEqual(bus.event_count, 1)
 
         bus.close()

@@ -22,8 +22,8 @@ class EventBusError(Exception):
 class EventBus:
     """Thread-safe event bus with ring buffer storage and optional SQLite persistence.
 
-    Stores events in a deque with a max size of 1000. When a db_path is provided,
-    events are also persisted to a SQLite database for historical querying.
+    Keeps the most recent 1000 events in memory. When a db_path is provided,
+    events are persisted to SQLite, which is then authoritative for queries.
     Supports publishing, querying with filters, and real-time subscriptions for
     SSE streaming.
     """
@@ -166,18 +166,13 @@ class EventBus:
         Returns:
             The enriched event dict with id and timestamp.
         """
-        with self._lock:
-            self._counter += 1
-            event_id = self._counter
-
         enriched = normalize_event(event, trusted_proxies=self._trusted_proxies)
-        enriched["id"] = event_id
         enriched["honeypot_id"] = str(event.get("honeypot_id") or "")
 
-        with self._lock:
-            self._events.append(enriched)
-
-        # Persist to SQLite if available
+        # With persistence the database row ID is the event ID, so an event has
+        # one stable identifier through every endpoint and across restarts. The
+        # process-local counter is used only in memory-only mode.
+        event_id: Optional[int] = None
         if self._conn is not None:
             try:
                 with self._db_lock:
@@ -185,7 +180,7 @@ class EventBus:
                     conn = self._conn
                     if conn is None:
                         raise EventBusError("event store is closed")
-                    conn.execute(
+                    cursor = conn.execute(
                         """INSERT INTO events
                            (timestamp, honeypot_id, honeypot_type, protocol, event_type,
                             severity, source_ip, source_port, session_id, data)
@@ -204,8 +199,17 @@ class EventBus:
                         ),
                     )
                     conn.commit()
+                    event_id = cursor.lastrowid
             except Exception as e:
                 self.logger.error(f"Failed to persist event to SQLite: {e}")
+        else:
+            with self._lock:
+                self._counter += 1
+                event_id = self._counter
+
+        enriched["id"] = event_id
+        with self._lock:
+            self._events.append(enriched)
 
         self.logger.debug(f"Event published: id={event_id} type={enriched['event_type']}")
         monitoring.record_event(enriched)
@@ -315,9 +319,9 @@ class EventBus:
     ) -> List[Dict[str, Any]]:
         """Retrieve events with optional filtering.
 
-        When time_from, time_to, source_ip, or session_id filters are provided
-        and SQLite is available, queries the database directly. Otherwise uses
-        the fast in-memory deque path.
+        Queries SQLite whenever persistence is configured, so listings, counts,
+        and pagination cover the full history. The in-memory buffer is used only
+        in memory-only mode.
 
         Args:
             limit: Maximum number of events to return (default 50).
@@ -339,11 +343,9 @@ class EventBus:
             source_ip = normalize_ip(source_ip)
             if not source_ip:
                 return []
-        use_sqlite = (
-            honeypot_id or time_from or time_to or source_ip or source_port or session_id
-        ) and self._conn is not None
-
-        if use_sqlite:
+        # Persistent storage is authoritative whenever it is configured. The
+        # in-memory buffer only holds the most recent events of this process.
+        if self._conn is not None:
             return self._query_sqlite(
                 limit=limit,
                 offset=offset,
@@ -359,7 +361,7 @@ class EventBus:
                 session_id=session_id,
             )
 
-        # Fast path: in-memory deque
+        # Memory-only mode
         with self._lock:
             events = list(self._events)
 

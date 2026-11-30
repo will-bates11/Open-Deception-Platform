@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from fastapi.testclient import TestClient
 from twisted.mail import smtp
 
-from api.app import _event_for_role, app, orchestrator
+from api.app import app, orchestrator
+from api.redaction import event_for_role
 from core.event_bus import EventBus
 from core.event_schema import json_safe, normalize_event
 
@@ -106,4 +107,4 @@ def test_stream_payload_is_serializable_for_every_role():
     )
 
     for role in ("admin", "viewer"):
-        json.dumps(_event_for_role(event, role))
+        json.dumps(event_for_role(event, role))

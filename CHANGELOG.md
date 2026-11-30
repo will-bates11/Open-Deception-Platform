@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
+### Security
+- Roles without `credentials:read` no longer receive captured secrets through free-text event fields (HTTP bodies and query strings, shell commands, SQL, FTP arguments, SMTP message content) in `/alerts`, `/dashboard/activity`, or the event stream
+- The FTP honeypot no longer repeats the submitted password in `ftp_command` events
+
 ### Fixed
 - SMTP honeypot completes real sessions: `EHLO`, `AUTH PLAIN`/`AUTH LOGIN`, and `DATA` are accepted, credentials are recorded as `smtp_auth_attempt`, and messages as `smtp_message_received` with bounded content
 - Honeypots release tracked connections when clients disconnect: FTP and SSH no longer refuse all clients after `max_connections` total connections, and `honeypot_active_connections` returns to zero

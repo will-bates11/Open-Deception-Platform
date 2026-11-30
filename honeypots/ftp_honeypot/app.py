@@ -177,7 +177,8 @@ class FTPHoneypot(BaseHoneypot):
                     {
                         **client_info,
                         "command": command,
-                        "args": args,
+                        # The password is recorded once, in ftp_auth_attempt.
+                        "args": "" if command == "PASS" else args,
                         "authenticated": authenticated,
                         "username": username,
                     },

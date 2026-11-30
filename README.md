@@ -298,7 +298,7 @@ The `/alerts` endpoint accepts the following query parameters:
 | `source_port` | int | Filter by canonical source port |
 | `session_id` | string | Filter by session |
 
-Viewer responses retain investigation context but replace captured password, credential, token, cookie, authorization, and secret values with `[redacted]`. Administrators receive the original event payload according to the credential-read policy. The same rule applies to the live event stream.
+Responses for roles without `credentials:read` (the viewer role) retain investigation context such as event type, severity, source, session, and usernames, but replace captured secrets with `[redacted]`. This covers fields named password, credential, token, cookie, authorization, and secret, and also attacker-supplied free text in which credentials commonly appear: HTTP request bodies and query strings, shell command text and output, SQL text, FTP command arguments, matched attack patterns, and SMTP message content. Administrators receive the original event payload. The same rule applies to `/alerts`, `/dashboard/activity`, and the live event stream.
 
 ---
 

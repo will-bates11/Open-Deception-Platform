@@ -36,6 +36,7 @@ from api.auth import (
 from api.authorization import Permission, role_has_permission
 from api.config import settings, validate_startup_security
 from api.database import User, get_db, init_db
+from api.redaction import event_for_role
 from api.session_store import is_token_revoked, purge_expired_revocations, revoke_token
 from core.capacity import CapacityError
 from core.logging_service import setup_logging
@@ -62,18 +63,6 @@ DEPRECATED_ASSET_ROUTES = {
     "/assets/deploy": '</assets>; rel="successor-version"',
     "/assets/remove": '</assets>; rel="successor-version"; title="Use DELETE /assets/{asset_id}"',
 }
-SENSITIVE_EVENT_FIELDS = frozenset(
-    {
-        "authorization",
-        "cookie",
-        "credential",
-        "credentials",
-        "passwd",
-        "password",
-        "secret",
-        "token",
-    }
-)
 
 
 # Pydantic models for request/response validation
@@ -116,20 +105,6 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str
     role: str
-
-
-def _event_for_role(value: Any, role: str) -> Any:
-    """Return event data with captured secrets removed for non-admin users."""
-    if role == "admin":
-        return value
-    if isinstance(value, dict):
-        return {
-            key: "[redacted]" if str(key).lower() in SENSITIVE_EVENT_FIELDS else _event_for_role(item, role)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_event_for_role(item, role) for item in value]
-    return value
 
 
 # Rate limiter
@@ -627,6 +602,7 @@ async def dashboard_activity(
                 "generated_at": generated_at.isoformat(),
             }
         )
+        activity["recent_high"] = [event_for_role(event, user.get("role")) for event in activity["recent_high"]]
         return ApiResponse(success=True, message="Dashboard activity retrieved successfully", data=activity)
     except HTTPException:
         raise
@@ -835,8 +811,7 @@ async def get_alerts(
         if honeypot_id:
             event_filters["honeypot_id"] = honeypot_id
         events = [
-            _event_for_role(event, user.get("role", "viewer"))
-            for event in orchestrator.event_bus.get_events(**event_filters)
+            event_for_role(event, user.get("role")) for event in orchestrator.event_bus.get_events(**event_filters)
         ]
         count_filters = {key: value for key, value in event_filters.items() if key not in {"limit", "offset"}}
         return {
@@ -860,7 +835,7 @@ async def alerts_stream(user: Dict = Depends(require_alerts_read)):
         queue: Queue = Queue()
 
         def on_event(event: Dict[str, Any]) -> None:
-            queue.put(_event_for_role(event, user.get("role", "viewer")))
+            queue.put(event_for_role(event, user.get("role")))
 
         orchestrator.event_bus.subscribe(on_event)
         try:

@@ -199,6 +199,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"Database initialisation skipped: {e}")
 
+    # Honeypot runtimes live in memory only; rebuild them for persisted assets.
+    restored = orchestrator.restore_assets()
+    if restored:
+        failed = sorted(asset_id for asset_id, state in restored.items() if state == "error")
+        logger.info("Restored %s persisted assets (%s failed)", len(restored), len(failed))
+        if failed:
+            logger.error("Assets that could not be restored: %s", ", ".join(failed))
+
     logger.info("Open Deception Platform API starting up")
     yield
     # Shutdown: gracefully stop orchestrator

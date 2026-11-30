@@ -182,6 +182,8 @@ The complete architecture, firewall guidance, range configuration, collision beh
 
 Asset configuration updates use restart-based application for every field. No honeypot field currently supports in-place live reload. `PUT /assets/{asset_id}/config` validates the merged configuration, replaces the listener, and persists the effective configuration only after the replacement starts. If startup or persistence fails, the previous listener and stored record are restored.
 
+Honeypot listeners are restored when the API starts. Every persisted asset that was not stopped by an operator is started again from its stored configuration, and stopped assets stay stopped until they are started. An asset that cannot be restored (for example because its port is taken) is reported with status `error` and a `status_reason`. A periodic health check marks an asset `unhealthy` when its listener is expected to run but does not, and returns it to `running` when it recovers. Stopped assets are never counted as unhealthy.
+
 ### Production Checklist
 
 - [ ] Set `JWT_SECRET_KEY` to a random 32-byte secret (`python -c "import secrets; print(secrets.token_urlsafe(32))"`)

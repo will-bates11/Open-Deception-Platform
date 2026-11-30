@@ -181,7 +181,11 @@ class EventBus:
         if self._conn is not None:
             try:
                 with self._db_lock:
-                    self._conn.execute(
+                    # Re-check under the lock: close() may have run on another thread.
+                    conn = self._conn
+                    if conn is None:
+                        raise EventBusError("event store is closed")
+                    conn.execute(
                         """INSERT INTO events
                            (timestamp, honeypot_id, honeypot_type, protocol, event_type,
                             severity, source_ip, source_port, session_id, data)
@@ -199,7 +203,7 @@ class EventBus:
                             json.dumps(enriched["data"]),
                         ),
                     )
-                    self._conn.commit()
+                    conn.commit()
             except Exception as e:
                 self.logger.error(f"Failed to persist event to SQLite: {e}")
 
@@ -920,10 +924,13 @@ class EventBus:
 
     def close(self) -> None:
         """Close the SQLite connection if open."""
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            except Exception as e:
-                self.logger.error(f"Failed to close SQLite connection: {e}")
-            finally:
-                self._conn = None
+        # Hold the database lock so no other thread is inside a statement on the
+        # connection while it is closed. Closing concurrently crashes the process.
+        with self._db_lock:
+            if self._conn is not None:
+                try:
+                    self._conn.close()
+                except Exception as e:
+                    self.logger.error(f"Failed to close SQLite connection: {e}")
+                finally:
+                    self._conn = None

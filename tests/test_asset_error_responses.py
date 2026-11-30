@@ -17,10 +17,9 @@ def client():
 
 @pytest.fixture
 def asset_without_runtime():
+    # An unsupported type cannot be rebuilt, so the asset stays without a runtime.
     asset_id = "persisted-without-runtime"
-    orchestrator.asset_manager.add_asset(
-        {"id": asset_id, "type": "http", "status": "running", "config": {"port": 18999}}
-    )
+    orchestrator.asset_manager.add_asset({"id": asset_id, "type": "unsupported", "status": "running", "config": {}})
     try:
         yield asset_id
     finally:

@@ -113,8 +113,8 @@ class AssetManager:
                             if row.owner and isinstance(row.owner.permissions, dict)
                             else None
                         ),
-                        "created_at": row.created_at.isoformat() if row.created_at else None,
-                        "last_updated": row.updated_at.isoformat() if row.updated_at else None,
+                        "created_at": self._utc_isoformat(row.created_at),
+                        "last_updated": self._utc_isoformat(row.updated_at),
                     }
                 self.logger.info(f"Loaded {len(self.assets)} assets from database")
             finally:
@@ -346,6 +346,17 @@ class AssetManager:
         except Exception as e:
             self.logger.error(f"Error updating asset status: {e}")
             raise AssetManagerError(f"Failed to update asset status: {e}")  # nosec B608
+
+    @staticmethod
+    def _utc_isoformat(value: Any) -> Optional[str]:
+        """Serialize a stored naive UTC datetime with an explicit offset."""
+        if value is None:
+            return None
+        from datetime import timezone
+
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
 
     def _get_current_timestamp(self) -> str:
         """Get current timestamp in ISO format."""

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Persisted assets are restored with working listeners when the API starts; assets that cannot be restored are reported as `error` with a `status_reason` instead of `running`
+- Lifecycle and configuration actions rebuild a missing honeypot runtime instead of failing
+- Stopped assets are no longer reported as `unhealthy` and no longer block new deployments; unhealthy assets return to `running` when they recover
+- Closing the event store no longer races with in-flight event writes during shutdown
+- Honeypot events are stored as JSON-native values, so protocol library objects in SMTP events can no longer break `/alerts`, the event stream, or persistence
+- Asset routes return structured `asset_not_found` (404) and `asset_runtime_unavailable` (409) errors instead of 500
+
 ## [1.0.0] - 2026-04-05
 
 ### Added

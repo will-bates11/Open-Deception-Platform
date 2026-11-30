@@ -254,6 +254,90 @@ class Orchestrator:
         finally:
             monitoring.record_deployment(asset_type, outcome, time.perf_counter() - started_at)
 
+    def _runtime_config(self, asset: Dict[str, Any]) -> Dict[str, Any]:
+        """Build the honeypot configuration for a persisted asset."""
+        cfg = dict(asset.get("config") or {})
+        asset_type = asset.get("type", "")
+        return {
+            **cfg,
+            "id": asset["id"],
+            "type": asset_type,
+            "status": "pending",
+            "config": cfg,
+            "port": cfg.get("port", self._get_default_port(asset_type)),
+            "host": os.getenv("HONEYPOT_BIND_HOST") or cfg.get("host", "0.0.0.0"),
+        }
+
+    def _ensure_runtime(self, asset: Dict[str, Any]) -> Any:
+        """Return the registered runtime for an asset, building one when missing.
+
+        Runtimes only exist in memory, so a persisted asset has none after a
+        process restart. The rebuilt runtime is registered but not started.
+        """
+        asset_id = asset["id"]
+        runtime = self.honeypot_factory.get_honeypot(asset_id)
+        if runtime is not None:
+            return runtime
+        runtime = self.honeypot_factory.build_honeypot(self._runtime_config(asset), self.event_bus.publish)
+        if runtime is None:
+            raise AssetRuntimeUnavailableError(asset_id)
+        self.honeypot_factory.replace_honeypot(asset_id, runtime)
+        return runtime
+
+    def _set_asset_state(self, asset_id: str, status: str, reason: Optional[str] = None) -> None:
+        """Persist an observed asset status together with its explanation."""
+        asset = self.asset_manager.get_asset(asset_id)
+        if not asset:
+            return
+        updated = copy.deepcopy(asset)
+        updated["status"] = status
+        updated["last_updated"] = datetime.now(timezone.utc).isoformat()
+        if reason:
+            updated["status_reason"] = reason
+        else:
+            updated.pop("status_reason", None)
+        self.asset_manager.update_asset(asset_id, updated)
+
+    def restore_assets(self) -> Dict[str, str]:
+        """Recreate honeypot runtimes for persisted assets after a process start.
+
+        Assets that were stopped by an operator get an idle runtime. Every other
+        asset is started again. An asset that cannot be restored is persisted as
+        ``error`` with the reason, so the inventory never reports a listener
+        that does not exist.
+
+        Returns:
+            Mapping of asset ID to the resulting status for assets handled here.
+        """
+        results: Dict[str, str] = {}
+        with self._asset_lock:
+            for asset_id, asset in list(self.asset_manager.assets.items()):
+                if self.honeypot_factory.get_honeypot(asset_id) is not None:
+                    continue
+                try:
+                    if not self._is_valid_asset_type(asset.get("type", "")):
+                        raise DeploymentError(f"Invalid asset type: {asset.get('type')}")
+                    runtime = self._ensure_runtime(asset)
+                    if asset.get("status") == "stopped":
+                        results[asset_id] = "stopped"
+                        continue
+                    runtime_config = self._runtime_config(asset)
+                    protocol = self._get_asset_protocol(asset["type"])
+                    self._validate_published_port(runtime_config["port"], protocol)
+                    self._check_socket_available(runtime_config["host"], runtime_config["port"], protocol)
+                    runtime.start()
+                    self._set_asset_state(asset_id, "running")
+                    results[asset_id] = "running"
+                    self.logger.info(f"Restored asset {asset_id} ({asset.get('type')})")
+                except Exception as error:
+                    self.logger.error(f"Failed to restore asset {asset_id}: {error}")
+                    results[asset_id] = "error"
+                    try:
+                        self._set_asset_state(asset_id, "error", f"Restore failed: {error}")
+                    except Exception as persistence_error:
+                        self.logger.error(f"Failed to record restore failure for {asset_id}: {persistence_error}")
+        return results
+
     def get_capacity_status(self, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Return the same capacity evaluation used by deployment admission."""
         return self.capacity_evaluator.status(self.asset_manager.assets, actor)
@@ -264,23 +348,22 @@ class Orchestrator:
             asset = self.asset_manager.get_asset(asset_id)
             if not asset:
                 raise AssetNotFoundError(asset_id)
-            runtime = self.honeypot_factory.get_honeypot(asset_id)
-            if runtime is None:
-                raise AssetRuntimeUnavailableError(asset_id)
             if action not in {"start", "stop", "restart"}:
                 raise DeploymentError(f"Unsupported asset action: {action}")
+            runtime = self._ensure_runtime(asset)
 
             current_status = str(getattr(runtime, "status", asset.get("status", "unknown")))
-            if action == "stop" and current_status == "stopped":
-                return asset
-            if action == "start" and current_status == "running":
+            already_applied = (action == "stop" and current_status == "stopped") or (
+                action == "start" and current_status == "running"
+            )
+            if already_applied and asset.get("status") == current_status:
                 return asset
 
             previous = copy.deepcopy(asset)
             try:
                 if action in {"stop", "restart"} and current_status == "running":
                     runtime.stop()
-                if action in {"start", "restart"}:
+                if action in {"start", "restart"} and not already_applied:
                     runtime.start()
             except Exception as error:
                 failed = copy.deepcopy(previous)
@@ -299,6 +382,7 @@ class Orchestrator:
             updated["status"] = str(getattr(runtime, "status", "running" if action != "stop" else "stopped"))
             updated["last_updated"] = datetime.now(timezone.utc).isoformat()
             updated["last_action"] = action
+            updated.pop("status_reason", None)
             try:
                 return self.asset_manager.update_asset(asset_id, updated)
             except Exception as persistence_error:
@@ -492,9 +576,7 @@ class Orchestrator:
             raise AssetNotFoundError(asset_id)
 
         old_asset = copy.deepcopy(stored_asset)
-        old_honeypot = self.honeypot_factory.get_honeypot(asset_id)
-        if old_honeypot is None:
-            raise AssetRuntimeUnavailableError(asset_id)
+        old_honeypot = self._ensure_runtime(stored_asset)
 
         asset_type = old_asset["type"]
         protocol = self._get_asset_protocol(asset_type)
@@ -619,41 +701,63 @@ class Orchestrator:
             test_socket.close()
 
     def _run_health_checks(self) -> None:
-        """Run periodic health checks on all deployed assets.
-
-        Checks every 30 seconds if honeypots are still alive.
-        Socket-based types (http, ssh, ftp) check .running and .server_socket.
-        Reactor-based types (dns, smtp, mysql, telnet) check .status == "running".
-        """
+        """Run a health check pass every 30 seconds until shutdown."""
         while not self._health_check_stop.wait(30):
             try:
-                assets = dict(self.asset_manager.assets)
-                for asset_id, asset in assets.items():
-                    asset_type = asset.get("type", "")
-                    is_socket = asset_type in self.SOCKET_BASED_TYPES
-                    is_reactor = asset_type in self.REACTOR_BASED_TYPES
-                    if not is_socket and not is_reactor:
-                        continue
-
-                    honeypot = self.honeypot_factory.get_honeypot(asset_id)
-                    if honeypot is None:
-                        continue
-
-                    if is_socket:
-                        is_healthy = (
-                            getattr(honeypot, "running", False) and getattr(honeypot, "server_socket", None) is not None
-                        )
-                    else:
-                        is_healthy = getattr(honeypot, "status", "") == "running"
-
-                    if not is_healthy:
-                        self.logger.warning(f"Asset {asset_id} ({asset_type}) is unhealthy")
-                        try:
-                            self.asset_manager.update_asset_status(asset_id, "unhealthy")
-                        except Exception as e:
-                            self.logger.error(f"Failed to update status for asset {asset_id}: {e}")  # nosec B608
+                self.check_asset_health()
             except Exception as e:
                 self.logger.error(f"Error during health check: {e}")
+
+    def _runtime_is_healthy(self, asset_type: str, honeypot: Any) -> bool:
+        """Report whether a runtime that should be serving traffic is doing so.
+
+        Socket-based types (http, ssh, ftp) expose ``running`` and
+        ``server_socket``. Reactor-based types (dns, smtp, mysql, telnet) expose
+        ``status``.
+        """
+        if asset_type in self.SOCKET_BASED_TYPES:
+            return bool(getattr(honeypot, "running", False)) and getattr(honeypot, "server_socket", None) is not None
+        return getattr(honeypot, "status", "") == "running"
+
+    def check_asset_health(self) -> Dict[str, str]:
+        """Reconcile persisted asset status with the observed runtime state.
+
+        Assets stopped on purpose are left alone: only assets that are expected
+        to serve traffic can be unhealthy. An asset that recovers is reported as
+        running again.
+
+        Returns:
+            Mapping of asset ID to new status for assets whose status changed.
+        """
+        changes: Dict[str, str] = {}
+        with self._asset_lock:
+            for asset_id, asset in list(self.asset_manager.assets.items()):
+                asset_type = asset.get("type", "")
+                status = asset.get("status")
+                if status == "stopped" or asset_type not in (self.SOCKET_BASED_TYPES | self.REACTOR_BASED_TYPES):
+                    continue
+
+                honeypot = self.honeypot_factory.get_honeypot(asset_id)
+                if honeypot is None:
+                    observed, reason = "error", "No honeypot runtime is registered for this asset"
+                elif self._runtime_is_healthy(asset_type, honeypot):
+                    observed, reason = "running", None
+                elif status == "error":
+                    # Keep the more specific failure recorded by restore or a lifecycle action.
+                    continue
+                else:
+                    observed, reason = "unhealthy", "Honeypot listener is not running"
+
+                if observed == status:
+                    continue
+                if observed != "running":
+                    self.logger.warning(f"Asset {asset_id} ({asset_type}) is {observed}: {reason}")
+                try:
+                    self._set_asset_state(asset_id, observed, reason)
+                    changes[asset_id] = observed
+                except Exception as e:
+                    self.logger.error(f"Failed to update status for asset {asset_id}: {e}")  # nosec B608
+        return changes
 
     def shutdown(self) -> None:
         """Gracefully shut down the orchestrator.

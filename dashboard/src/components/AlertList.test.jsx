@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,12 +11,12 @@ vi.mock('../utils/api', () => ({ apiFetch: apiFetchMock }));
 
 const alerts = [
   {
-    id: 'high-1', event_type: 'authentication_failed', severity: 'high', honeypot_type: 'ssh', protocol: 'ssh',
+    id: 1, event_type: 'authentication_failed', severity: 'high', honeypot_type: 'ssh', protocol: 'ssh',
     source_ip: '203.0.113.10', session_id: 'session-7', honeypot_id: 'ssh-admin', timestamp: '2026-07-15T12:00:00Z',
     data: { username: 'root', password: 'hunter2' },
   },
   {
-    id: 'low-1', event_type: 'http_request', severity: 'low', honeypot_type: 'http', protocol: 'http',
+    id: 2, event_type: 'http_request', severity: 'low', honeypot_type: 'http', protocol: 'http',
     source_ip: '198.51.100.8', session_id: 'session-8', honeypot_id: 'http-edge', timestamp: '2026-07-15T12:01:00Z',
   },
 ];
@@ -30,15 +30,61 @@ function renderList({ role = 'admin', entry = '/alerts' } = {}) {
   return render(<MemoryRouter initialEntries={[entry]}><AlertList role={role} /><LocationState /></MemoryRouter>);
 }
 
+// Applies the request's filters and paging the way the API does, so the
+// component is exercised against whole-match totals and real pages.
+function serveAlerts(dataset, path) {
+  const params = new URL(path, 'http://api.test').searchParams;
+  let matches = dataset
+    .filter((event) => !params.get('severity') || event.severity === params.get('severity'))
+    .filter((event) => !params.get('protocol') || event.protocol === params.get('protocol'))
+    .filter((event) => !params.get('session_id') || event.session_id === params.get('session_id'))
+    .filter((event) => !params.get('source_ip') || event.source_ip === params.get('source_ip'))
+    .filter((event) => !params.get('q') || JSON.stringify(event).includes(params.get('q')));
+  if (params.get('sort') === 'oldest') matches = [...matches].reverse();
+  const offset = Number(params.get('offset') || 0);
+  const limit = Number(params.get('limit') || 50);
+  return {
+    data: {
+      alerts: matches.slice(offset, offset + limit),
+      total: matches.length,
+      summary: {
+        high_priority: matches.filter((event) => event.severity === 'high').length,
+        unique_sources: new Set(matches.map((event) => event.source_ip)).size,
+      },
+    },
+  };
+}
+
+const manyAlerts = Array.from({ length: 612 }, (_, index) => ({
+  ...alerts[index % 2],
+  id: index + 1,
+  source_ip: `198.51.${Math.floor(index / 250)}.${index % 250}`,
+  session_id: `session-${index}`,
+}));
+
+function mockApi(dataset = alerts) {
+  apiFetchMock.mockImplementation((path) => {
+    const single = path.match(/^\/alerts\/(\d+)$/);
+    if (single) {
+      const alert = dataset.find((event) => String(event.id) === single[1]);
+      return alert ? Promise.resolve({ data: { alert } }) : Promise.reject(Object.assign(new Error('missing'), { status: 404 }));
+    }
+    if (path.startsWith('/alerts')) return Promise.resolve(serveAlerts(dataset, path));
+    if (path === '/assets') return Promise.resolve({ data: { assets: [{ id: 'ssh-admin', type: 'ssh', status: 'running' }] } });
+    throw new Error(`Unexpected request: ${path}`);
+  });
+}
+
+const listRequests = () => apiFetchMock.mock.calls
+  .map(([path]) => path)
+  .filter((path) => path.startsWith('/alerts?') && !path.includes('session_id=') && !path.includes('source_ip='))
+  .map((path) => new URL(path, 'http://api.test').searchParams);
+
 describe('AlertList investigation workflows', () => {
   beforeEach(() => {
     localStorage.clear();
     apiFetchMock.mockReset();
-    apiFetchMock.mockImplementation((path) => {
-      if (path.startsWith('/alerts')) return Promise.resolve({ data: { alerts, total: alerts.length } });
-      if (path === '/assets') return Promise.resolve({ data: { assets: [{ id: 'ssh-admin', type: 'ssh', status: 'running' }] } });
-      throw new Error(`Unexpected request: ${path}`);
-    });
+    mockApi();
   });
 
   it('restores URL filters and updates shareable search state', async () => {
@@ -52,51 +98,100 @@ describe('AlertList investigation workflows', () => {
     expect(screen.getByTestId('location-state')).toHaveTextContent('q=203.0.113.10');
   });
 
-  it('applies filters on the server so they cover the whole range', async () => {
-    renderList({ entry: '/alerts?severity=high&protocol=ssh&sort=severity&q=session-7' });
+  it('applies filters, ordering, and paging on the server', async () => {
+    renderList({ entry: '/alerts?severity=high&protocol=ssh&sort=severity&q=session-7&page=1' });
     await screen.findByRole('button', { name: 'Open authentication failed details' });
 
-    const requested = apiFetchMock.mock.calls.map(([path]) => path).filter((path) => path.startsWith('/alerts'));
-    const params = new URL(requested.at(-1), 'http://api.test').searchParams;
+    const params = listRequests().at(-1);
     expect(params.get('severity')).toBe('high');
     expect(params.get('protocol')).toBe('ssh');
     expect(params.get('sort')).toBe('severity');
     expect(params.get('q')).toBe('session-7');
-    expect(params.get('limit')).toBe('500');
+    expect(params.get('limit')).toBe('25');
+    expect(params.get('offset')).toBe('0');
     expect(params.get('time_from')).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
-  it('omits default filters from the request', async () => {
-    renderList();
+  it('omits default filters from the request and ignores unknown filter values', async () => {
+    renderList({ entry: '/alerts?severity=critical&protocol=gopher&sort=random&status=resolved' });
     await screen.findByRole('button', { name: 'Open authentication failed details' });
 
-    const params = new URL(apiFetchMock.mock.calls.find(([path]) => path.startsWith('/alerts'))[0], 'http://api.test').searchParams;
-    for (const name of ['severity', 'protocol', 'sort', 'q']) expect(params.has(name)).toBe(false);
+    const params = listRequests()[0];
+    for (const name of ['severity', 'protocol', 'sort', 'q', 'status']) expect(params.has(name)).toBe(false);
   });
 
-  it('shows totals for the whole match and discloses when rows are withheld', async () => {
-    apiFetchMock.mockImplementation((path) => {
-      if (path.startsWith('/alerts')) {
-        return Promise.resolve({ data: { alerts, total: 19427, summary: { high_priority: 3434, unique_sources: 17213 } } });
-      }
-      return Promise.resolve({ data: { assets: [] } });
-    });
+  it('shows totals for the whole match', async () => {
+    mockApi(manyAlerts);
     renderList();
-    await screen.findByRole('button', { name: 'Open authentication failed details' });
+    await screen.findByText('Showing 1 to 25 of 612');
 
     const summary = screen.getByRole('region', { name: 'Current investigation summary' });
-    expect(summary).toHaveTextContent('19427Matching events');
-    expect(summary).toHaveTextContent('3434High priority');
-    expect(summary).toHaveTextContent('17213Unique sources');
-    expect(screen.getByText(/Showing the newest 2 of 19427 matching events\./)).toBeVisible();
+    expect(summary).toHaveTextContent('612Matching events');
+    expect(summary).toHaveTextContent('306High priority');
+    expect(summary).toHaveTextContent('612Unique sources');
+    expect(screen.getByText('Page 1 of 25')).toBeVisible();
   });
 
-  it('shows no truncation notice when every matching event is loaded', async () => {
+  it('reaches events beyond the first 500 through pagination', async () => {
+    const user = userEvent.setup();
+    mockApi(manyAlerts);
+    renderList({ entry: '/alerts?page=24' });
+
+    expect(await screen.findByText('Showing 576 to 600 of 612')).toBeVisible();
+    expect(listRequests().at(-1).get('offset')).toBe('575');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Showing 601 to 612 of 612')).toBeVisible();
+    expect(listRequests().at(-1).get('offset')).toBe('600');
+    expect(screen.getByText('198.51.2.111')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText('Showing 576 to 600 of 612')).toBeVisible();
+  });
+
+  it('applies a filter to the whole range and returns to the first page', async () => {
+    const user = userEvent.setup();
+    mockApi(manyAlerts);
+    renderList({ entry: '/alerts?page=20' });
+    await screen.findByText('Showing 476 to 500 of 612');
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Severity' }), 'high');
+
+    expect(await screen.findByText('Showing 1 to 25 of 306')).toBeVisible();
+    expect(screen.getByTestId('location-state')).not.toHaveTextContent('page=');
+    expect(screen.getByRole('region', { name: 'Current investigation summary' })).toHaveTextContent('306Matching events');
+  });
+
+  it('moves to the last page when the address points past it', async () => {
+    mockApi(manyAlerts);
+    renderList({ entry: '/alerts?page=400' });
+
+    expect(await screen.findByText('Showing 601 to 612 of 612')).toBeVisible();
+    expect(screen.getByTestId('location-state')).toHaveTextContent('page=25');
+  });
+
+  it('offers only controls that change the result', async () => {
     renderList();
     await screen.findByRole('button', { name: 'Open authentication failed details' });
 
-    expect(screen.queryByText(/matching events\. Narrow/)).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Current investigation summary' })).toHaveTextContent('2Matching events');
+    expect(screen.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Critical' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Owner' })).not.toBeInTheDocument();
+    const protocols = within(screen.getByRole('combobox', { name: 'Protocol' })).getAllByRole('option').map((option) => option.value);
+    expect(protocols).toEqual(['all', 'dns', 'ftp', 'http', 'mysql', 'smtp', 'ssh', 'telnet']);
+  });
+
+  it('distinguishes a filter with no matches from an empty platform', async () => {
+    const user = userEvent.setup();
+    renderList({ entry: '/alerts?protocol=dns' });
+
+    expect(await screen.findByRole('heading', { name: 'No events match this view' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('button', { name: 'Open authentication failed details' })).toBeVisible();
+
+    mockApi([]);
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('No alerts recorded')).toBeVisible();
   });
 
   it('opens correlated detail, pivots to a session, and restores focus on Escape', async () => {
@@ -107,9 +202,32 @@ describe('AlertList investigation workflows', () => {
     expect(screen.getByRole('dialog', { name: 'Investigation detail' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'timeline' }));
     expect(screen.getByText('Session timeline')).toBeVisible();
+    expect(await screen.findByText('1 correlated event')).toBeVisible();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(investigate).toHaveFocus();
+  });
+
+  it('loads the session timeline from the API instead of the visible page', async () => {
+    const user = userEvent.setup();
+    const session = manyAlerts.map((event, index) => (index % 100 === 0 ? { ...event, session_id: 'shared-session' } : event));
+    mockApi(session);
+    renderList();
+    await user.click((await screen.findAllByRole('button', { name: /^Investigate/ }))[0]);
+    await user.click(screen.getByRole('button', { name: 'timeline' }));
+
+    expect(await screen.findByText('7 correlated events')).toBeVisible();
+    const timeline = apiFetchMock.mock.calls.map(([path]) => path).find((path) => path.includes('session_id=shared-session'));
+    expect(new URL(timeline, 'http://api.test').searchParams.get('sort')).toBe('oldest');
+  });
+
+  it('opens an event from a shared link that is not on the loaded page', async () => {
+    mockApi(manyAlerts);
+    renderList({ entry: '/alerts?event=600' });
+
+    expect(await screen.findByRole('dialog', { name: 'Investigation detail' })).toBeVisible();
+    expect(screen.getByText('Event 600')).toBeVisible();
+    expect(apiFetchMock.mock.calls.map(([path]) => path)).toContain('/alerts/600');
   });
 
   it('keeps captured credential values behind the admin boundary', async () => {
@@ -120,21 +238,36 @@ describe('AlertList investigation workflows', () => {
     expect(screen.queryByText('hunter2')).not.toBeInTheDocument();
   });
 
-  it('paginates dense queues and saves the current filter view', async () => {
+  it('saves the current filter view', async () => {
     const user = userEvent.setup();
-    const manyAlerts = Array.from({ length: 30 }, (_, index) => ({ ...alerts[index % 2], id: `event-${index}`, source_ip: `198.51.100.${index}` }));
-    apiFetchMock.mockImplementation((path) => path.startsWith('/alerts')
-      ? Promise.resolve({ data: { alerts: manyAlerts, total: manyAlerts.length } })
-      : Promise.resolve({ data: { assets: [] } }));
     renderList({ entry: '/alerts?severity=high' });
-    expect(await screen.findByText('Showing 1 to 15 of 15')).toBeVisible();
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Severity' }), 'all');
-    expect(await screen.findByText('Showing 1 to 25 of 30')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Next' }));
-    expect(screen.getByText('Showing 26 to 30 of 30')).toBeVisible();
+    await screen.findByRole('button', { name: 'Open authentication failed details' });
     await user.click(screen.getByRole('button', { name: 'Save view' }));
     expect(screen.getByRole('button', { name: 'View 1' })).toBeVisible();
-    expect(JSON.parse(localStorage.getItem('odp-alert-saved-views'))).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('odp-alert-saved-views'))).toEqual([
+      expect.objectContaining({ params: { severity: 'high' } }),
+    ]);
+  });
+
+  it('ignores a slower response for a page the user has already left', async () => {
+    const user = userEvent.setup();
+    const pending = [];
+    apiFetchMock.mockImplementation((path) => {
+      if (path === '/assets') return Promise.resolve({ data: { assets: [] } });
+      const offset = new URL(path, 'http://api.test').searchParams.get('offset');
+      if (offset === '25') return new Promise((resolve) => { pending.push(() => resolve(serveAlerts(manyAlerts, path))); });
+      return Promise.resolve(serveAlerts(manyAlerts, path));
+    });
+    renderList();
+    await screen.findByText('Showing 1 to 25 of 612');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('Showing 51 to 75 of 612')).toBeVisible();
+
+    pending[0]();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(screen.getByText('Showing 51 to 75 of 612')).toBeVisible();
   });
 
   it('preserves loaded evidence and displays a stale warning after refresh failure', async () => {
@@ -144,7 +277,7 @@ describe('AlertList investigation workflows', () => {
       if (path.startsWith('/alerts')) {
         alertCalls += 1;
         return alertCalls === 1
-          ? Promise.resolve({ data: { alerts, total: alerts.length } })
+          ? Promise.resolve(serveAlerts(alerts, path))
           : Promise.reject(Object.assign(new Error('offline'), { kind: 'offline' }));
       }
       return Promise.resolve({ data: { assets: [] } });

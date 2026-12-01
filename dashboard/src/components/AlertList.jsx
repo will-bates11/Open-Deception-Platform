@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Activity, BellRing, BookmarkPlus, ChevronLeft, ChevronRight, CirclePause,
@@ -22,7 +22,6 @@ const RANGES = {
   '7d': 7 * 24 * 60 * 60 * 1000,
   all: null,
 };
-const SEVERITY_ORDER = { critical: 4, high: 3, medium: 2, low: 1, unknown: 0 };
 
 const label = (value) => String(value || 'unknown').replaceAll('_', ' ');
 const protocolFor = (event) => String(event.protocol || event.honeypot_type || 'unknown').toLowerCase();
@@ -51,9 +50,13 @@ function readSavedViews() {
   }
 }
 
-// Rows loaded into the page per request. The API reports the full match count,
-// which the page shows together with a notice when rows are withheld.
-const LOADED_EVENT_LIMIT = 500;
+// Protocols the platform can deploy. The filter offers all of them because
+// the loaded page is only a slice of the matching events.
+const PROTOCOLS = ['dns', 'ftp', 'http', 'mysql', 'smtp', 'ssh', 'telnet'];
+const SEVERITIES = ['high', 'medium', 'low'];
+const SORTS = ['newest', 'oldest', 'severity'];
+// Events shown on the detail timeline for one session or source.
+const RELATED_EVENT_LIMIT = 100;
 
 export default function AlertList({ role = 'viewer' }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -67,16 +70,17 @@ export default function AlertList({ role = 'viewer' }) {
   const [lastUpdated, setLastUpdated] = useState(null);
   const [savedViews, setSavedViews] = useState(readSavedViews);
   const refreshSeconds = useRefreshSeconds();
-  const [totals, setTotals] = useState(null);
-  const [knownProtocols, setKnownProtocols] = useState([]);
+  const [totals, setTotals] = useState({ total: 0, highPriority: 0, uniqueSources: 0 });
+  const [selectedAlert, setSelectedAlert] = useState(null);
+  const [related, setRelated] = useState({ events: [], total: 0 });
+  const activeView = useRef('');
 
   const query = searchParams.get('q') || '';
-  const severity = searchParams.get('severity') || 'all';
-  const protocol = searchParams.get('protocol') || 'all';
-  const status = searchParams.get('status') || 'all';
+  const severity = SEVERITIES.includes(searchParams.get('severity')) ? searchParams.get('severity') : 'all';
+  const protocol = PROTOCOLS.includes(searchParams.get('protocol')) ? searchParams.get('protocol') : 'all';
   const range = RANGES[searchParams.get('range')] === undefined ? '24h' : searchParams.get('range');
-  const sort = searchParams.get('sort') || 'newest';
-  const page = Math.max(1, Number(searchParams.get('page')) || 1);
+  const sort = SORTS.includes(searchParams.get('sort')) ? searchParams.get('sort') : 'newest';
+  const page = Math.max(1, Math.floor(Number(searchParams.get('page'))) || 1);
   const selectedId = searchParams.get('event');
 
   const updateParams = useCallback((updates, replace = false) => {
@@ -92,47 +96,53 @@ export default function AlertList({ role = 'viewer' }) {
   }, [setSearchParams]);
 
   // Search text is sent to the API after a short pause so typing does not
-  // issue one request per keystroke. The loaded rows are filtered immediately.
+  // issue one request per keystroke.
   const [serverQuery, setServerQuery] = useState(query);
   useEffect(() => {
     const timer = window.setTimeout(() => setServerQuery(query), 300);
     return () => window.clearTimeout(timer);
   }, [query]);
+  const searchText = serverQuery.trim();
+  const hasActiveFilters = Boolean(searchText) || severity !== 'all' || protocol !== 'all';
 
-  // Filters are applied by the API, so they cover the whole time range and not
-  // only the rows loaded into the page. The key identifies which filter set a
-  // response belongs to.
-  const filterKey = `${range}|${severity}|${protocol}|${sort}|${serverQuery.trim()}`;
-
+  // Filtering, ordering, and paging all happen in the API, so every event in
+  // the selected range is reachable and the counts describe the whole match.
   const fetchAlerts = useCallback(async () => {
+    const view = `${page}|${range}|${severity}|${protocol}|${sort}|${searchText}`;
+    activeView.current = view;
     setRefreshing(true);
     const rangeMs = RANGES[range];
-    const params = new URLSearchParams({ limit: String(LOADED_EVENT_LIMIT) });
+    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String((page - 1) * PAGE_SIZE) });
     if (rangeMs) params.set('time_from', new Date(Date.now() - rangeMs).toISOString());
     if (severity !== 'all') params.set('severity', severity);
     if (protocol !== 'all') params.set('protocol', protocol);
     if (sort !== 'newest') params.set('sort', sort);
-    if (serverQuery.trim()) params.set('q', serverQuery.trim());
+    if (searchText) params.set('q', searchText);
     try {
       const result = await apiFetch(`/alerts?${params}`);
+      // A slower response for a page or filter the user has left must not
+      // replace the rows of the current one.
+      if (view !== activeView.current) return;
       const loaded = Array.isArray(result.data?.alerts) ? result.data.alerts : [];
+      const total = Number.isFinite(result.data?.total) ? result.data.total : loaded.length;
       setAlerts(loaded);
-      setKnownProtocols((current) => [...new Set([...current, ...loaded.map(protocolFor)])].sort());
       setTotals({
-        key: filterKey,
-        total: Number.isFinite(result.data?.total) ? result.data.total : loaded.length,
-        highPriority: result.data?.summary?.high_priority,
-        uniqueSources: result.data?.summary?.unique_sources,
+        total,
+        highPriority: Number.isFinite(result.data?.summary?.high_priority) ? result.data.summary.high_priority : null,
+        uniqueSources: Number.isFinite(result.data?.summary?.unique_sources) ? result.data.summary.unique_sources : null,
       });
       setError(null);
       setLastUpdated(new Date());
     } catch (requestError) {
+      if (view !== activeView.current) return;
       setError(requestError);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (view === activeView.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [filterKey, protocol, range, serverQuery, severity, sort]);
+  }, [page, protocol, range, searchText, severity, sort]);
 
   const fetchAssets = useCallback(async () => {
     try {
@@ -152,43 +162,64 @@ export default function AlertList({ role = 'viewer' }) {
     return () => window.clearInterval(timer);
   }, [fetchAlerts, paused, refreshSeconds]);
 
-  // Keep every protocol seen so far selectable while one protocol is filtered.
-  const protocols = useMemo(
-    () => [...new Set([...knownProtocols, ...alerts.map(protocolFor), ...(protocol !== 'all' ? [protocol] : [])])].sort(),
-    [alerts, knownProtocols, protocol],
-  );
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return alerts
-      .filter((event) => severity === 'all' || event.severity === severity)
-      .filter((event) => protocol === 'all' || protocolFor(event) === protocol)
-      .filter((event) => status === 'all' || (event.status || 'new') === status)
-      .filter((event) => !needle || [eventMessage(event), event.source_ip, event.session_id, event.honeypot_id, event.event_type]
-        .some((value) => String(value || '').toLowerCase().includes(needle)))
-      .sort((a, b) => {
-        if (sort === 'oldest') return new Date(a.timestamp) - new Date(b.timestamp);
-        if (sort === 'severity') return (SEVERITY_ORDER[b.severity] || 0) - (SEVERITY_ORDER[a.severity] || 0);
-        return new Date(b.timestamp) - new Date(a.timestamp);
-      });
-  }, [alerts, protocol, query, severity, sort, status]);
+  const pageCount = Math.max(1, Math.ceil(totals.total / PAGE_SIZE));
+  // Events can leave the range or the filters between requests, which can
+  // leave the address pointing past the last page.
+  useEffect(() => {
+    if (!loading && !error && page > pageCount) updateParams({ page: pageCount }, true);
+  }, [error, loading, page, pageCount, updateParams]);
 
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, pageCount);
-  const visible = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-  const selectedAlert = alerts.find((event) => String(event.id) === selectedId) || null;
+  // The open event is usually on the loaded page. A shared link or a page
+  // change can reference one that is not, so it is then read by identifier.
+  const selectedOnPage = alerts.find((event) => String(event.id) === selectedId) || null;
+  useEffect(() => {
+    if (!selectedId) {
+      setSelectedAlert(null);
+      return undefined;
+    }
+    if (selectedOnPage) {
+      setSelectedAlert(selectedOnPage);
+      return undefined;
+    }
+    if (!/^[1-9][0-9]*$/.test(selectedId)) return undefined;
+    let cancelled = false;
+    apiFetch(`/alerts/${selectedId}`)
+      .then((result) => { if (!cancelled && result.data?.alert) setSelectedAlert(result.data.alert); })
+      .catch(() => { if (!cancelled) setSelectedAlert(null); });
+    return () => { cancelled = true; };
+  }, [selectedId, selectedOnPage]);
+
+  // The timeline needs the whole session or source history, which is rarely
+  // on the loaded page.
+  const selectedSession = selectedAlert?.session_id || '';
+  const selectedSource = selectedAlert?.source_ip || '';
+  useEffect(() => {
+    if (!selectedSession && !selectedSource) {
+      setRelated({ events: [], total: 0 });
+      return undefined;
+    }
+    let cancelled = false;
+    const params = new URLSearchParams({ limit: String(RELATED_EVENT_LIMIT), sort: 'oldest' });
+    if (selectedSession) params.set('session_id', selectedSession);
+    else params.set('source_ip', selectedSource);
+    apiFetch(`/alerts?${params}`)
+      .then((result) => {
+        if (cancelled) return;
+        const events = Array.isArray(result.data?.alerts) ? result.data.alerts : [];
+        setRelated({ events, total: Number.isFinite(result.data?.total) ? result.data.total : events.length });
+      })
+      .catch(() => { if (!cancelled) setRelated({ events: [], total: 0 }); });
+    return () => { cancelled = true; };
+  }, [selectedSession, selectedSource]);
+
   const dataState = getCollectionState({ loading, error, hasData: alerts.length > 0 });
   const canRender = ['ready', 'partial'].includes(dataState.kind);
-  // Totals from the API describe every matching event in the range. They apply
-  // when they belong to the current filters and no local-only filter is active.
-  const serverTotals = totals && totals.key === filterKey && serverQuery === query && status === 'all' ? totals : null;
-  const matchingCount = serverTotals ? Math.max(serverTotals.total, filtered.length) : filtered.length;
-  const highCount = serverTotals && Number.isFinite(serverTotals.highPriority)
-    ? serverTotals.highPriority
-    : filtered.filter((event) => ['critical', 'high'].includes(event.severity)).length;
-  const sourceCount = serverTotals && Number.isFinite(serverTotals.uniqueSources)
-    ? serverTotals.uniqueSources
-    : new Set(filtered.map((event) => event.source_ip).filter(Boolean)).size;
-  const truncated = serverTotals && serverTotals.total > alerts.length;
+  const noMatches = dataState.kind === 'empty' && hasActiveFilters;
+  const matchingCount = totals.total;
+  const highCount = totals.highPriority ?? 'Unavailable';
+  const sourceCount = totals.uniqueSources ?? 'Unavailable';
+  const firstRow = (page - 1) * PAGE_SIZE + 1;
+  const lastRow = Math.min(firstRow + alerts.length - 1, totals.total);
 
   const saveView = () => {
     const saved = {
@@ -240,9 +271,8 @@ export default function AlertList({ role = 'viewer' }) {
       <section className="investigation-console" aria-label="Alert queue">
         <div className="queue-toolbar">
           <label className="queue-search"><Search aria-hidden="true" /><span className="sr-only">Search events</span><input value={query} onChange={(event) => updateParams({ q: event.target.value })} placeholder="Search source, session, asset, or event" /></label>
-          <label><span>Severity</span><select value={severity} onChange={(event) => updateParams({ severity: event.target.value })}><option value="all">All severities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
-          <label><span>Protocol</span><select value={protocol} onChange={(event) => updateParams({ protocol: event.target.value })}><option value="all">All protocols</option>{protocols.map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label>
-          <label><span>Status</span><select value={status} onChange={(event) => updateParams({ status: event.target.value })}><option value="all">All statuses</option><option value="new">New</option><option value="reviewing">Reviewing</option><option value="resolved">Resolved</option></select></label>
+          <label><span>Severity</span><select value={severity} onChange={(event) => updateParams({ severity: event.target.value })}><option value="all">All severities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select></label>
+          <label><span>Protocol</span><select value={protocol} onChange={(event) => updateParams({ protocol: event.target.value })}><option value="all">All protocols</option>{PROTOCOLS.map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label>
           <label><span>Time range</span><select value={range} onChange={(event) => updateParams({ range: event.target.value })}><option value="1h">Last hour</option><option value="6h">Last 6 hours</option><option value="24h">Last 24 hours</option><option value="7d">Last 7 days</option><option value="all">All retained</option></select></label>
           <label><span>Sort</span><select value={sort} onChange={(event) => updateParams({ sort: event.target.value })}><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="severity">Priority first</option></select></label>
           <Button variant="ghost" size="sm" onClick={saveView} leadingIcon={<BookmarkPlus />}>Save view</Button>
@@ -252,23 +282,21 @@ export default function AlertList({ role = 'viewer' }) {
         {dataState.kind === 'partial' && <DataState state={dataState} onRetry={fetchAlerts} compact />}
         {assetError && canRender && <p className="context-warning">Asset context is temporarily unavailable. Event evidence remains available.</p>}
 
-        {!canRender ? (
-          <DataState state={dataState} onRetry={fetchAlerts} emptyTitle="No alerts recorded" emptyDescription="The platform is online and no honeypot events were recorded in this time range." />
-        ) : filtered.length === 0 ? (
+        {noMatches ? (
           <div className="queue-empty"><Search aria-hidden="true" /><h2>No events match this view</h2><p>Clear or broaden the active filters to return to the live queue.</p><Button variant="secondary" onClick={() => setSearchParams({})}>Clear filters</Button></div>
+        ) : !canRender ? (
+          <DataState state={dataState} onRetry={fetchAlerts} emptyTitle="No alerts recorded" emptyDescription="The platform is online and no honeypot events were recorded in this time range." />
         ) : (
           <div className="event-table-wrap" role="region" aria-label="Investigation event table" tabIndex="0">
             <table className="event-table">
-              <thead><tr><th>Priority</th><th>Event</th><th>Source</th><th>Protocol</th><th>Asset</th><th>Status</th><th>Owner</th><th>Observed</th><th><span className="sr-only">Actions</span></th></tr></thead>
-              <tbody>{visible.map((event) => (
+              <thead><tr><th>Priority</th><th>Event</th><th>Source</th><th>Protocol</th><th>Asset</th><th>Observed</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>{alerts.map((event) => (
                 <tr key={`${event.id}-${event.timestamp}`}>
                   <td data-label="Priority"><span className={`severity-mark severity-mark--${event.severity || 'unknown'}`}><span aria-hidden="true" />{event.severity || 'unknown'}</span></td>
                   <td data-label="Event"><button type="button" className="event-link" aria-label={`Open ${label(event.event_type)} details`} onClick={() => updateParams({ event: event.id }, true)}><strong>{label(event.event_type)}</strong><small>{eventMessage(event)}</small></button></td>
                   <td data-label="Source"><code>{event.source_ip || 'Unknown'}</code>{event.source_port && <small>:{event.source_port}</small>}</td>
                   <td data-label="Protocol"><span className={`protocol-chip protocol-chip--${protocolFor(event)}`}>{protocolFor(event)}</span></td>
                   <td data-label="Asset"><code title={event.honeypot_id}>{event.honeypot_id || 'Unassigned'}</code></td>
-                  <td data-label="Status"><span className="triage-status"><span aria-hidden="true" />{event.status || 'New'}</span></td>
-                  <td data-label="Owner">{event.owner || event.assignee || 'Unassigned'}</td>
                   <td data-label="Observed"><time dateTime={event.timestamp} title={exactTime(event.timestamp)}>{relativeTime(event.timestamp)}</time></td>
                   <td><Button variant="ghost" size="sm" onClick={() => updateParams({ event: event.id }, true)} aria-label={`Investigate ${eventMessage(event)}`}>Investigate</Button></td>
                 </tr>
@@ -277,16 +305,10 @@ export default function AlertList({ role = 'viewer' }) {
           </div>
         )}
 
-        {canRender && truncated && (
-          <p className="queue-truncation" role="status">
-            Showing the {sort === 'oldest' ? 'oldest' : sort === 'severity' ? 'highest-priority' : 'newest'} {alerts.length} of {serverTotals.total} matching events. Narrow the filters or the time range to reach the rest.
-          </p>
-        )}
-
-        {canRender && filtered.length > 0 && <footer className="queue-pagination"><span>Showing {(safePage - 1) * PAGE_SIZE + 1} to {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}</span><div><Button variant="ghost" size="sm" disabled={safePage === 1} onClick={() => updateParams({ page: safePage - 1 })} leadingIcon={<ChevronLeft />}>Previous</Button><span>Page {safePage} of {pageCount}</span><Button variant="ghost" size="sm" disabled={safePage === pageCount} onClick={() => updateParams({ page: safePage + 1 })} trailingIcon={<ChevronRight />}>Next</Button></div></footer>}
+        {canRender && <footer className="queue-pagination"><span>Showing {firstRow} to {lastRow} of {totals.total}</span><div><Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => updateParams({ page: page - 1 })} leadingIcon={<ChevronLeft />}>Previous</Button><span>Page {Math.min(page, pageCount)} of {pageCount}</span><Button variant="ghost" size="sm" disabled={page >= pageCount} onClick={() => updateParams({ page: page + 1 })} trailingIcon={<ChevronRight />}>Next</Button></div></footer>}
       </section>
 
-      <AlertDetail alert={selectedAlert} events={alerts} assets={assets} role={role} onClose={() => updateParams({ event: null }, true)} onPivot={applyPivot} />
+      <AlertDetail alert={selectedAlert} events={related.events} relatedTotal={related.total} assets={assets} role={role} onClose={() => updateParams({ event: null }, true)} onPivot={applyPivot} />
     </div>
   );
 }

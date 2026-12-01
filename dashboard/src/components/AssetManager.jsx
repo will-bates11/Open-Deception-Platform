@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { apiFetch, getApiErrorMessage } from '../utils/api';
+import { useAssetRecentEvents } from '../hooks/useAssetActivity';
 import { relativeTime } from '../utils/formatters';
 import Button from './ui/Button';
 import DataState from './ui/DataState';
@@ -39,7 +40,7 @@ export default function AssetManager({
   dataState = { kind: assets.length > 0 ? 'ready' : 'empty', stale: false },
   refreshing = false,
   lastUpdated = null,
-  events = [],
+  activity = { counts: {}, total: 0 },
   activityError = null,
   capacity = null,
   capacityError = null,
@@ -63,18 +64,6 @@ export default function AssetManager({
 
   const hasUsableData = ['ready', 'empty', 'partial'].includes(dataState.kind);
   const mutationsDisabled = loading || refreshing || dataState.stale || !hasUsableData;
-  const eventMap = useMemo(() => {
-    const map = new Map();
-    events.forEach((event) => {
-      const id = event.honeypot_id;
-      if (!id) return;
-      const current = map.get(id) || [];
-      current.push(event);
-      map.set(id, current);
-    });
-    return map;
-  }, [events]);
-
   const filteredAssets = useMemo(() => {
     const rank = { error: 0, unhealthy: 0, stopped: 1, pending: 2, running: 3 };
     return assets
@@ -93,8 +82,8 @@ export default function AssetManager({
     total: assets.length,
     running: assets.filter((asset) => asset.status === 'running').length,
     attention: assets.filter((asset) => ['error', 'unhealthy', 'stopped'].includes(asset.status)).length,
-    events: events.length,
-  }), [assets, events]);
+    events: activity.total,
+  }), [activity.total, assets]);
 
   const openWizard = (source = null) => {
     const type = source?.type || 'http';
@@ -195,7 +184,7 @@ export default function AssetManager({
   });
 
   const activeDetails = (detailAsset && assets.find((asset) => asset.id === detailAsset.id)) || detailAsset;
-  const detailEvents = activeDetails ? eventMap.get(activeDetails.id) || [] : [];
+  const recent = useAssetRecentEvents(activeDetails?.id || null);
   const countLabel = hasUsableData ? assets.length : 'Unavailable';
 
   return (
@@ -220,7 +209,7 @@ export default function AssetManager({
         <div><span className="asset-metric-dot" aria-hidden="true" /><span>Total assets<strong>{hasUsableData ? metrics.total : 'Unavailable'}</strong><small>Persisted inventory</small></span></div>
         <div><span className="asset-metric-dot asset-metric-dot--running" aria-hidden="true" /><span>Running<strong>{hasUsableData ? metrics.running : 'Unavailable'}</strong><small>Accepting traffic</small></span></div>
         <div><span className="asset-metric-dot asset-metric-dot--warning" aria-hidden="true" /><span>Needs attention<strong>{hasUsableData ? metrics.attention : 'Unavailable'}</strong><small>Stopped or unhealthy</small></span></div>
-        <div><span className="asset-metric-dot" aria-hidden="true" /><span>Recent events<strong>{activityError ? 'Unavailable' : metrics.events}</strong><small>Latest 500 records</small></span></div>
+        <div><span className="asset-metric-dot" aria-hidden="true" /><span>Recent events<strong>{activityError ? 'Unavailable' : metrics.events}</strong><small>Past 24 hours</small></span></div>
       </section>
 
       {canManage && <section className={`capacity-strip ${capacity?.available ? 'capacity-strip--ready' : ''}`} aria-label="Deployment capacity">
@@ -253,11 +242,11 @@ export default function AssetManager({
             {canManage && <label className="select-all"><input type="checkbox" checked={filteredAssets.length > 0 && filteredAssets.every((asset) => selected.has(asset.id))} onChange={(event) => setSelected(event.target.checked ? new Set(filteredAssets.map((asset) => asset.id)) : new Set())} /> Select all visible assets</label>}
             {filteredAssets.map((asset) => {
               const definition = assetType(asset.type);
-              const assetEvents = eventMap.get(asset.id) || [];
+              const eventCount = activity.counts[asset.id]?.eventCount || 0;
               return <article key={asset.id} className="asset-card">
                 <div className="asset-card__leading">{canManage && <input type="checkbox" aria-label={`Select ${asset.id}`} checked={selected.has(asset.id)} onChange={() => toggleSelected(asset.id)} />}<span className={`asset-protocol asset-protocol--${asset.type}`}>{definition.label}</span></div>
                 <div className="asset-card__identity"><div><strong>{definition.label} honeypot</strong><code title={asset.id}>{asset.id}</code></div><span className={`asset-status-label asset-status-label--${asset.status}`}><span aria-hidden="true" />{statusLabel(asset.status)}</span></div>
-                <dl className="asset-card__facts"><div><dt>Listener</dt><dd>{asset.config?.host || 'Not set'}:{asset.config?.port || 'Not set'} / {definition.transport}</dd></div><div><dt>Recent traffic</dt><dd>{activityError ? 'Unavailable' : `${assetEvents.length} events`}</dd></div><div><dt>Last change</dt><dd>{asset.last_updated ? relativeTime(asset.last_updated) : asset.created_at ? relativeTime(asset.created_at) : 'Not recorded'}</dd></div></dl>
+                <dl className="asset-card__facts"><div><dt>Listener</dt><dd>{asset.config?.host || 'Not set'}:{asset.config?.port || 'Not set'} / {definition.transport}</dd></div><div><dt>Events, 24 hours</dt><dd>{activityError ? 'Unavailable' : eventCount}</dd></div><div><dt>Last change</dt><dd>{asset.last_updated ? relativeTime(asset.last_updated) : asset.created_at ? relativeTime(asset.created_at) : 'Not recorded'}</dd></div></dl>
                 <div className="asset-card__actions"><Button size="sm" variant="secondary" onClick={() => setDetailAsset(asset)}>Inspect</Button>{canManage && <><Button size="sm" variant="ghost" onClick={() => setEditAsset({ ...asset, config: { ...asset.config } })} disabled={mutationsDisabled}>Edit</Button><Button size="sm" variant="ghost" onClick={() => setConfirmation({ action: asset.status === 'running' ? 'restart' : 'start', ids: [asset.id] })} disabled={mutationsDisabled}>{asset.status === 'running' ? 'Restart' : 'Start'}</Button><Button size="sm" variant="ghost" onClick={() => openWizard(asset)} disabled={mutationsDisabled}>Clone</Button><Button size="sm" variant="ghost" onClick={() => setConfirmation({ action: 'remove', ids: [asset.id] })} disabled={mutationsDisabled}>Remove</Button></>}</div>
               </article>;
             })}
@@ -274,7 +263,7 @@ export default function AssetManager({
       </Modal>
 
       <Drawer isOpen={Boolean(activeDetails)} onClose={() => setDetailAsset(null)} title="Asset details">
-        {activeDetails && <div className="asset-detail"><div className="asset-detail__hero"><span className={`asset-protocol asset-protocol--${activeDetails.type}`}>{assetType(activeDetails.type).label}</span><div><h3>{assetType(activeDetails.type).label} honeypot</h3><code>{activeDetails.id}</code></div><span className={`asset-status-label asset-status-label--${activeDetails.status}`}><span />{statusLabel(activeDetails.status)}</span></div><section><h4>Runtime and configuration</h4><dl><div><dt>Status</dt><dd>{activeDetails.status}</dd></div><div><dt>Host</dt><dd>{activeDetails.config?.host || 'Not set'}</dd></div><div><dt>Port</dt><dd>{activeDetails.config?.port || 'Not set'}</dd></div><div><dt>Created</dt><dd>{formatTimestamp(activeDetails.created_at)}</dd></div><div><dt>Last updated</dt><dd>{formatTimestamp(activeDetails.last_updated)}</dd></div><div><dt>Owner</dt><dd>{activeDetails.owner || 'System'}</dd></div></dl></section><section><div className="asset-detail__section-title"><h4>Recent traffic</h4><span>{detailEvents.length} events</span></div>{activityError ? <p>Traffic history is temporarily unavailable.</p> : detailEvents.length === 0 ? <p>No recent events recorded for this asset.</p> : <ul className="asset-event-list">{detailEvents.slice(0, 8).map((event, index) => <li key={event.id || `${event.timestamp}-${index}`}><span className={`event-severity event-severity--${event.severity}`} /> <div><strong>{String(event.event_type || 'event').replaceAll('_', ' ')}</strong><span>{event.source_ip || 'Unknown source'} · {formatTimestamp(event.timestamp)}</span></div></li>)}</ul>}</section><section><div className="asset-detail__section-title"><h4>Audit and export</h4><Button size="sm" variant="secondary" onClick={() => downloadJson(`${activeDetails.id}.json`, activeDetails)}>Export JSON</Button></div><p>Last lifecycle action: <strong>{activeDetails.last_action || 'Deployment'}</strong></p></section></div>}
+        {activeDetails && <div className="asset-detail"><div className="asset-detail__hero"><span className={`asset-protocol asset-protocol--${activeDetails.type}`}>{assetType(activeDetails.type).label}</span><div><h3>{assetType(activeDetails.type).label} honeypot</h3><code>{activeDetails.id}</code></div><span className={`asset-status-label asset-status-label--${activeDetails.status}`}><span />{statusLabel(activeDetails.status)}</span></div><section><h4>Runtime and configuration</h4><dl><div><dt>Status</dt><dd>{activeDetails.status}</dd></div><div><dt>Host</dt><dd>{activeDetails.config?.host || 'Not set'}</dd></div><div><dt>Port</dt><dd>{activeDetails.config?.port || 'Not set'}</dd></div><div><dt>Created</dt><dd>{formatTimestamp(activeDetails.created_at)}</dd></div><div><dt>Last updated</dt><dd>{formatTimestamp(activeDetails.last_updated)}</dd></div><div><dt>Owner</dt><dd>{activeDetails.owner || 'System'}</dd></div></dl></section><section><div className="asset-detail__section-title"><h4>Recent traffic</h4><span>{recent.error || recent.loading ? '' : recent.total > recent.events.length ? `Latest ${recent.events.length} of ${recent.total} events` : `${recent.total} ${recent.total === 1 ? 'event' : 'events'}`}</span></div>{recent.error ? <p>Traffic history is temporarily unavailable.</p> : recent.loading ? <p>Loading recent events.</p> : recent.events.length === 0 ? <p>No events recorded for this asset.</p> : <ul className="asset-event-list">{recent.events.map((event, index) => <li key={event.id || `${event.timestamp}-${index}`}><span className={`event-severity event-severity--${event.severity}`} /> <div><strong>{String(event.event_type || 'event').replaceAll('_', ' ')}</strong><span>{event.source_ip || 'Unknown source'} · {formatTimestamp(event.timestamp)}</span></div></li>)}</ul>}</section><section><div className="asset-detail__section-title"><h4>Audit and export</h4><Button size="sm" variant="secondary" onClick={() => downloadJson(`${activeDetails.id}.json`, activeDetails)}>Export JSON</Button></div><p>Last lifecycle action: <strong>{activeDetails.last_action || 'Deployment'}</strong></p></section></div>}
       </Drawer>
 
       <Modal isOpen={Boolean(editAsset)} onClose={() => !loading && setEditAsset(null)} title="Edit asset configuration">

@@ -25,7 +25,7 @@ Never update snapshots only to make CI pass. An unexplained baseline change is a
 
 `quality-budgets.json` is the source of truth. `npm run quality:budgets` measures the production build in `dist/assets` and fails when raw or gzip JavaScript, CSS, or total asset bytes exceed their limits.
 
-The visual Playwright suite enforces route readiness and route interaction budgets against deterministic fixtures. It also renders 250 assets and 500 alerts, then checks collection readiness and filter interaction latency. These volumes are deliberately above normal compact dashboard views so growth is caught before operator workflows become sluggish.
+The visual Playwright suite enforces route readiness and route interaction budgets against deterministic fixtures. It also renders 250 assets and 750 alerts, and pages through the alert queue beyond its first 500 events, then checks collection readiness and filter interaction latency. These volumes are deliberately above normal compact dashboard views so growth is caught before operator workflows become sluggish.
 
 Budget increases require the same review as a baseline change. The pull request must explain the measured regression, why optimization is not appropriate, and the user impact of the new limit.
 

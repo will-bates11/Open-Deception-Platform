@@ -23,7 +23,7 @@ function downloadJson(event) {
   URL.revokeObjectURL(href);
 }
 
-export default function AlertDetail({ alert, events = [], assets = [], role = 'viewer', onClose, onPivot }) {
+export default function AlertDetail({ alert, events = [], relatedTotal = events.length, assets = [], role = 'viewer', onClose, onPivot }) {
   const [tab, setTab] = useState('summary');
   const [showSecret, setShowSecret] = useState(false);
   useEffect(() => { setTab('summary'); setShowSecret(false); }, [alert?.id]);
@@ -34,7 +34,7 @@ export default function AlertDetail({ alert, events = [], assets = [], role = 'v
       if (alert.session_id) return event.session_id === alert.session_id;
       return alert.source_ip && event.source_ip === alert.source_ip;
     });
-    return values.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+    return [...values].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
   }, [alert, events]);
   const asset = assets.find((item) => item.id === alert?.honeypot_id);
   const data = alert?.data && typeof alert.data === 'object' ? alert.data : {};
@@ -50,7 +50,7 @@ export default function AlertDetail({ alert, events = [], assets = [], role = 'v
     <Drawer isOpen={Boolean(alert)} onClose={onClose} title="Investigation detail">
       {alert && <article className="investigation-detail">
         <header className="detail-hero">
-          <div><span className={`severity-mark severity-mark--${alert.severity || 'unknown'}`}><span aria-hidden="true" />{alert.severity || 'unknown'}</span><span className="triage-status"><span aria-hidden="true" />{alert.status || 'New'}</span></div>
+          <div><span className={`severity-mark severity-mark--${alert.severity || 'unknown'}`}><span aria-hidden="true" />{alert.severity || 'unknown'}</span></div>
           <h2>{label(alert.event_type)}</h2>
           <p>{alert.message || `Activity captured by the ${protocolFor(alert).toUpperCase()} deception service.`}</p>
           <code>Event {text(alert.id)}</code>
@@ -79,10 +79,10 @@ export default function AlertDetail({ alert, events = [], assets = [], role = 'v
 
           <section><h3>Captured credential context</h3>{role !== 'admin' ? <div className="restricted-evidence"><LockKeyhole aria-hidden="true" /><div><strong>Restricted to administrators</strong><p>Credential values are redacted by the API for viewer sessions.</p></div></div> : !username && !password ? <p className="detail-muted">No credential fields were captured in this event.</p> : <dl className="credential-evidence"><div><dt>Username</dt><dd><code>{text(username)}</code></dd></div><div><dt>Password</dt><dd><code>{showSecret ? text(password) : '••••••••'}</code><button type="button" onClick={() => setShowSecret((value) => !value)} aria-label={showSecret ? 'Hide captured password' : 'Reveal captured password'}>{showSecret ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}</button></dd></div></dl>}</section>
 
-          <section><h3>Workflow record</h3><div className="workflow-unavailable"><strong>Unassigned · New</strong><p>Case assignment, notes, tags, and audit history are not configured by this deployment. Event evidence remains immutable.</p></div></section>
+          <section><h3>Workflow record</h3><div className="workflow-unavailable"><strong>Not configured</strong><p>Case assignment, notes, tags, and audit history are not configured by this deployment. Event evidence remains immutable.</p></div></section>
         </div>}
 
-        {tab === 'timeline' && <section className="timeline-section"><div><h3>{alert.session_id ? 'Session timeline' : 'Related source activity'}</h3><span>{related.length} correlated events</span></div>{related.length === 0 ? <p>No related events are available in the loaded retention window.</p> : <ol>{related.map((event) => <li key={`${event.id}-${event.timestamp}`}><span className={`timeline-dot timeline-dot--${event.severity}`} aria-hidden="true" /><div><time dateTime={event.timestamp}>{timestamp(event.timestamp)}</time><strong>{label(event.event_type)}</strong><small>{protocolFor(event).toUpperCase()} · {text(event.honeypot_id)}</small></div></li>)}</ol>}</section>}
+        {tab === 'timeline' && <section className="timeline-section"><div><h3>{alert.session_id ? 'Session timeline' : 'Related source activity'}</h3><span>{relatedTotal > related.length ? `First ${related.length} of ${relatedTotal} correlated events` : `${related.length} correlated ${related.length === 1 ? 'event' : 'events'}`}</span></div>{related.length === 0 ? <p>No related events are available in the retention window.</p> : <ol>{related.map((event) => <li key={`${event.id}-${event.timestamp}`}><span className={`timeline-dot timeline-dot--${event.severity}`} aria-hidden="true" /><div><time dateTime={event.timestamp}>{timestamp(event.timestamp)}</time><strong>{label(event.event_type)}</strong><small>{protocolFor(event).toUpperCase()} · {text(event.honeypot_id)}</small></div></li>)}</ol>}</section>}
 
         {tab === 'raw' && <section className="raw-evidence"><h3>Raw event evidence</h3><p>Rendered as plain text. Values are never interpreted as markup.</p><pre>{JSON.stringify(alert, null, 2)}</pre></section>}
 

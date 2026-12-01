@@ -13,6 +13,7 @@ from typing import Any, Awaitable, Callable, Dict, Literal, Optional
 
 import jwt
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -1207,6 +1208,43 @@ async def alerts_stream(user: Dict = Depends(require_alerts_read)):
 
 
 # ---- Analytics endpoints (auth required, rate limited) ----
+
+
+@app.get("/alerts/{event_id}")
+@limiter.limit("120/minute")
+def get_alert(
+    request: Request,
+    event_id: int = PathParam(ge=1, description="Event identifier"),
+    user: Dict = Depends(require_alerts_read),
+):
+    """Get one event by its identifier."""
+    try:
+        event = orchestrator.event_bus.get_event(event_id)
+    except Exception as e:
+        raise _internal_error(e, "Error fetching alert")
+    if event is None:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return {
+        "success": True,
+        "message": "Alert retrieved successfully",
+        "data": {"alert": event_for_role(event, user.get("role"))},
+    }
+
+
+@app.get("/analytics/assets")
+@limiter.limit("120/minute")
+def analytics_assets(
+    request: Request,
+    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
+    user: Dict = Depends(require_analytics_read),
+):
+    """Get the number of events and the latest event time for each asset."""
+    time_from, time_to = time_range
+    try:
+        activity = orchestrator.event_bus.query_asset_activity(time_from=time_from, time_to=time_to)
+    except Exception as e:
+        raise _internal_error(e, "Error fetching asset analytics")
+    return {"success": True, "data": activity}
 
 
 @app.get("/analytics/credentials")

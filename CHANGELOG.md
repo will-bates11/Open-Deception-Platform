@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
+- `GET /alerts/{event_id}` returns one event, and `GET /analytics/assets` returns the event count and latest event time for each asset in a time range
 - `GET /alerts` accepts `q` (text search over event type, source address, session, and asset) and `sort` (`newest`, `oldest`, `severity`), and returns a `summary` with the number of high-priority events and unique sources among all matching events
 - User management: `GET /users`, `POST /users`, `PUT /users/{username}/password`, `POST /users/{username}/activate|deactivate`, and `POST /auth/password`, with matching `users` and `passwd` CLI commands and an offline `scripts/reset_password.py`
 - Event retention by age (`EVENT_RETENTION_DAYS`) and row count (`EVENT_MAX_ROWS`), applied at startup and hourly; both are off by default
@@ -18,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- The alert investigation page filters, orders, and pages in the API, so every event in the selected range is reachable and its counts describe all matching events instead of the newest 500. The session timeline is loaded for the whole session, and a shared link opens an event that is not on the current page
+- The alert page no longer shows the Critical severity option, the status filter, or the Status and Owner columns, none of which had data behind them
+- The asset page counts events for the past 24 hours with an aggregate query instead of sampling the newest 500 events, and loads an asset's latest events when its detail panel opens
 - Honeypot responses no longer contain the word "honeypot": the MySQL version, Telnet host name, and DNS answers have realistic, configurable defaults, and DNS MX and NS answers are derived from the queried zone
 - The Telnet shell presents a consistent identity (`root` is uid 0 with `/root` and a `#` prompt and appears once in `/etc/passwd`)
 - SSH honeypots keep their RSA and ECDSA host keys per asset across restarts

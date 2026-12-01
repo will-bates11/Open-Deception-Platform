@@ -175,7 +175,7 @@ export const installQualityFixture = async (
     }
     if (
       scenario === 'stale'
-      && ['/assets', '/alerts', '/capacity', '/dashboard/summary', '/dashboard/activity'].includes(path)
+      && ['/assets', '/alerts', '/analytics/assets', '/capacity', '/dashboard/summary', '/dashboard/activity'].includes(path)
       && calls.get(path) > 1
     ) {
       await respond(route, 503, { detail: 'Fixture refresh failed' });
@@ -196,7 +196,39 @@ export const installQualityFixture = async (
     } else if (path === '/alerts') {
       let alerts = scenario === 'empty' ? [] : (alertCount ? buildAlerts(alertCount) : baseAlerts);
       if (role !== 'admin') alerts = alerts.map((event) => ({ ...event, data: event.data ? { ...event.data, password: event.data.password ? '[redacted]' : undefined } : undefined }));
-      await respond(route, 200, { success: true, data: { alerts, count: alerts.length, total: alerts.length } });
+      // Filter, order, and page the way the API does so the interface is
+      // exercised against whole-match totals.
+      const params = url.searchParams;
+      const needle = (params.get('q') || '').toLowerCase();
+      let matches = alerts
+        .filter((event) => ['severity', 'protocol', 'session_id', 'source_ip', 'honeypot_id'].every((name) => !params.get(name) || event[name] === params.get(name)))
+        .filter((event) => !needle || [event.event_type, event.source_ip, event.session_id, event.honeypot_id].some((value) => String(value || '').toLowerCase().includes(needle)));
+      if (params.get('sort') === 'oldest') matches = [...matches].reverse();
+      const offset = Number(params.get('offset') || 0);
+      const page = matches.slice(offset, offset + Number(params.get('limit') || 50));
+      await respond(route, 200, {
+        success: true,
+        data: {
+          alerts: page,
+          count: page.length,
+          total: matches.length,
+          summary: {
+            high_priority: matches.filter((event) => event.severity === 'high').length,
+            unique_sources: new Set(matches.map((event) => event.source_ip)).size,
+          },
+        },
+      });
+    } else if (path === '/analytics/assets') {
+      const alerts = scenario === 'empty' ? [] : (alertCount ? buildAlerts(alertCount) : baseAlerts);
+      const counts = new Map();
+      alerts.forEach((event) => counts.set(event.honeypot_id, (counts.get(event.honeypot_id) || 0) + 1));
+      await respond(route, 200, {
+        success: true,
+        data: {
+          assets: [...counts].map(([honeypot_id, event_count]) => ({ honeypot_id, event_count, last_seen: '2026-07-15T17:58:00.000Z' })),
+          total: alerts.length,
+        },
+      });
     } else if (path === '/analytics/sources') {
       await respond(route, 200, { success: true, data: { sources: scenario === 'empty' ? [] : sources } });
     } else if (path === '/analytics/credentials') {

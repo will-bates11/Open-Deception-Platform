@@ -7,7 +7,9 @@ const { apiFetchMock } = vi.hoisted(() => ({ apiFetchMock: vi.fn() }));
 vi.mock('../utils/api', () => ({ apiFetch: apiFetchMock }));
 
 describe('useAssets', () => {
-  beforeEach(() => apiFetchMock.mockReset());
+  beforeEach(() => {
+    apiFetchMock.mockReset();
+  });
 
   it('normalizes supported response shapes', () => {
     const assets = [{ id: 'asset-1' }];

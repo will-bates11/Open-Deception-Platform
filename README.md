@@ -327,8 +327,10 @@ curl http://localhost:5000/assets \
 | PUT | `/assets/{asset_id}/config` | Validate and atomically replace an asset configuration |
 | GET | `/alerts` | Query recorded events (supports filtering) |
 | GET | `/alerts/stream` | Server-Sent Events stream of live alerts |
+| GET | `/alerts/{event_id}` | One event by its identifier |
 | GET | `/analytics/credentials` | Top username/password combinations |
 | GET | `/analytics/sources` | Top source IPs by event count |
+| GET | `/analytics/assets` | Event count and latest event time for each asset |
 | GET | `/analytics/sessions` | Session summaries |
 | GET | `/metrics` | Prometheus metrics |
 | GET | `/health` | Health check |

@@ -125,6 +125,7 @@ class EventBus:
                 "CREATE INDEX IF NOT EXISTS idx_events_source_time ON events (source_ip, timestamp, honeypot_type)"
             )
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_session_time ON events (session_id, timestamp)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_events_asset_time ON events (honeypot_id, timestamp)")
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_events_auth_time ON events (timestamp) WHERE " + self._AUTH_EVENT_FILTER
             )
@@ -709,6 +710,71 @@ class EventBus:
             "high_priority": high_priority,
             "unique_sources": unique_sources,
         }
+
+    def get_event(self, event_id: int) -> Optional[Dict[str, Any]]:
+        """Return one event by its identifier, or ``None`` when it does not exist."""
+        if self._conn is None:
+            for event in self.get_events(limit=self.MAX_EVENTS):
+                if str(event.get("id")) == str(event_id):
+                    return event
+            return None
+        try:
+            rows, columns = self._fetch("SELECT * FROM events WHERE id = ?", (event_id,))
+        except Exception as e:
+            self.logger.error(f"Failed to read event {event_id} from SQLite: {e}")
+            raise EventBusError("Failed to read the persisted event") from e
+        if not rows:
+            return None
+        event = dict(zip(columns, rows[0]))
+        try:
+            event["data"] = json.loads(event["data"]) if event.get("data") else {}
+        except (json.JSONDecodeError, TypeError):
+            event["data"] = {}
+        return normalize_event(event, trusted_proxies=self._trusted_proxies)
+
+    def query_asset_activity(self, time_from: Optional[str] = None, time_to: Optional[str] = None) -> Dict[str, Any]:
+        """Count events per asset in a time range.
+
+        Returns:
+            Dict with ``assets`` (``honeypot_id``, ``event_count``, and
+            ``last_seen`` for every asset that recorded an event) and
+            ``total`` (events across all assets in the range).
+        """
+        if self._conn is None:
+            grouped: Dict[str, Dict[str, Any]] = {}
+            for event in self.get_events(limit=self.MAX_EVENTS, time_from=time_from, time_to=time_to):
+                honeypot_id = event.get("honeypot_id")
+                if not honeypot_id:
+                    continue
+                entry = grouped.setdefault(
+                    honeypot_id, {"honeypot_id": honeypot_id, "event_count": 0, "last_seen": None}
+                )
+                entry["event_count"] += 1
+                timestamp = event.get("timestamp")
+                if timestamp and (entry["last_seen"] is None or str(timestamp) > str(entry["last_seen"])):
+                    entry["last_seen"] = timestamp
+            assets = sorted(grouped.values(), key=lambda entry: -entry["event_count"])
+            return {"assets": assets, "total": sum(entry["event_count"] for entry in assets)}
+
+        conditions = ["honeypot_id IS NOT NULL", "honeypot_id != ''"]
+        params: list = []
+        if not self._time_conditions(time_from, time_to, conditions, params):
+            return {"assets": [], "total": 0}
+        try:
+            rows, _ = self._fetch(  # nosec B608
+                "SELECT honeypot_id, COUNT(*), MAX(timestamp) FROM events WHERE "
+                + " AND ".join(conditions)
+                + " GROUP BY honeypot_id ORDER BY COUNT(*) DESC",
+                params,
+            )
+        except Exception as e:
+            self.logger.error(f"Failed to query asset activity from SQLite: {e}")
+            raise EventBusError("Failed to query asset activity") from e
+        assets = [
+            {"honeypot_id": honeypot_id, "event_count": event_count, "last_seen": last_seen}
+            for honeypot_id, event_count, last_seen in rows
+        ]
+        return {"assets": assets, "total": sum(entry["event_count"] for entry in assets)}
 
     def subscribe(self, callback: Callable[[Dict[str, Any]], None]) -> None:
         """Register a callback for real-time event notifications.

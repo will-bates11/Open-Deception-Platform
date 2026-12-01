@@ -349,6 +349,40 @@ test.describe('route and collection performance budgets', () => {
     startedAt = Date.now();
     await page.getByRole('combobox', { name: 'Severity' }).selectOption('medium');
     await expect(page.getByRole('combobox', { name: 'Severity' })).toHaveValue('medium');
+    await expect(page.locator('.queue-pagination')).toContainText(`of ${budgets.collections.alerts / 3}`);
     expect(Date.now() - startedAt).toBeLessThanOrEqual(budgets.routes.filterInteractionMs);
+  });
+
+  test('every event in a queue larger than 500 is reachable and filters cover the whole range', async ({ page }) => {
+    const total = budgets.collections.alerts;
+    expect(total).toBeGreaterThan(500);
+    await installQualityFixture(page, { alertCount: total });
+
+    await page.goto('/alerts');
+    const pagination = page.locator('.queue-pagination');
+    await expect(pagination).toContainText(`Showing 1 to 25 of ${total}`);
+    const summary = page.getByRole('region', { name: 'Current investigation summary' });
+    await expect(summary).toContainText(`${total}Matching events`);
+    await expect(summary).toContainText(`${total / 3}High priority`);
+
+    // Walk to the final page through the address, then with the control.
+    const lastPage = Math.ceil(total / 25);
+    await page.goto(`/alerts?page=${lastPage - 1}`);
+    await expect(pagination).toContainText(`Showing ${total - 49} to ${total - 25} of ${total}`);
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(pagination).toContainText(`Showing ${total - 24} to ${total} of ${total}`);
+    await expect(page.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await expect(page.locator('.event-table tbody tr')).toHaveCount(25);
+
+    // A filter applies to all events, not to the rows that happen to be loaded.
+    await page.getByRole('combobox', { name: 'Severity' }).selectOption('high');
+    await expect(pagination).toContainText(`Showing 1 to 25 of ${total / 3}`);
+    await expect(summary).toContainText(`${total / 3}Matching events`);
+    await page.getByRole('textbox', { name: 'Search events' }).fill('198.51.100.200');
+    await expect(pagination).toContainText('of 1');
+    await expect(page.locator('.event-table tbody tr')).toHaveCount(1);
+
+    await expect(page.getByRole('combobox', { name: 'Status' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'Owner' })).toHaveCount(0);
   });
 });

@@ -9,7 +9,9 @@ vi.mock('../utils/api', () => ({ apiFetch: apiFetchMock }));
 const capacity = { available: true, usage: { global_assets: 2 }, limits: { global_assets: 100 }, reasons: [] };
 
 describe('useCapacity', () => {
-  beforeEach(() => apiFetchMock.mockReset());
+  beforeEach(() => {
+    apiFetchMock.mockReset();
+  });
 
   it('validates capacity metadata', () => {
     expect(parseCapacity({ success: true, data: capacity })).toEqual(capacity);

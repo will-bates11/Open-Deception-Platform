@@ -9,7 +9,7 @@ import { useRefreshSeconds } from '../utils/refreshPreference';
 const AssetsPage = ({ role }) => {
   const refreshMs = useRefreshSeconds() * 1000;
   const { assets, loading, refreshing, error, lastUpdated, refetch } = useAssets(refreshMs);
-  const { events, error: activityError, refetch: refetchActivity } = useAssetActivity(refreshMs);
+  const { activity, error: activityError, refetch: refetchActivity } = useAssetActivity(refreshMs);
   const { capacity, error: capacityError, refetch: refetchCapacity } = useCapacity(role === 'admin', refreshMs);
   const dataState = getCollectionState({ loading, error, hasData: assets.length > 0 });
 
@@ -27,7 +27,7 @@ const AssetsPage = ({ role }) => {
           dataState={dataState}
           refreshing={refreshing}
           lastUpdated={lastUpdated}
-          events={events}
+          activity={activity}
           activityError={activityError}
           capacity={capacity}
           capacityError={capacityError}

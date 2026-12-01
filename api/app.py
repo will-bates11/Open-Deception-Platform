@@ -35,7 +35,13 @@ from api.auth import (
     verify_password,
 )
 from api.authorization import Permission, role_has_permission
-from api.config import data_directory, settings, validate_startup_security, write_private_file
+from api.config import (
+    INSECURE_PASSWORDS,
+    data_directory,
+    settings,
+    validate_startup_security,
+    write_private_file,
+)
 from api.database import User, get_db, init_db
 from api.redaction import event_for_role
 from api.session_store import is_token_revoked, purge_expired_revocations, revoke_token
@@ -89,6 +95,21 @@ class SessionResponse(BaseModel):
     username: str
     role: str
     expires_at: datetime
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64, pattern="^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    password: str = Field(..., min_length=1, max_length=200)
+    role: Literal["admin", "viewer"] = "viewer"
+
+
+class PasswordSetRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=200)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=200)
+    new_password: str = Field(..., min_length=1, max_length=200)
 
 
 class TokenResponse(BaseModel):
@@ -165,6 +186,27 @@ def _seed_users(db: Session) -> None:
         logger.error(f"User seeding failed: {e}")
 
 
+def _reject_default_passwords_in_production(db: Session) -> None:
+    """Refuse to run in production while an account still has a well-known password.
+
+    Startup validation covers the configured passwords, but accounts are seeded
+    only once. A database first created in development keeps its old passwords.
+    """
+    if not settings.is_production:
+        return
+    known = [password for password in INSECURE_PASSWORDS if password]
+    for account in db.query(User).filter(User.is_active.is_(True)).all():
+        if any(verify_password(password, str(account.password_hash)) for password in known):
+            raise InsecureStoredPasswordError(
+                f"Account '{account.username}' has a well-known default password. "
+                "Change it with scripts/reset_password.py before starting in production."
+            )
+
+
+class InsecureStoredPasswordError(RuntimeError):
+    """Raised when a stored account password is a published default."""
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage application startup and shutdown."""
@@ -184,11 +226,14 @@ async def lifespan(app: FastAPI):
             db = db_factory()
             try:
                 _seed_users(db)
+                _reject_default_passwords_in_production(db)
                 purged = purge_expired_revocations(db)
                 if purged:
                     logger.info("Purged %s expired token revocations", purged)
             finally:
                 db.close()
+    except InsecureStoredPasswordError:
+        raise
     except Exception as e:
         logger.warning(f"Database initialisation skipped: {e}")
 
@@ -336,11 +381,19 @@ def get_current_user(
                 detail="Token has been revoked",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        account = db.query(User.is_active).filter(User.username == username).first()
+        account = db.query(User.is_active, User.permissions).filter(User.username == username).first()
         if account is None or not account.is_active:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Account is not active",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        # A password change, reset, or deactivation advances the account's
+        # token generation, which invalidates every token issued before it.
+        if int(payload.get("gen", 0) or 0) != _token_generation(account.permissions):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session ended by a credential change",
                 headers={"WWW-Authenticate": "Bearer"},
             )
         expires_at = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
@@ -358,6 +411,16 @@ def get_current_user(
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+
+def _token_generation(permissions: Any) -> int:
+    """Return the token generation stored with an account (0 when never changed)."""
+    if not isinstance(permissions, dict):
+        return 0
+    try:
+        return int(permissions.get("token_generation", 0) or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def require_permission(permission: Permission) -> Callable[..., Awaitable[Dict]]:
@@ -388,6 +451,7 @@ require_plugins_manage = require_permission(Permission.PLUGINS_MANAGE)
 require_alerts_read = require_permission(Permission.ALERTS_READ)
 require_analytics_read = require_permission(Permission.ANALYTICS_READ)
 require_credentials_read = require_permission(Permission.CREDENTIALS_READ)
+require_users_manage = require_permission(Permission.USERS_MANAGE)
 
 
 def _audit_admin_success(request: Request, user: Dict, action: str, target: str) -> None:
@@ -470,7 +534,9 @@ def _authenticate_user(body: LoginRequest, db: Session, request: Request) -> tup
 def login(request: Request, response: Response, body: LoginRequest, db: Session = Depends(get_db)):
     """Authenticate a browser session and set an HTTP-only cookie."""
     user, role = _authenticate_user(body, db, request)
-    access_token = create_access_token(data={"sub": user.username, "role": role})
+    access_token = create_access_token(
+        data={"sub": user.username, "role": role, "gen": _token_generation(user.permissions)}
+    )
 
     # Set httpOnly cookie. SameSite=lax prevents CSRF on cross-site POST requests
     # while still allowing same-site navigation. Production cookies are secure
@@ -495,7 +561,9 @@ def login(request: Request, response: Response, body: LoginRequest, db: Session 
 def issue_api_token(request: Request, body: LoginRequest, db: Session = Depends(get_db)):
     """Issue a bearer token for supported non-browser API clients."""
     user, role = _authenticate_user(body, db, request)
-    access_token = create_access_token(data={"sub": user.username, "role": role})
+    access_token = create_access_token(
+        data={"sub": user.username, "role": role, "gen": _token_generation(user.permissions)}
+    )
     logger.info(
         "audit api_token_issued user=%s ip=%s", user.username, request.client.host if request.client else "unknown"
     )
@@ -529,6 +597,161 @@ def logout(response: Response, user: Dict = Depends(get_current_user), db: Sessi
     )
     logger.info("audit logout user=%s", user.get("username"))
     return {"success": True, "message": "Logged out successfully"}
+
+
+# ---- User management ----
+
+MIN_PASSWORD_LENGTH = 12
+
+
+def _validate_new_password(password: str, username: str) -> None:
+    """Reject passwords that are short, well known, or equal to the username."""
+    problem = None
+    if len(password) < MIN_PASSWORD_LENGTH:
+        problem = f"Password must be at least {MIN_PASSWORD_LENGTH} characters"
+    elif password.lower() in INSECURE_PASSWORDS or password.lower() == username.lower():
+        problem = "Password is too easy to guess"
+    if problem:
+        raise HTTPException(status_code=422, detail={"code": "weak_password", "message": problem})
+
+
+def _user_role(user: User) -> str:
+    permissions = user.permissions if isinstance(user.permissions, dict) else {}
+    return str(permissions.get("role", "viewer"))
+
+
+def _user_summary(user: User) -> Dict[str, Any]:
+    return {
+        "username": user.username,
+        "role": _user_role(user),
+        "is_active": bool(user.is_active),
+        "created_at": user.created_at.replace(tzinfo=timezone.utc).isoformat() if user.created_at else None,
+    }
+
+
+def _end_sessions(user: User) -> None:
+    """Invalidate every token issued to the user so far."""
+    permissions = dict(user.permissions) if isinstance(user.permissions, dict) else {}
+    permissions["token_generation"] = _token_generation(permissions) + 1
+    user.permissions = permissions
+
+
+def _get_user_or_404(db: Session, username: str) -> User:
+    user = db.query(User).filter(User.username == username).first()
+    if user is None:
+        raise HTTPException(
+            status_code=404, detail={"code": "user_not_found", "message": f"User {username} was not found"}
+        )
+    return user
+
+
+def _active_admin_count(db: Session) -> int:
+    return sum(1 for user in db.query(User).filter(User.is_active.is_(True)).all() if _user_role(user) == "admin")
+
+
+@app.get("/users", response_model=ApiResponse)
+@limiter.limit("120/minute")
+def list_users(request: Request, user: Dict = Depends(require_users_manage), db: Session = Depends(get_db)):
+    """List accounts. Password hashes are never returned."""
+    users = [_user_summary(account) for account in db.query(User).order_by(User.username).all()]
+    return ApiResponse(success=True, message="Users retrieved successfully", data={"users": users})
+
+
+@app.post("/users", response_model=ApiResponse, status_code=201)
+@limiter.limit("30/minute")
+def create_user(
+    request: Request,
+    body: UserCreateRequest,
+    user: Dict = Depends(require_users_manage),
+    db: Session = Depends(get_db),
+):
+    """Create an account."""
+    if db.query(User).filter(User.username == body.username).first() is not None:
+        raise HTTPException(
+            status_code=409, detail={"code": "user_exists", "message": f"User {body.username} already exists"}
+        )
+    _validate_new_password(body.password, body.username)
+    account = User(
+        username=body.username,
+        password_hash=get_password_hash(body.password),
+        is_active=True,
+        permissions={"role": body.role},
+    )
+    db.add(account)
+    db.commit()
+    _audit_admin_success(request, user, "user_create", body.username)
+    return ApiResponse(success=True, message=f"User {body.username} created", data=_user_summary(account))
+
+
+@app.put("/users/{username}/password", response_model=ApiResponse)
+@limiter.limit("30/minute")
+def set_user_password(
+    request: Request,
+    username: str,
+    body: PasswordSetRequest,
+    user: Dict = Depends(require_users_manage),
+    db: Session = Depends(get_db),
+):
+    """Set another account's password and end its sessions."""
+    account = _get_user_or_404(db, username)
+    _validate_new_password(body.password, username)
+    account.password_hash = get_password_hash(body.password)
+    _end_sessions(account)
+    db.commit()
+    _audit_admin_success(request, user, "user_password_reset", username)
+    return ApiResponse(success=True, message=f"Password for {username} updated; existing sessions were ended")
+
+
+@app.post("/users/{username}/{state}", response_model=ApiResponse)
+@limiter.limit("30/minute")
+def set_user_state(
+    request: Request,
+    username: str,
+    state: Literal["activate", "deactivate"],
+    user: Dict = Depends(require_users_manage),
+    db: Session = Depends(get_db),
+):
+    """Activate or deactivate an account. Deactivation ends its sessions immediately."""
+    account = _get_user_or_404(db, username)
+    if state == "deactivate":
+        if username == user.get("username"):
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "cannot_deactivate_self", "message": "You cannot deactivate your own account"},
+            )
+        if account.is_active and _user_role(account) == "admin" and _active_admin_count(db) <= 1:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "last_admin", "message": "The last active administrator cannot be deactivated"},
+            )
+        account.is_active = False
+        _end_sessions(account)
+    else:
+        account.is_active = True
+    db.commit()
+    _audit_admin_success(request, user, f"user_{state}", username)
+    return ApiResponse(success=True, message=f"User {username} {state}d", data=_user_summary(account))
+
+
+@app.post("/auth/password", response_model=ApiResponse)
+@limiter.limit("10/minute")
+def change_own_password(
+    request: Request,
+    body: PasswordChangeRequest,
+    user: Dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Change the caller's password. Every existing session of the account ends."""
+    account = _get_user_or_404(db, user["username"])
+    if not verify_password(body.current_password, str(account.password_hash)):
+        logger.warning("audit password_change_failed user=%s", user["username"])
+        raise HTTPException(status_code=403, detail="Current password is incorrect")
+    _validate_new_password(body.new_password, account.username)
+    account.password_hash = get_password_hash(body.new_password)
+    _end_sessions(account)
+    db.commit()
+    logger.info("audit password_changed user=%s", user["username"])
+    return ApiResponse(success=True, message="Password updated; sign in again")
 
 
 # ---- Public endpoints (no auth, no rate limit) ----

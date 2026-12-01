@@ -213,7 +213,9 @@ Honeypot listeners are restored when the API starts. Every persisted asset that 
 - [ ] Set `EVENT_RETENTION_DAYS` or `EVENT_MAX_ROWS` to bound event storage, and include the data directory in your backups
 - [ ] Set `METRICS_TOKEN` (and configure the same token in Prometheus) or `ENABLE_METRICS=false` if the management port is reachable by anything other than your Prometheus server
 
-Production startup fails closed when debug mode is enabled, the JWT secret is a known placeholder or shorter than 32 characters, account passwords are missing, shared, default, or shorter than 12 characters, or CORS origins are not explicit HTTPS origins. There are no default credentials in any mode. `scripts/configure_env.py` generates `JWT_SECRET_KEY`, `ADMIN_PASSWORD`, `VIEWER_PASSWORD`, and `GF_ADMIN_PASSWORD` into `.env` (readable by the owner only). If the API starts outside production without configured account passwords, it generates them once and writes them to `data/initial_credentials.txt`; the log names that file and never contains the passwords. Docker Compose refuses to start until `.env` provides these values.
+Production startup fails closed when debug mode is enabled, the JWT secret is a known placeholder or shorter than 32 characters, account passwords are missing, shared, default, or shorter than 12 characters, or CORS origins are not explicit HTTPS origins. `ADMIN_PASSWORD` and `VIEWER_PASSWORD` are bootstrap values: they are applied only when the user database is first created, and changing them later does not change an existing account. Change a password with `POST /auth/password` (your own), `PUT /users/{username}/password` (administrators), the matching CLI commands, or offline with `python scripts/reset_password.py USERNAME`, which works on the database directly when no administrator can sign in. A password change, reset, or deactivation ends every existing session of that account. New passwords must be at least 12 characters. Production refuses to start while an active account still has a well-known default password.
+
+There are no default credentials in any mode. `scripts/configure_env.py` generates `JWT_SECRET_KEY`, `ADMIN_PASSWORD`, `VIEWER_PASSWORD`, and `GF_ADMIN_PASSWORD` into `.env` (readable by the owner only). If the API starts outside production without configured account passwords, it generates them once and writes them to `data/initial_credentials.txt`; the log names that file and never contains the passwords. Docker Compose refuses to start until `.env` provides these values.
 
 When TLS terminates at nginx or another trusted reverse proxy, users must access the dashboard over HTTPS. Production authentication cookies always include the `Secure` attribute, so the proxy must forward requests from an HTTPS browser origin and pass `X-Forwarded-Proto` as shown in `nginx/nginx.conf`.
 
@@ -259,6 +261,13 @@ python cli/cli.py sources
 python cli/cli.py sessions
 python cli/cli.py plugins
 python cli/cli.py plugins disable siem_connector
+
+# Accounts (administrators), and your own password
+python cli/cli.py users list
+python cli/cli.py users create alice --role viewer
+python cli/cli.py users passwd alice
+python cli/cli.py users deactivate alice
+python cli/cli.py passwd
 
 # Machine-readable output for any command
 python cli/cli.py --json list
@@ -310,6 +319,11 @@ curl http://localhost:5000/assets \
 | POST | `/assets` | Deploy a new honeypot |
 | DELETE | `/assets/{asset_id}` | Remove a honeypot by ID |
 | POST | `/assets/{asset_id}/actions/{action}` | Start, stop, or restart a honeypot runtime |
+| GET | `/users` | List accounts (admin) |
+| POST | `/users` | Create an account (admin) |
+| PUT | `/users/{username}/password` | Reset an account password and end its sessions (admin) |
+| POST | `/users/{username}/{state}` | Activate or deactivate an account; `state` is `activate` or `deactivate` (admin) |
+| POST | `/auth/password` | Change your own password |
 | PUT | `/assets/{asset_id}/config` | Validate and atomically replace an asset configuration |
 | GET | `/alerts` | Query recorded events (supports filtering) |
 | GET | `/alerts/stream` | Server-Sent Events stream of live alerts |

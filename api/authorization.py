@@ -11,6 +11,7 @@ class Permission(str, Enum):
     ALERTS_READ = "alerts:read"
     ANALYTICS_READ = "analytics:read"
     CREDENTIALS_READ = "credentials:read"
+    USERS_MANAGE = "users:manage"
 
 
 ROLE_PERMISSIONS = {

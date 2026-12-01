@@ -207,7 +207,7 @@ The Kubernetes manifests demonstrate the current single-node, host-networked API
 
 - **Port conflict**: stop the conflicting service or deploy on an available published port.
 - **A deployed Compose listener is unreachable**: confirm the requested port is built in or inside the configured published range, then recreate the stack after range changes.
-- **Login returns 401 after changing `.env` passwords**: credentials seed only into an empty user database. Existing users are not overwritten at restart.
+- **Login returns 401 after changing `.env` passwords**: credentials seed only into an empty user database. Existing users are not overwritten at restart. Change the password with `python cli/cli.py passwd`, or reset it offline with `python scripts/reset_password.py USERNAME`.
 - **Dashboard returns 401**: sign in through the dashboard. Browser sessions use an HTTP-only cookie and should not depend on a manually copied token.
 - **Python command is missing on Windows**: use the Python launcher, such as `py -3.12`, or the virtual environment executable directly.
 - **Docker reports an unhealthy service**: run `docker compose ps` and `docker compose logs SERVICE`.

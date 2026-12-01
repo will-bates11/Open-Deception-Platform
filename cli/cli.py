@@ -368,6 +368,77 @@ def analytics(args):
     _emit(args, data, render)
 
 
+def _new_password(args):
+    """Return the new password from --password-stdin or an interactive prompt."""
+    if getattr(args, "password_stdin", False):
+        password = sys.stdin.readline().rstrip("\n")
+    else:
+        password = getpass.getpass("New password: ")
+        if password != getpass.getpass("Repeat new password: "):
+            raise CliError("Passwords do not match")
+    if not password:
+        raise CliError("Password must not be empty")
+    return password
+
+
+def users(args):
+    """List accounts, create one, reset a password, or change an account's state."""
+    api_url = get_api_url(args)
+    headers = get_auth_headers(args)
+    action = args.action
+    if action == "list":
+        response = requests.get(f"{api_url}/users", headers=headers, timeout=TIMEOUT_SECONDS)
+        data = _unwrap_response(response) or {}
+
+        def render(payload):
+            print("Users:")
+            for user in payload.get("users", []):
+                state = "active" if user.get("is_active") else "inactive"
+                print(f"  {user.get('username')} ({user.get('role')}, {state})")
+
+        _emit(args, data, render)
+        return
+    if not args.username:
+        raise CliError(f"users {action} requires a username")
+    name = quote(args.username, safe="")
+    if action == "create":
+        response = requests.post(
+            f"{api_url}/users",
+            json={"username": args.username, "password": _new_password(args), "role": args.role},
+            headers=headers,
+            timeout=TIMEOUT_SECONDS,
+        )
+    elif action == "passwd":
+        response = requests.put(
+            f"{api_url}/users/{name}/password",
+            json={"password": _new_password(args)},
+            headers=headers,
+            timeout=TIMEOUT_SECONDS,
+        )
+    else:
+        response = requests.post(f"{api_url}/users/{name}/{action}", headers=headers, timeout=TIMEOUT_SECONDS)
+    _check(response)
+    payload = response.json()
+    _emit(args, payload, lambda data: print(data.get("message", "Done")))
+
+
+def change_password(args):
+    """Change the password of the signed-in account."""
+    current = getpass.getpass("Current password: ")
+    response = requests.post(
+        f"{get_api_url(args)}/auth/password",
+        json={"current_password": current, "new_password": _new_password(args)},
+        headers=get_auth_headers(args),
+        timeout=TIMEOUT_SECONDS,
+    )
+    _check(response)
+    try:
+        TOKEN_PATH.unlink()
+    except FileNotFoundError:
+        pass
+    print("Password updated. Run 'login' to sign in again.")
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="Open Deception Platform CLI")
     parser.add_argument(
@@ -433,6 +504,19 @@ def build_parser():
     plugins_parser.add_argument("action", nargs="?", choices=["list", "enable", "disable"], default="list")
     plugins_parser.add_argument("name", nargs="?", help="Plugin name for enable or disable")
     plugins_parser.set_defaults(handler=plugins)
+
+    users_parser = subparsers.add_parser("users", help="Manage accounts (administrators only)")
+    users_parser.add_argument("action", choices=["list", "create", "passwd", "activate", "deactivate"])
+    users_parser.add_argument("username", nargs="?")
+    users_parser.add_argument("--role", choices=["admin", "viewer"], default="viewer", help="Role for a new account")
+    users_parser.add_argument("--password-stdin", action="store_true", help="Read the new password from standard input")
+    users_parser.set_defaults(handler=users)
+
+    passwd_parser = subparsers.add_parser("passwd", help="Change your own password")
+    passwd_parser.add_argument(
+        "--password-stdin", action="store_true", help="Read the new password from standard input"
+    )
+    passwd_parser.set_defaults(handler=change_password)
 
     for name, description in (
         ("credentials", "Show the most used captured credentials"),

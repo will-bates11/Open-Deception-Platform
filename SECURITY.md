@@ -64,6 +64,8 @@ Please do **NOT** create public GitHub issues for security vulnerabilities.
 | View source and session analytics | Yes | Yes |
 | View captured usernames and plaintext passwords | Yes | No |
 | Log out the current session | Yes | Yes |
+| Create accounts, reset passwords, activate and deactivate accounts | Yes | No |
+| Change own password | Yes | Yes |
 
 Authenticated users without a recognized role receive `403 Forbidden` for role-protected operations. Administrative successes and authorization denials are written to the application audit log.
 

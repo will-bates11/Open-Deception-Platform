@@ -277,3 +277,27 @@ def test_cli_dependency_is_pinned():
     requirement = (Path(__file__).resolve().parents[1] / "cli" / "requirements.txt").read_text().strip()
 
     assert requirement.startswith("requests") and any(operator in requirement for operator in ("~=", "==", ">="))
+
+
+def test_user_management_through_the_cli(live_cli, capsys, monkeypatch):
+    import io
+    import uuid
+
+    username = f"cli-{uuid.uuid4().hex[:8]}"
+    monkeypatch.setattr("sys.stdin", io.StringIO("cli-strong-password-1\n"))
+    assert live_cli("users", "create", username, "--role", "viewer", "--password-stdin") == 0
+    capsys.readouterr()
+
+    assert live_cli("users", "list") == 0
+    assert f"{username} (viewer, active)" in capsys.readouterr().out
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("short\n"))
+    assert live_cli("users", "passwd", username, "--password-stdin") == 1
+    assert "at least 12 characters" in capsys.readouterr().err
+
+    assert live_cli("users", "deactivate", username) == 0
+    assert live_cli("users", "list") == 0
+    assert f"{username} (viewer, inactive)" in capsys.readouterr().out
+    assert live_cli("users", "deactivate", "no-such-user") == 1
+    assert live_cli("users", "passwd") == 1
+    assert "requires a username" in capsys.readouterr().err

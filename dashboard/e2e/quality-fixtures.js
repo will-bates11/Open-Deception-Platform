@@ -134,10 +134,26 @@ export const installQualityFixture = async (
   { scenario = 'populated', theme = 'light', role = 'admin', assetCount, alertCount } = {},
 ) => {
   await page.clock.setFixedTime(new Date(FIXED_TIME));
-  await page.addInitScript(({ selectedTheme }) => {
+  await page.addInitScript(({ selectedTheme, streamFails }) => {
     localStorage.setItem('theme', selectedTheme);
     localStorage.setItem('refreshInterval', '60');
-  }, { selectedTheme: theme });
+    // A stand-in for the live alert stream, so its state is the same on every
+    // run: it stays connected, or fails every attempt when the API is down.
+    window.EventSource = class {
+      constructor() {
+        this.closed = false;
+        setTimeout(() => {
+          if (this.closed) return;
+          if (streamFails) this.onerror?.();
+          else this.onopen?.();
+        }, 0);
+      }
+
+      addEventListener() {}
+
+      close() { this.closed = true; }
+    };
+  }, { selectedTheme: theme, streamFails: ['offline', 'error', 'forbidden'].includes(scenario) });
 
   const calls = new Map();
   await page.route(`${API_URL}/**`, async (route) => {

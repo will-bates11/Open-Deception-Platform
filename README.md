@@ -326,7 +326,7 @@ curl http://localhost:5000/assets \
 | POST | `/auth/password` | Change your own password |
 | PUT | `/assets/{asset_id}/config` | Validate and atomically replace an asset configuration |
 | GET | `/alerts` | Query recorded events (supports filtering) |
-| GET | `/alerts/stream` | Server-Sent Events stream of live alerts |
+| GET | `/alerts/stream` | Server-Sent Events stream of live alerts, with a `heartbeat` event every 15 seconds |
 | GET | `/alerts/{event_id}` | One event by its identifier |
 | GET | `/analytics/credentials` | Top username/password combinations |
 | GET | `/analytics/sources` | Top source IPs by event count |
@@ -368,6 +368,14 @@ The React dashboard (served on port 3000 with Docker Compose) provides:
 - **Top credentials:** table of most frequently attempted username/password pairs
 - **Asset management:** deploy, inspect, filter, clone, export, start, stop, restart, and remove honeypots
 - **Alert investigation:** searchable and restorable views, severity and protocol filtering, pagination, correlation timelines, source/session/asset/protocol pivots, exact timestamps, and safe JSON evidence export
+
+#### Live updates and refresh
+
+The alert queue opens the `/alerts/stream` Server-Sent Events stream with the session cookie and reloads its current page when an event arrives, so new activity appears within about a second. While the stream is connected the queue does not poll.
+
+If the stream fails it is reopened after 1 second, then 2, 4, and so on up to 30 seconds. After three failed attempts in a row the queue reports that the stream is unavailable and polls instead, while reconnect attempts continue; when one succeeds the queue reloads once and returns to the stream. The server sends a heartbeat every 15 seconds, and a stream that stays silent for 45 seconds is treated as failed. The state (live, connecting, reconnecting, polling, paused, or refresh failed) and the time of the last received event are shown next to the queue controls.
+
+The refresh interval in Settings (10, 30, or 60 seconds) applies to every view that polls: the overview, assets, capacity, the platform status indicator, and the alert queue when it is polling. The alert queue polls three times as often as the selected interval, but not more often than every 5 seconds.
 
 ### Screenshots
 

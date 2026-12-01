@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ToastProvider } from '../ui/Toast';
+import { useRefreshSeconds } from '../../utils/refreshPreference';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -114,6 +115,7 @@ function ProductIdentity({ compact = false }) {
 function Shell({ children, onLogout, role, session }) {
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
+  const refreshSeconds = useRefreshSeconds();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('shell_nav_collapsed') === 'true');
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -163,11 +165,11 @@ function Shell({ children, onLogout, role, session }) {
       }
     };
     checkHealth();
-    const interval = window.setInterval(checkHealth, 30000);
+    const interval = window.setInterval(checkHealth, refreshSeconds * 1000);
     return () => {
       window.clearInterval(interval);
     };
-  }, []);
+  }, [refreshSeconds]);
 
   useEffect(() => {
     const openCommand = (event) => {

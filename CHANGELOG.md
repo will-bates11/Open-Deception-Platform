@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
+- The alert queue receives new events over the `/alerts/stream` live stream, reconnects with exponential backoff, falls back to polling after repeated failures, and shows the connection state and the time of the last received event
+- `/alerts/stream` sends a `heartbeat` event when it opens and every 15 seconds while idle so that clients can detect a stalled connection
 - `GET /alerts/{event_id}` returns one event, and `GET /analytics/assets` returns the event count and latest event time for each asset in a time range
 - `GET /alerts` accepts `q` (text search over event type, source address, session, and asset) and `sort` (`newest`, `oldest`, `severity`), and returns a `summary` with the number of high-priority events and unique sources among all matching events
 - User management: `GET /users`, `POST /users`, `PUT /users/{username}/password`, `POST /users/{username}/activate|deactivate`, and `POST /auth/password`, with matching `users` and `passwd` CLI commands and an offline `scripts/reset_password.py`
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- The platform status indicator in the dashboard header uses the refresh interval from Settings, like every other polling view
 - Dashboard activity and credential analytics over long ranges read hourly and daily summary tables that are maintained with each event, session analytics stops after finding the most recent sessions, and alert totals over a plain time range use the indexes directly. With 500,000 events every measured query answers in under 150 ms; 30-day activity went from about 790 ms to 80 ms and all-time credential analytics from about 960 ms to 120 ms. Existing event stores are upgraded in place when opened
 - The dashboard loads each route on demand. The sign-in page downloads 199 kB of JavaScript instead of the whole 650 kB bundle, and the charting library loads only with the overview
 - The overview requests its source and credential tables once per refresh, after the activity window is known, and identical API reads that are in flight share one request

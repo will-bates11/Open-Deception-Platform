@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -288,4 +288,99 @@ describe('AlertList investigation workflows', () => {
     expect(await screen.findByText('Showing saved data')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Open authentication failed details' })).toBeVisible();
   });
+  describe('live stream', () => {
+    class FakeEventSource {
+      static instances = [];
+
+      constructor() {
+        this.listeners = {};
+        this.closed = false;
+        FakeEventSource.instances.push(this);
+      }
+
+      addEventListener(name, listener) { this.listeners[name] = listener; }
+
+      close() { this.closed = true; }
+    }
+    const stream = () => FakeEventSource.instances.at(-1);
+    const pause = (milliseconds) => new Promise((resolve) => { setTimeout(resolve, milliseconds); });
+
+    beforeEach(() => {
+      FakeEventSource.instances = [];
+      vi.stubGlobal('EventSource', FakeEventSource);
+    });
+
+    it('polls at the preferred interval when the stream is unavailable', async () => {
+      vi.stubGlobal('EventSource', undefined);
+      localStorage.setItem('refreshInterval', '60');
+      renderList();
+      await screen.findByRole('button', { name: 'Open authentication failed details' });
+
+      expect(screen.getByTestId('stream-state')).toHaveTextContent('Polling every 20s');
+      expect(screen.getByTestId('stream-detail')).toHaveTextContent('The live stream is unavailable');
+    });
+
+    it('shows the live state and reloads once for a burst of streamed events', async () => {
+      renderList();
+      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      expect(screen.getByTestId('stream-state')).toHaveTextContent('Connecting');
+
+      act(() => stream().onopen());
+      expect(screen.getByTestId('stream-state')).toHaveTextContent('Live stream');
+      expect(screen.getByTestId('stream-detail')).toHaveTextContent('Waiting for the next event');
+      const before = listRequests().length;
+
+      act(() => {
+        stream().onmessage({ data: JSON.stringify({ id: 90 }) });
+        stream().onmessage({ data: JSON.stringify({ id: 91 }) });
+        stream().onmessage({ data: JSON.stringify({ id: 92 }) });
+      });
+      await waitFor(() => expect(listRequests()).toHaveLength(before + 1), { timeout: 3000 });
+      await pause(300);
+
+      expect(listRequests()).toHaveLength(before + 1);
+      expect(screen.getByTestId('stream-detail')).toHaveTextContent('Last event received');
+    });
+
+    it('does not reload when the stream first connects', async () => {
+      renderList();
+      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      const before = listRequests().length;
+
+      act(() => stream().onopen());
+      await pause(200);
+
+      expect(listRequests()).toHaveLength(before);
+    });
+
+    it('reloads once when the stream returns after an interruption', async () => {
+      renderList();
+      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      act(() => stream().onopen());
+      const before = listRequests().length;
+
+      act(() => stream().onerror());
+      expect(screen.getByTestId('stream-state')).toHaveTextContent('Reconnecting');
+      await waitFor(() => expect(FakeEventSource.instances).toHaveLength(2), { timeout: 3000 });
+      act(() => stream().onopen());
+
+      await waitFor(() => expect(listRequests()).toHaveLength(before + 1));
+      expect(screen.getByTestId('stream-state')).toHaveTextContent('Live stream');
+    });
+
+    it('closes the stream while the queue is paused', async () => {
+      const user = userEvent.setup();
+      renderList();
+      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      act(() => stream().onopen());
+
+      await user.click(screen.getByRole('button', { name: 'Pause' }));
+      expect(stream().closed).toBe(true);
+      expect(screen.getByTestId('stream-state')).toHaveTextContent('Queue paused');
+
+      await user.click(screen.getByRole('button', { name: 'Resume' }));
+      expect(FakeEventSource.instances).toHaveLength(2);
+    });
+  });
+
 });

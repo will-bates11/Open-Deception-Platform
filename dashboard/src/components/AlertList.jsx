@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 
 import AlertDetail from './AlertDetail';
+import useAlertStream from '../hooks/useAlertStream';
 import { apiFetch } from '../utils/api';
 import { getCollectionState } from '../utils/dataState';
 import Button from './ui/Button';
@@ -55,6 +56,8 @@ function readSavedViews() {
 const PROTOCOLS = ['dns', 'ftp', 'http', 'mysql', 'smtp', 'ssh', 'telnet'];
 const SEVERITIES = ['high', 'medium', 'low'];
 const SORTS = ['newest', 'oldest', 'severity'];
+// Wait after a streamed event before reloading, so a burst causes one reload.
+const STREAM_RELOAD_DELAY_MS = 1000;
 // Events shown on the detail timeline for one session or source.
 const RELATED_EVENT_LIMIT = 100;
 
@@ -156,11 +159,53 @@ export default function AlertList({ role = 'viewer' }) {
 
   useEffect(() => { fetchAlerts(); }, [fetchAlerts]);
   useEffect(() => { fetchAssets(); }, [fetchAssets]);
+
+  // New events arrive over the live stream. A burst of them triggers one
+  // reload of the current page, not one per event.
+  const reloadTimer = useRef(null);
+  const latestFetch = useRef(fetchAlerts);
+  latestFetch.current = fetchAlerts;
+  const handleStreamEvent = useCallback(() => {
+    if (reloadTimer.current) return;
+    reloadTimer.current = window.setTimeout(() => {
+      reloadTimer.current = null;
+      latestFetch.current();
+    }, STREAM_RELOAD_DELAY_MS);
+  }, []);
+  useEffect(() => () => window.clearTimeout(reloadTimer.current), []);
+  const stream = useAlertStream({ enabled: !paused, onEvent: handleStreamEvent });
+  const streaming = stream.state === 'live';
+
+  // Events published while the stream was interrupted or paused are picked
+  // up by one reload when it comes back. The first connection after the page
+  // opens needs none, because the page has just loaded its rows.
+  const needsCatchUp = useRef(false);
   useEffect(() => {
-    if (paused) return undefined;
+    if (['reconnecting', 'unavailable', 'off'].includes(stream.state)) needsCatchUp.current = true;
+    if (streaming && needsCatchUp.current) {
+      needsCatchUp.current = false;
+      latestFetch.current();
+    }
+  }, [stream.state, streaming]);
+
+  // Polling covers the time before the stream is established and any period
+  // in which it is unavailable. While the stream is live it is not needed.
+  useEffect(() => {
+    if (paused || streaming) return undefined;
     const timer = window.setInterval(fetchAlerts, alertRefreshMs(refreshSeconds));
     return () => window.clearInterval(timer);
-  }, [fetchAlerts, paused, refreshSeconds]);
+  }, [fetchAlerts, paused, refreshSeconds, streaming]);
+
+  const pollSeconds = Math.round(alertRefreshMs(refreshSeconds) / 1000);
+  const delivery = error
+    ? { tone: 'degraded', label: 'Refresh degraded', detail: 'The latest refresh failed. Loaded events are kept until the next attempt succeeds.' }
+    : paused
+      ? { tone: 'paused', label: 'Queue paused', detail: 'Updates are paused. Resume to reconnect the live stream.' }
+      : streaming
+        ? { tone: 'live', label: 'Live stream', detail: stream.lastEventAt ? `Connected. Last event received ${exactTime(stream.lastEventAt)}.` : 'Connected. Waiting for the next event.' }
+        : stream.state === 'unavailable'
+          ? { tone: 'fallback', label: `Polling every ${pollSeconds}s`, detail: 'The live stream is unavailable. The queue is refreshed by polling while reconnecting.' }
+          : { tone: 'paused', label: stream.state === 'reconnecting' ? 'Reconnecting' : 'Connecting', detail: `${stream.state === 'reconnecting' ? 'The live stream was interrupted and is reconnecting.' : 'Opening the live stream.'} The queue is refreshed every ${pollSeconds} seconds meanwhile.` };
 
   const pageCount = Math.max(1, Math.ceil(totals.total / PAGE_SIZE));
   // Events can leave the range or the filters between requests, which can
@@ -250,9 +295,9 @@ export default function AlertList({ role = 'viewer' }) {
           <p>Triage captured activity, correlate related events, and preserve the exact evidence behind each decision.</p>
         </div>
         <div className="stream-controls">
-          <span className={`stream-state stream-state--${error ? 'degraded' : paused ? 'paused' : 'live'}`}>
-            {error ? <WifiOff aria-hidden="true" /> : paused ? <CirclePause aria-hidden="true" /> : <Wifi aria-hidden="true" />}
-            {error ? 'Refresh degraded' : paused ? 'Queue paused' : 'Polling live'}
+          <span className={`stream-state stream-state--${delivery.tone}`} data-testid="stream-state" title={delivery.detail}>
+            {delivery.tone === 'degraded' || delivery.tone === 'fallback' ? <WifiOff aria-hidden="true" /> : paused ? <CirclePause aria-hidden="true" /> : <Wifi aria-hidden="true" />}
+            {delivery.label}
           </span>
           <Button variant="secondary" size="sm" onClick={() => setPaused((value) => !value)} leadingIcon={paused ? <CirclePlay /> : <CirclePause />}>
             {paused ? 'Resume' : 'Pause'}
@@ -260,6 +305,8 @@ export default function AlertList({ role = 'viewer' }) {
           <Button variant="secondary" size="sm" onClick={fetchAlerts} loading={refreshing} leadingIcon={<RefreshCw />}>Refresh</Button>
         </div>
       </header>
+
+      <p className="sr-only" role="status" data-testid="stream-detail">{delivery.detail}</p>
 
       <section className="investigation-metrics" aria-label="Current investigation summary">
         <div><BellRing aria-hidden="true" /><span><strong>{matchingCount}</strong><small>Matching events</small></span></div>

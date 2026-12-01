@@ -1173,6 +1173,10 @@ def get_alerts(
         raise _internal_error(e, "Error fetching alerts")
 
 
+# Seconds between heartbeat events on an idle alert stream.
+STREAM_HEARTBEAT_SECONDS = 15
+
+
 @app.get("/alerts/stream")
 async def alerts_stream(user: Dict = Depends(require_alerts_read)):
     """SSE endpoint that streams new events in real-time."""
@@ -1184,14 +1188,25 @@ async def alerts_stream(user: Dict = Depends(require_alerts_read)):
             queue.put(event_for_role(event, user.get("role")))
 
         orchestrator.event_bus.subscribe(on_event)
+        idle_seconds = 0
         try:
+            # Tell the client the stream is established before any event exists.
+            yield "event: heartbeat\ndata: {}\n\n"
             while True:
                 try:
                     event = queue.get_nowait()
                     yield f"data: {json.dumps(event)}\n\n"
                 except Empty:
-                    # Send keepalive comment every iteration to detect disconnects
-                    yield ": keepalive\n\n"
+                    # A comment every second lets the server notice a closed
+                    # connection. Browsers do not surface comments, so a named
+                    # heartbeat event is also sent for clients that need to
+                    # detect a stream that has stalled without closing.
+                    idle_seconds += 1
+                    if idle_seconds >= STREAM_HEARTBEAT_SECONDS:
+                        idle_seconds = 0
+                        yield "event: heartbeat\ndata: {}\n\n"
+                    else:
+                        yield ": keepalive\n\n"
                     await asyncio.sleep(1)
         finally:
             orchestrator.event_bus.unsubscribe(on_event)

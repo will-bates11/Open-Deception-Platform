@@ -6,9 +6,6 @@ export const resolveApiBaseUrl = (runtime = runtimeApiUrl, buildTime = import.me
   ((typeof runtime === 'string' && runtime.trim()) || buildTime || 'http://localhost:5000').replace(/\/+$/, '');
 
 export const API_BASE_URL = resolveApiBaseUrl();
-export const DEFAULT_REFRESH_INTERVAL = 30000;
-export const ALERTS_REFRESH_INTERVAL = 10000;
-export const POLLING_INTERVAL = 5000;
 
 export const getEnvironmentLabel = () => {
   if (import.meta.env.VITE_ENVIRONMENT) return import.meta.env.VITE_ENVIRONMENT;

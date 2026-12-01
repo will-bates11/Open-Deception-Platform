@@ -219,6 +219,72 @@ test.describe('real platform smoke coverage', () => {
     expect(repeated).toEqual([]);
   });
 
+  test('alert queue follows the refresh preference, falls back to polling, and resumes the live stream', async ({ page }) => {
+    test.setTimeout(150_000);
+    const STREAM_PORT = 10008;
+    const marker = `stream-${Date.now()}`;
+    const listRequests = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (request.url().startsWith(API_URL) && url.pathname === '/alerts' && url.searchParams.has('offset')) {
+        listRequests.push(Date.now());
+      }
+    });
+
+    await login(page);
+    await removeAssetsOnPort(page, STREAM_PORT);
+    try {
+      const deployed = await page.request.post(`${API_URL}/assets`, {
+        data: { type: 'http', config: { host: '0.0.0.0', port: STREAM_PORT } },
+      });
+      expect(deployed.ok()).toBe(true);
+
+      // With the stream blocked, the queue polls at the preferred interval.
+      await page.route(`${API_URL}/alerts/stream`, (route) => route.abort());
+      await page.getByRole('link', { name: 'Settings', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Refresh interval' }).selectOption('10');
+      await page.getByRole('link', { name: 'Alerts', exact: true }).click();
+      const state = page.getByTestId('stream-state');
+      await expect(state).toHaveText('Polling every 5s', { timeout: 20_000 });
+      await expect(page.getByTestId('stream-detail')).toContainText('The live stream is unavailable');
+
+      // One request per interval: no duplicates from the preference or route change.
+      const pollingFrom = Date.now();
+      await page.waitForTimeout(11_000);
+      const polled = listRequests.filter((time) => time >= pollingFrom).length;
+      expect(polled).toBeGreaterThanOrEqual(2);
+      expect(polled).toBeLessThanOrEqual(3);
+
+      // An event captured during the outage arrives through polling.
+      await page.request.get(`http://127.0.0.1:${STREAM_PORT}/${marker}-polled`);
+      await page.getByRole('textbox', { name: 'Search events' }).fill('http_request');
+      await expect(page.locator('.event-table tbody tr').first()).toBeVisible({ timeout: 15_000 });
+
+      // When the stream becomes reachable again the queue reconnects by itself.
+      await page.unroute(`${API_URL}/alerts/stream`);
+      await expect(state).toHaveText('Live stream', { timeout: 45_000 });
+      await page.getByRole('combobox', { name: 'Sort' }).selectOption('newest');
+      const total = async () => Number((await page.locator('.queue-pagination > span').first().textContent()).match(/of (\d+)/)[1]);
+      const before = await total();
+
+      // A new event now reaches the page through the stream, well inside the
+      // polling interval and without a manual refresh.
+      const liveFrom = Date.now();
+      await page.request.get(`http://127.0.0.1:${STREAM_PORT}/${marker}-live`);
+      await expect.poll(total, { timeout: 4_000 }).toBeGreaterThan(before);
+      expect(Date.now() - liveFrom).toBeLessThan(4_500);
+      await expect(page.getByTestId('stream-detail')).toContainText('Last event received');
+
+      // While the stream is live the queue does not poll.
+      const quietFrom = Date.now();
+      await page.waitForTimeout(7_000);
+      expect(listRequests.filter((time) => time >= quietFrom + 2_000).length).toBe(0);
+    } finally {
+      await page.unroute(`${API_URL}/alerts/stream`).catch(() => {});
+      await removeAssetsOnPort(page, STREAM_PORT);
+    }
+  });
+
   test('missing session cookie redirects with expiry context', async ({ page, context }) => {
     const consoleErrors = [];
     page.on('console', (message) => {
@@ -243,9 +309,19 @@ test.describe('real platform smoke coverage', () => {
     await expectNoAccessibilityViolations(page);
     await login(page);
 
-    for (const path of ['/', '/assets', '/alerts', '/settings', '/design-system']) {
+    const headings = {
+      '/': 'Dashboard Overview',
+      '/assets': 'Asset Management',
+      '/alerts': 'Alert Investigation',
+      '/settings': 'Settings',
+      '/design-system': 'Design System',
+    };
+    for (const [path, heading] of Object.entries(headings)) {
       await page.goto(path);
-      await page.waitForLoadState('networkidle');
+      // The alert queue keeps a live stream open, so the network never goes
+      // idle there. Wait for the content of each route instead.
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      await expect(page.getByText('Loading data')).toHaveCount(0);
       await expectNoAccessibilityViolations(page);
     }
   });

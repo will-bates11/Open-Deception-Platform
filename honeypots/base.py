@@ -46,6 +46,7 @@ SEVERITY_MAP: Dict[str, str] = {
     "mysql_attack_detected": "high",
     "scanner_detected": "high",
     "telnet_suspicious_command": "high",
+    "telnet_download_attempt": "high",
 }
 
 

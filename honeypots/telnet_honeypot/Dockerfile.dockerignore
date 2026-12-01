@@ -10,4 +10,5 @@
 !honeypots/telnet_honeypot/
 !honeypots/telnet_honeypot/__init__.py
 !honeypots/telnet_honeypot/app.py
+!honeypots/telnet_honeypot/shell.py
 !honeypots/telnet_honeypot/requirements.lock

@@ -8,71 +8,10 @@ from twisted.internet.protocol import Factory
 
 from core.reactor_manager import ensure_reactor_running
 from honeypots.base import BaseHoneypot, HoneypotStartError, HoneypotStopError
-
-# Fake directory listing output for ls commands
-_FAKE_LS_OUTPUT = (
-    "total 32\n"
-    "drwxr-xr-x  5 {user} {user} 4096 Jan 12 08:30 .\n"
-    "drwxr-xr-x  3 root   root   4096 Jan 10 12:00 ..\n"
-    "-rw-------  1 {user} {user}  220 Jan 10 12:00 .bash_history\n"
-    "-rw-r--r--  1 {user} {user} 3771 Jan 10 12:00 .bashrc\n"
-    "drwxr-xr-x  2 {user} {user} 4096 Jan 11 15:22 .ssh\n"
-    "drwxr-xr-x  2 {user} {user} 4096 Jan 12 08:30 Documents\n"
-    "drwxr-xr-x  2 {user} {user} 4096 Jan 11 09:15 Downloads\n"
-    "-rw-r--r--  1 {user} {user}    0 Jan 12 08:30 .profile\n"
-)
-
-# Fake /etc/passwd content
-_FAKE_PASSWD = (
-    "root:x:0:0:root:/root:/bin/bash\n"
-    "daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"
-    "bin:x:2:2:bin:/bin:/usr/sbin/nologin\n"
-    "sys:x:3:3:sys:/dev:/usr/sbin/nologin\n"
-    "sshd:x:74:74:Privilege-separated SSH:/var/empty/sshd:/sbin/nologin\n"
-    "{extra_user}"
-)
-_PASSWD_USER_LINE = "{user}:x:1000:1000:{user},,,:/home/{user}:/bin/bash\n"
+from honeypots.telnet_honeypot.shell import ShellSession
 
 DEFAULT_HOSTNAME = "ubuntu-srv01"
 _HOSTNAME_PATTERN = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
-
-# Fake process listing
-_FAKE_PS_OUTPUT = (
-    "USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\n"
-    "root         1  0.0  0.1 169344 11200 ?        Ss   Jan10   0:03 /sbin/init\n"
-    "root         2  0.0  0.0      0     0 ?        S    Jan10   0:00 [kthreadd]\n"
-    "root       412  0.0  0.1  72296  6544 ?        Ss   Jan10   0:00 /usr/sbin/sshd -D\n"
-    "root       533  0.0  0.0  14888  1948 tty1     Ss+  Jan10   0:00 /sbin/agetty\n"
-    "{user}    1024  0.0  0.1  21476  5120 pts/0    Ss   08:30   0:00 -bash\n"
-    "{user}    1052  0.0  0.0  38376  3456 pts/0    R+   08:31   0:00 ps aux\n"
-)
-
-# Fake ifconfig output
-_FAKE_IFCONFIG_OUTPUT = (
-    "eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500\n"
-    "        inet 192.168.1.100  netmask 255.255.255.0  broadcast 192.168.1.255\n"
-    "        inet6 fe80::a00:27ff:fe4e:66a1  prefixlen 64  scopeid 0x20<link>\n"
-    "        ether 08:00:27:4e:66:a1  txqueuelen 1000  (Ethernet)\n"
-    "        RX packets 12345  bytes 1234567 (1.2 MB)\n"
-    "        TX packets 6789  bytes 567890 (567.8 KB)\n"
-    "\n"
-    "lo: flags=73<UP,LOOPBACK,RUNNING>  mtu 65536\n"
-    "        inet 127.0.0.1  netmask 255.0.0.0\n"
-    "        loop  txqueuelen 1000  (Local Loopback)\n"
-)
-
-# Fake netstat output
-_FAKE_NETSTAT_OUTPUT = (
-    "Active Internet connections (only servers)\n"
-    "Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name\n"
-    "tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN      412/sshd\n"
-    "tcp        0      0 0.0.0.0:80              0.0.0.0:*               LISTEN      650/nginx\n"
-    "tcp        0      0 127.0.0.1:3306          0.0.0.0:*               LISTEN      720/mysqld\n"
-    "tcp6       0      0 :::22                   :::*                    LISTEN      412/sshd\n"
-)
-
-# Fake uptime output
-_FAKE_UPTIME = " 08:31:42 up 2 days,  4:31,  1 user,  load average: 0.08, 0.03, 0.01\n"
 
 # Telnet IAC byte values
 _IAC = 0xFF
@@ -119,14 +58,6 @@ def _strip_iac(data: bytes) -> bytes:
     return bytes(result)
 
 
-# Fake w/who output
-_FAKE_W_OUTPUT = (
-    " 08:31:42 up 2 days,  4:31,  1 user,  load average: 0.08, 0.03, 0.01\n"
-    "USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT\n"
-    "{user}   pts/0    192.168.1.50     08:30    0.00s  0.01s  0.00s w\n"
-)
-
-
 class CustomTelnetProtocol(TelnetProtocol):
     """Custom Telnet protocol for the honeypot with shell simulation."""
 
@@ -140,6 +71,7 @@ class CustomTelnetProtocol(TelnetProtocol):
         self.prompt = b"login: "
         self._session_id = ""
         self._connection_info: Optional[Dict[str, Any]] = None
+        self._shell: Optional[ShellSession] = None
 
     def connectionMade(self):
         """Handle new connection."""
@@ -280,59 +212,33 @@ class CustomTelnetProtocol(TelnetProtocol):
         username_str = self.username.decode("utf-8", errors="replace") if self.username else "user"
         self.transport.write(self._prompt(username_str).encode("utf-8"))
 
+    def _session(self, username: str) -> ShellSession:
+        """Return the emulated shell of this connection, created on first use."""
+        if self._shell is None or self._shell.username != username:
+            self._shell = ShellSession(self.honeypot.hostname, username, on_download=self._record_download)
+        return self._shell
+
+    def _record_download(self, request: Dict[str, str]) -> None:
+        """Record a transfer that an emulated download tool was asked to make."""
+        peer = self.transport.getPeer() if self.transport is not None else None
+        self.honeypot.log_event(
+            "telnet_download_attempt",
+            {
+                **request,
+                "ip": getattr(peer, "host", ""),
+                "port": getattr(peer, "port", None),
+                "session_id": self._session_id,
+                "username": self._shell.username if self._shell else "",
+            },
+        )
+
     def _prompt(self, username: str) -> str:
-        """Return the shell prompt for the simulated host and user."""
-        return f"{username}@{self.honeypot.hostname}:~{'#' if username == 'root' else '$'} "
+        """Return the shell prompt for the simulated host, user, and directory."""
+        return self._session(username).prompt()
 
     def _generate_response(self, command_text: str, username: str) -> str:
-        """Generate a fake response for a shell command."""
-        cmd_lower = command_text.lower().strip()
-        cmd_parts = command_text.strip().split()
-        base_cmd = cmd_parts[0] if cmd_parts else ""
-
-        # Command dispatch
-        if base_cmd == "ls":
-            return _FAKE_LS_OUTPUT.format(user=username)
-        # The simulated identity must agree across commands: root is uid 0 with
-        # /root as home and appears once in /etc/passwd.
-        is_root = username == "root"
-        if base_cmd == "pwd":
-            return "/root\n" if is_root else f"/home/{username}\n"
-        if base_cmd == "whoami":
-            return f"{username}\n"
-        if base_cmd == "id":
-            numeric = 0 if is_root else 1000
-            return f"uid={numeric}({username}) gid={numeric}({username}) groups={numeric}({username})\n"
-        if cmd_lower.startswith("uname"):
-            return f"Linux {self.honeypot.hostname} 5.4.0-150-generic #167-Ubuntu SMP x86_64 GNU/Linux\n"
-        if cmd_lower.startswith("cat /etc/passwd"):
-            extra_user = "" if is_root else _PASSWD_USER_LINE.format(user=username)
-            return _FAKE_PASSWD.format(extra_user=extra_user)
-        if base_cmd in ("ps",):
-            return _FAKE_PS_OUTPUT.format(user=username)
-        if base_cmd in ("ifconfig",) or cmd_lower.startswith("ip addr"):
-            return _FAKE_IFCONFIG_OUTPUT
-        if base_cmd == "netstat":
-            return _FAKE_NETSTAT_OUTPUT
-        if base_cmd == "hostname":
-            return f"{self.honeypot.hostname}\n"
-        if base_cmd == "uptime":
-            return _FAKE_UPTIME
-        if base_cmd == "w" and len(cmd_parts) == 1:
-            return _FAKE_W_OUTPUT.format(user=username)
-        if base_cmd == "who":
-            return f"{username}   pts/0    2024-01-12 08:30 (192.168.1.50)\n"
-        if cmd_lower.startswith("cat /etc/shadow"):
-            return "cat: /etc/shadow: Permission denied\n"
-        if base_cmd == "cd":
-            # cd doesn't produce output
-            return ""
-        if base_cmd == "echo":
-            # Echo back the arguments
-            return " ".join(cmd_parts[1:]) + "\n" if len(cmd_parts) > 1 else "\n"
-
-        # Unknown command
-        return f"bash: {base_cmd}: command not found\n"
+        """Run a command line in the emulated shell and return its output."""
+        return self._session(username).run(command_text)
 
     def connectionLost(self, reason):
         """Handle connection loss."""
@@ -378,6 +284,9 @@ class TelnetHoneypot(BaseHoneypot):
             ("system_modification", re.compile(r"(rm\s+-rf|mkfs\b|dd\s+if=)", re.IGNORECASE)),
             # Reconnaissance
             ("reconnaissance", re.compile(r"(cat\s+/etc/shadow|find\s+/\s+-perm|nmap\b)", re.IGNORECASE)),
+            # Botnet loaders call a made-up BusyBox applet, in capitals, and
+            # read the "applet not found" reply to confirm they have a shell.
+            ("botnet_probe", re.compile(r"\bbusybox\s+[A-Z][A-Z0-9_]{2,}\b")),
         ]
 
     def is_suspicious_command(self, command_text: str) -> bool:

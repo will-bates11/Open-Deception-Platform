@@ -176,9 +176,11 @@ class TestTelnetCommandResponses:
 
     def test_ls_returns_directory_listing(self):
         output = self._run_command("ls")
-        assert "drwxr-xr-x" in output
         assert "Documents" in output
-        assert ".bashrc" in output
+        assert "Downloads" in output
+        # Plain ls prints names only and leaves hidden files out, as ls does.
+        assert "drwxr-xr-x" not in output
+        assert ".bashrc" not in output
 
     def test_ls_la_returns_directory_listing(self):
         output = self._run_command("ls -la")

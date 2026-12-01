@@ -1,4 +1,5 @@
 import { API_BASE_URL } from './config';
+import { discardBody } from './http';
 
 const AUTH_MESSAGE_KEY = 'auth_message';
 const AUTH_RETURN_KEY = 'auth_return_path';
@@ -8,8 +9,14 @@ const normalizeRole = (role) => (role === 'admin' ? 'admin' : 'viewer');
 
 export const loadSession = async () => {
   const response = await fetch(`${API_BASE_URL}/auth/session`, { credentials: 'include' });
-  if (response.status === 401) return null;
-  if (!response.ok) throw new Error('The platform could not verify this session.');
+  if (response.status === 401) {
+    discardBody(response);
+    return null;
+  }
+  if (!response.ok) {
+    discardBody(response);
+    throw new Error('The platform could not verify this session.');
+  }
 
   const data = await response.json();
   if (!data?.username || !data?.expires_at) throw new Error('The platform returned invalid session metadata.');

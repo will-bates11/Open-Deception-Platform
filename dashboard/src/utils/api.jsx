@@ -1,5 +1,6 @@
 import { API_BASE_URL } from './config';
 import { setAuthMessage, setReturnPath } from './auth';
+import { discardBody } from './http';
 
 export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
 
@@ -78,6 +79,7 @@ export async function apiFetch(path, options = {}) {
   if (response.status !== 401) sessionRedirectPending = false;
 
   if (response.status === 401) {
+    discardBody(response);
     sessionRedirectPending = true;
     setAuthMessage(SESSION_EXPIRED_MESSAGE);
     if (window.location.pathname !== '/login') {

@@ -63,7 +63,11 @@ test.describe('real platform smoke coverage', () => {
     await login(page);
 
     await expect(page.getByTestId('running-assets')).not.toHaveText('Unavailable');
-    await expect(page.getByRole('heading', { name: 'Activity trend' })).toBeVisible();
+    // A stack that has not captured any events yet shows the empty state in
+    // place of the trend chart; either one proves the activity section loaded.
+    await expect(
+      page.getByRole('heading', { name: /^(Activity trend|No adversary activity in this range)$/ }),
+    ).toBeVisible();
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();

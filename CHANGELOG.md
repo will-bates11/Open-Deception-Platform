@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- The dashboard finishes reading API responses it only checks for a status, such as the anonymous session check on the login page, so those requests no longer stay open in the browser
 - The dashboard bundles the Inter typeface it is designed around instead of naming it without loading it, so text no longer falls back to a different system font on each machine
 - The alert investigation header keeps its status and refresh controls on one row at desktop widths
 - Visual regression baselines are rendered in a pinned Playwright container, locally and in CI, so they are reproducible across machines

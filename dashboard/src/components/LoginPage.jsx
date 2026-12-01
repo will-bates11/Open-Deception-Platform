@@ -10,6 +10,7 @@ import {
 import { useTheme } from '../ThemeContext';
 import { consumeAuthMessage, loadSession } from '../utils/auth';
 import { API_BASE_URL, getEnvironmentLabel, hasInsecureProductionTransport } from '../utils/config';
+import { discardBody } from '../utils/http';
 import './LoginPage.css';
 
 const messageForResponse = (status) => {
@@ -49,6 +50,7 @@ const LoginPage = ({ onLogin }) => {
       });
 
       if (!response.ok) {
+        discardBody(response);
         setPassword('');
         throw new Error(messageForResponse(response.status));
       }

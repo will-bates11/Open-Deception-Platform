@@ -3,6 +3,7 @@ import { useTheme } from '../ThemeContext';
 import { API_BASE_URL } from '../utils/config';
 import './SettingsPage.css';
 import { getRefreshSeconds, setRefreshSeconds } from '../utils/refreshPreference';
+import { discardBody } from '../utils/http';
 
 const API_BASE = API_BASE_URL;
 
@@ -30,6 +31,7 @@ const SettingsPage = () => {
       const response = await fetch(`${API_BASE}/health`, {
         signal: AbortSignal.timeout(5000),
       });
+      discardBody(response);
       if (response.ok) {
         setConnectionStatus('connected');
       } else {

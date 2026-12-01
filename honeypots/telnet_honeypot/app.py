@@ -336,13 +336,6 @@ class CustomTelnetProtocol(TelnetProtocol):
 
     def connectionLost(self, reason):
         """Handle connection loss."""
-        client_info = {
-            "ip": self.transport.getPeer().host,
-            "port": self.transport.getPeer().port,
-            "timestamp": self.honeypot._get_current_timestamp().isoformat(),
-            "session_id": self._session_id,
-        }
-        self.honeypot.log_event("telnet_connection_lost", client_info)
         self.honeypot.close_connection(self._connection_info)
 
 
@@ -436,7 +429,6 @@ class TelnetHoneypot(BaseHoneypot):
     def handle_connection(self, client_info: Dict[str, Any]) -> None:
         """Handle a new connection to the honeypot."""
         self.add_connection(client_info)
-        self.log_event("telnet_connection", client_info)
 
     def _get_current_timestamp(self):
         """Get current timestamp."""

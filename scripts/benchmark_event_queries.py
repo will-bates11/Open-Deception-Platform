@@ -159,6 +159,39 @@ def main() -> int:
         latencies.sort()
         print(f"{'publish during 30d aggregation, median':<44} {latencies[len(latencies) // 2] * 1000:9.1f} ms")
         print(f"{'publish during 30d aggregation, worst':<44} {latencies[-1] * 1000:9.1f} ms")
+
+        # Sustained write load: several producer threads, as during a scan or
+        # a brute-force burst. The clock stops when every event is durable.
+        producers, per_producer = 4, 5000
+
+        def produce(worker: int) -> None:
+            for index in range(per_producer):
+                bus.publish(
+                    {
+                        "honeypot_id": "hp-1",
+                        "honeypot_type": "ssh",
+                        "event_type": "ssh_command",
+                        "source_ip": f"10.9.{worker}.{index % 250}",
+                        "session_id": f"bench-{worker}-{index // 5}",
+                        "data": {"command": "uname -a"},
+                    }
+                )
+
+        threads = [threading.Thread(target=produce, args=(worker,)) for worker in range(producers)]
+        started = time.perf_counter()
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        accepted = time.perf_counter() - started
+        flush = getattr(bus, "flush", None)
+        if flush is not None:
+            flush()
+        durable = time.perf_counter() - started
+        total = producers * per_producer
+        print(f"{'sustained publish, accepted':<44} {total / accepted:9.0f} events/s")
+        print(f"{'sustained publish, durable':<44} {total / durable:9.0f} events/s")
+        print(f"{'sustained publish, mean per event':<44} {accepted / total * 1_000_000:9.0f} us")
         bus.close()
     return 0
 

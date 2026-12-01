@@ -602,8 +602,10 @@ class TestTelnetProtocolStateMachine:
         proto.connectionMade()
         proto.connectionLost(None)
 
-        lost_events = _find_events(events, "telnet_connection_lost")
-        assert len(lost_events) >= 1
+        assert len(_find_events(events, "connection_started")) == 1
+        assert len(_find_events(events, "connection_closed")) == 1
+        assert _find_events(events, "telnet_connection") == []
+        assert _find_events(events, "telnet_connection_lost") == []
 
 
 # ---------------------------------------------------------------------------

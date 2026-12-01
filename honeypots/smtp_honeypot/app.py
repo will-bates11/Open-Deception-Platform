@@ -72,8 +72,9 @@ class SMTPSession(basic.LineOnlyReceiver, policies.TimeoutMixin):
 
     def connectionLost(self, reason):
         self.setTimeout(None)
-        self.honeypot.log_event("smtp_connection_lost", self._event())
-        self.honeypot.close_connection(self.client_info)
+        # The envelope collected so far is reported with the end of the connection.
+        details = {key: value for key, value in self._event().items() if key not in self.client_info}
+        self.honeypot.close_connection(self.client_info, details)
 
     def timeoutConnection(self):
         self.reply(421, f"4.4.2 {self.honeypot.hostname} Error: timeout exceeded")
@@ -380,7 +381,6 @@ class SMTPHoneypot(BaseHoneypot):
     def handle_connection(self, client_info: Dict[str, Any]) -> None:
         """Handle a new connection to the honeypot."""
         self.add_connection(client_info)
-        self.log_event("smtp_connection", client_info)
 
     def _get_current_timestamp(self):
         """Get current timestamp."""

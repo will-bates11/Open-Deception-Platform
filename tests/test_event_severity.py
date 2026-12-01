@@ -49,7 +49,7 @@ def test_catalog_uses_only_schema_severities():
         ["mysql_auth_success", "telnet_auth_success"],
         ["ftp_file_upload", "ftp_file_download"],
         ["telnet_command", "mysql_query"],
-        ["mysql_connection", "smtp_connection", "telnet_connection", "connection_started"],
+        ["connection_started", "connection_closed"],
         ["attack_detected", "mysql_attack_detected", "scanner_detected", "telnet_suspicious_command"],
     ],
 )

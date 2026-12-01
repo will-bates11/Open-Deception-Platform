@@ -44,7 +44,8 @@ def _events(protocol, event_type):
 
 def test_greeting_identifies_a_mail_server_and_records_the_peer(session):
     assert session.test_transport.value().decode() == "220 mail01.localdomain ESMTP Postfix\r\n"
-    connection = _events(session, "smtp_connection")[0]
+    connection = _events(session, "connection_started")[0]
+    assert _events(session, "smtp_connection") == []
     assert connection["source_ip"] == "192.0.2.10"
     assert connection["source_port"] == 54321
 
@@ -195,9 +196,12 @@ def test_connection_lost_reports_envelope_as_plain_strings(session):
     session.connectionLost(None)
     session.test_transport.connected = False
 
-    lost = _events(session, "smtp_connection_lost")[0]["data"]
-    assert lost["sender"] == "a@b.c"
-    assert lost["recipients"] == ["v@x.y"]
+    closed = _events(session, "connection_closed")
+    assert len(closed) == 1
+    assert closed[0]["data"]["sender"] == "a@b.c"
+    assert closed[0]["data"]["recipients"] == ["v@x.y"]
+    assert closed[0]["data"]["status"] == "closed"
+    assert _events(session, "smtp_connection_lost") == []
     assert session.honeypot.connections == []
 
 
@@ -263,7 +267,7 @@ def test_real_session_over_a_socket():
                     break
                 replies.append(line.decode())
         deadline = time.monotonic() + 3
-        while time.monotonic() < deadline and not any(e["event_type"] == "smtp_connection_lost" for e in events):
+        while time.monotonic() < deadline and not any(e["event_type"] == "connection_closed" for e in events):
             time.sleep(0.02)
     finally:
         honeypot.stop()

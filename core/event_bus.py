@@ -1,8 +1,10 @@
 import json
 import logging
 import os
+import queue
 import sqlite3
 import threading
+import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -29,6 +31,16 @@ class EventBus:
     """
 
     MAX_EVENTS = 1000
+    # Rows waiting to be written. When the queue is full, further events are
+    # still delivered to subscribers and plugins but are not persisted.
+    WRITE_QUEUE_SIZE = 20000
+    # A batch is committed when it reaches this many rows or this many seconds
+    # after its first row was queued, whichever comes first.
+    WRITE_BATCH_SIZE = 1000
+    WRITE_BATCH_SECONDS = 0.05
+    # Event IDs are reserved in the database in blocks of this size, so an ID
+    # that was handed out is never issued again, even after a crash.
+    ID_RESERVATION_BLOCK = 1000
 
     def __init__(
         self,
@@ -50,6 +62,19 @@ class EventBus:
         # the writer, so slow analytics queries cannot delay event capture.
         self._read_conn: Optional[sqlite3.Connection] = None
         self._read_lock = threading.Lock()
+        # Persistence is batched. ``publish`` reserves the event ID and queues
+        # the row; one writer thread commits queued rows together, so a burst
+        # of events costs one transaction instead of one per event.
+        self._id_lock = threading.Lock()
+        self._next_id = 1
+        self._id_ceiling = 0
+        self._pending: queue.Queue[Optional[tuple]] = queue.Queue(maxsize=self.WRITE_QUEUE_SIZE)
+        self._write_state = threading.Condition()
+        self._queued_count = 0
+        self._written_count = 0
+        self._flush_now = threading.Event()
+        self._writer: Optional[threading.Thread] = None
+        self._last_overflow_log = 0.0
         proxy_values = trusted_proxy_cidrs
         if proxy_values is None:
             proxy_values = os.getenv("EVENT_TRUSTED_PROXY_CIDRS", "").split(",")
@@ -68,6 +93,9 @@ class EventBus:
         Creates parent directories, connects with WAL mode, and creates the
         events table and indexes if they don't exist.
         """
+        # A store may be initialized again, for example on reopen. Rows queued
+        # for the previous connection are written to it first.
+        self._stop_writer()
         try:
             # Create parent directories if needed
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
@@ -144,11 +172,173 @@ class EventBus:
 
             self._conn.commit()
             self._read_conn = sqlite3.connect(db_path, check_same_thread=False)
+            self._start_writer()
             self.logger.info(f"SQLite event persistence initialized at {db_path}")
         except Exception as e:
             self.logger.error(f"Failed to initialize SQLite event persistence: {e}")
             self._conn = None
             self._read_conn = None
+
+    _INSERT_EVENT = (
+        "INSERT INTO events (id, timestamp, honeypot_id, honeypot_type, protocol, event_type, "
+        "severity, source_ip, source_port, session_id, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+
+    def _reserve_id_block(self, conn: sqlite3.Connection, first_free: int) -> None:
+        """Record in the database that IDs up to a new ceiling may be in use.
+
+        SQLite never issues an AUTOINCREMENT ID at or below the stored
+        sequence value. Raising it ahead of use means that IDs handed to
+        subscribers and plugins before a crash are skipped after a restart
+        instead of being given to different events.
+        """
+        ceiling = first_free - 1 + self.ID_RESERVATION_BLOCK
+        updated = conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'events'", (ceiling,)).rowcount
+        if not updated:
+            conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('events', ?)", (ceiling,))
+        conn.commit()
+        self._id_ceiling = ceiling
+
+    def _stop_writer(self) -> None:
+        """Write everything queued so far and stop the writer thread."""
+        with self._id_lock:
+            writer = self._writer
+            self._writer = None
+            if writer is not None:
+                # Queued under the ID lock, so no row can follow the stop
+                # marker and a clean shutdown loses no event.
+                self._pending.put(None)
+        if writer is not None:
+            writer.join(timeout=30)
+
+    def _start_writer(self) -> None:
+        """Seed the ID counter from the store and start the writer thread."""
+        conn = self._conn
+        if conn is None:
+            return
+        stored = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'events'").fetchone()
+        highest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+        with self._id_lock:
+            self._next_id = max(stored[0] if stored else 0, highest) + 1
+            self._reserve_id_block(conn, self._next_id)
+        self._flush_now.clear()
+        self._writer = threading.Thread(target=self._write_loop, name="event-writer", daemon=True)
+        self._writer.start()
+
+    def _write_loop(self) -> None:
+        """Commit queued rows in batches until the stop marker arrives."""
+        while True:
+            row = self._pending.get()
+            if row is None:
+                return
+            batch = [row]
+            # Give a burst a moment to accumulate unless a reader is waiting.
+            deadline = time.monotonic() + self.WRITE_BATCH_SECONDS
+            stop = False
+            while len(batch) < self.WRITE_BATCH_SIZE:
+                remaining = deadline - time.monotonic()
+                try:
+                    if self._flush_now.is_set() or remaining <= 0:
+                        row = self._pending.get_nowait()
+                    else:
+                        row = self._pending.get(timeout=min(remaining, 0.005))
+                except queue.Empty:
+                    if self._flush_now.is_set() or remaining <= 0:
+                        break
+                    continue
+                if row is None:
+                    stop = True
+                    break
+                batch.append(row)
+            self._write_batch(batch)
+            if stop:
+                return
+
+    def _write_batch(self, batch: List[tuple]) -> None:
+        """Insert a batch of rows and update the rollups in one transaction."""
+        try:
+            with self._db_lock:
+                conn = self._conn
+                if conn is None:
+                    raise EventBusError("event store is closed")
+                try:
+                    conn.executemany(self._INSERT_EVENT, batch)
+                    # Rows are queued in ID order, so the batch covers one
+                    # range of IDs that no other batch contains.
+                    id_range = (batch[0][0], batch[-1][0])
+                    conn.execute(  # nosec B608
+                        self._ACTIVITY_ROLLUP_UPSERT.format(where="id >= ? AND id <= ?"), id_range
+                    )
+                    conn.execute(  # nosec B608
+                        self._CREDENTIAL_ROLLUP_UPSERT.format(where="id >= ? AND id <= ?"), id_range
+                    )
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+        except Exception as e:
+            for _ in batch:
+                monitoring.record_persist_failure()
+            self.logger.error(f"Failed to persist {len(batch)} events to SQLite: {e}")
+        finally:
+            with self._write_state:
+                self._written_count += len(batch)
+                if self._written_count >= self._queued_count:
+                    self._flush_now.clear()
+                self._write_state.notify_all()
+
+    def flush(self, timeout: float = 10.0) -> bool:
+        """Wait until every event published so far has been written.
+
+        Returns False when the writer did not catch up within ``timeout``.
+        """
+        with self._write_state:
+            target = self._queued_count
+            if self._written_count >= target:
+                return True
+            self._flush_now.set()
+            return self._write_state.wait_for(lambda: self._written_count >= target, timeout=timeout)
+
+    def _queue_row(self, enriched: Dict[str, Any]) -> Optional[int]:
+        """Reserve the event ID and queue the row. Returns None when the store is closed."""
+        with self._id_lock:
+            if self._conn is None or self._writer is None:
+                return None
+            if self._next_id > self._id_ceiling:
+                with self._db_lock:
+                    if self._conn is None:
+                        return None
+                    self._reserve_id_block(self._conn, self._next_id)
+            event_id = self._next_id
+            self._next_id += 1
+            row = (
+                event_id,
+                enriched["timestamp"],
+                enriched["honeypot_id"],
+                enriched["honeypot_type"],
+                enriched["protocol"],
+                enriched["event_type"],
+                enriched["severity"],
+                enriched["source_ip"],
+                enriched["source_port"],
+                enriched["session_id"],
+                json.dumps(enriched["data"]),
+            )
+            # Queued under the ID lock so that queue order equals ID order.
+            try:
+                self._pending.put_nowait(row)
+            except queue.Full:
+                monitoring.record_persist_failure()
+                now = time.monotonic()
+                if now - self._last_overflow_log >= 5:
+                    self._last_overflow_log = now
+                    self.logger.error(
+                        "Event write queue is full (%d rows); events are not being persisted", self.WRITE_QUEUE_SIZE
+                    )
+                return event_id
+            with self._write_state:
+                self._queued_count += 1
+        return event_id
 
     # Events counted by credential analytics. Kept as one literal so that the
     # partial index and the query use an identical predicate.
@@ -215,6 +405,7 @@ class EventBus:
 
     def rebuild_rollups(self) -> None:
         """Recompute the rollups after events were written without ``publish``."""
+        self.flush()
         with self._db_lock:
             if self._conn is None:
                 return
@@ -286,6 +477,8 @@ class EventBus:
 
     def _fetch(self, sql: str, params: Any = ()) -> tuple:
         """Run a read query on the read connection and return (rows, column names)."""
+        # Queries must see every event that was published before them.
+        self.flush()
         with self._read_lock:
             conn = self._read_conn
             if conn is None:
@@ -354,37 +547,11 @@ class EventBus:
         event_id: Optional[int] = None
         if self._conn is not None:
             try:
-                with self._db_lock:
-                    # Re-check under the lock: close() may have run on another thread.
-                    conn = self._conn
-                    if conn is None:
-                        raise EventBusError("event store is closed")
-                    cursor = conn.execute(
-                        """INSERT INTO events
-                           (timestamp, honeypot_id, honeypot_type, protocol, event_type,
-                            severity, source_ip, source_port, session_id, data)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (
-                            enriched["timestamp"],
-                            enriched["honeypot_id"],
-                            enriched["honeypot_type"],
-                            enriched["protocol"],
-                            enriched["event_type"],
-                            enriched["severity"],
-                            enriched["source_ip"],
-                            enriched["source_port"],
-                            enriched["session_id"],
-                            json.dumps(enriched["data"]),
-                        ),
-                    )
-                    event_id = cursor.lastrowid
-                    conn.execute(self._ACTIVITY_ROLLUP_UPSERT.format(where="id = ?"), (event_id,))  # nosec B608
-                    conn.execute(self._CREDENTIAL_ROLLUP_UPSERT.format(where="id = ?"), (event_id,))  # nosec B608
-                    conn.commit()
+                event_id = self._queue_row(enriched)
             except Exception as e:
                 monitoring.record_persist_failure()
-                self.logger.error(f"Failed to persist event to SQLite: {e}")
-        else:
+                self.logger.error(f"Failed to queue event for persistence: {e}")
+        if event_id is None:
             with self._lock:
                 self._counter += 1
                 event_id = self._counter
@@ -1370,6 +1537,7 @@ class EventBus:
             # stops after a few hundred rows instead of grouping every event.
             recent: List[str] = []
             seen: Set[str] = set()
+            self.flush()
             with self._read_lock:
                 if self._read_conn is None:
                     raise EventBusError("event store is not available")
@@ -1439,6 +1607,7 @@ class EventBus:
         """
         if self._conn is None or (retention_days <= 0 and max_rows <= 0):
             return 0
+        self.flush()
         removed = 0
         try:
             with self._db_lock:
@@ -1503,7 +1672,8 @@ class EventBus:
             self._init_db(self._db_path)
 
     def close(self) -> None:
-        """Close the SQLite connection if open."""
+        """Write pending events and close the SQLite connections if open."""
+        self._stop_writer()
         # Hold the database lock so no other thread is inside a statement on the
         # connection while it is closed. Closing concurrently crashes the process.
         with self._read_lock:
@@ -1517,6 +1687,10 @@ class EventBus:
         with self._db_lock:
             if self._conn is not None:
                 try:
+                    # Return the unused part of the reserved block so that IDs
+                    # stay dense across clean restarts.
+                    self._conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'events'", (self._next_id - 1,))
+                    self._conn.commit()
                     self._conn.close()
                 except Exception as e:
                     self.logger.error(f"Failed to close SQLite connection: {e}")

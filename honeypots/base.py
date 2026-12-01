@@ -18,12 +18,6 @@ SEVERITY_MAP: Dict[str, str] = {
     "config_updated": "low",
     "connection_started": "low",
     "connection_closed": "low",
-    "mysql_connection": "low",
-    "mysql_connection_lost": "low",
-    "smtp_connection": "low",
-    "smtp_connection_lost": "low",
-    "telnet_connection": "low",
-    "telnet_connection_lost": "low",
     # Routine protocol activity
     "dns_query": "low",
     "http_request": "low",
@@ -204,10 +198,12 @@ class BaseHoneypot(ABC):
         self.log_event("connection_started", connection)
         return connection_id
 
-    def _release(self, connection: Dict[str, Any]) -> None:
+    def _release(self, connection: Dict[str, Any], details: Optional[Dict[str, Any]] = None) -> None:
         connection["status"] = "closed"
         connection["end_time"] = datetime.now(timezone.utc).isoformat()
-        self.log_event("connection_closed", connection)
+        # One event marks the end of a connection. Anything a protocol learned
+        # during the session travels with it instead of in a second event.
+        self.log_event("connection_closed", {**(details or {}), **connection})
 
     def remove_connection(self, connection_id: int) -> None:
         """Remove a connection from the tracking list."""
@@ -220,8 +216,12 @@ class BaseHoneypot(ABC):
                 return
         self._release(connection)
 
-    def close_connection(self, client_info: Optional[Dict[str, Any]]) -> None:
-        """Release the connection that ``add_connection`` registered for *client_info*."""
+    def close_connection(self, client_info: Optional[Dict[str, Any]], details: Optional[Dict[str, Any]] = None) -> None:
+        """Release the connection that ``add_connection`` registered for *client_info*.
+
+        *details* are protocol-specific facts about the finished session, added
+        to the ``connection_closed`` event.
+        """
         session_id = (client_info or {}).get("session_id")
         if not session_id:
             return
@@ -232,7 +232,7 @@ class BaseHoneypot(ABC):
                     break
             else:
                 return
-        self._release(connection)
+        self._release(connection, details)
 
     def get_connections(self) -> List[Dict[str, Any]]:
         """Get all current connections."""

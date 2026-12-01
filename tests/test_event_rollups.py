@@ -160,6 +160,7 @@ def test_credential_counts_equal_a_direct_count(filled, start_offset, duration):
 
 
 def _rollup_snapshot(bus):
+    bus.flush()
     connection = bus._conn
     return (
         connection.execute("SELECT * FROM activity_rollup ORDER BY 1, 2, 3, 4").fetchall(),
@@ -174,6 +175,7 @@ def test_rollups_stay_exact_after_pruning(tmp_path):
             bus.publish(event)
 
         # The bus adds its own brute-force events, so the stored total is read back.
+        bus.flush()
         stored = bus._conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
         removed = bus.prune(max_rows=150)
         after_prune = _rollup_snapshot(bus)

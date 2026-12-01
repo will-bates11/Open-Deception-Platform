@@ -288,7 +288,6 @@ class MySQLProtocol(Protocol):
 
     def connectionLost(self, reason):
         """Handle connection loss."""
-        self.honeypot.log_event("mysql_connection_lost", dict(self.client_info or {}))
         self.honeypot.close_connection(self.client_info)
 
 
@@ -383,7 +382,6 @@ class MySQLHoneypot(BaseHoneypot):
     def handle_connection(self, client_info: Dict[str, Any]) -> None:
         """Handle a new connection to the honeypot."""
         self.add_connection(client_info)
-        self.log_event("mysql_connection", client_info)
 
     def _get_current_timestamp(self):
         """Get current timestamp."""

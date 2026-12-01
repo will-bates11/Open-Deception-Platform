@@ -93,6 +93,7 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
     def test_publish_persists_to_sqlite(self):
         """Published event should be stored in the events table."""
         self.event_bus.publish(self._make_event())
+        self.event_bus.flush()
 
         conn = sqlite3.connect(self.db_path)
         rows = conn.execute("SELECT * FROM events").fetchall()
@@ -103,6 +104,7 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
     def test_publish_serialises_data_as_json(self):
         """The data column should contain JSON-serialised data."""
         self.event_bus.publish(self._make_event(data={"key": "value", "num": 42}))
+        self.event_bus.flush()
 
         conn = sqlite3.connect(self.db_path)
         row = conn.execute("SELECT data FROM events").fetchone()
@@ -125,6 +127,7 @@ class TestEventBusSQLitePersistence(unittest.TestCase):
                 session_id="sess-abc",
             )
         )
+        self.event_bus.flush()
 
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
@@ -476,7 +479,7 @@ class TestEventBusSQLiteErrorHandling(unittest.TestCase):
     """Test that SQLite errors don't break the EventBus."""
 
     def test_publish_survives_sqlite_failure(self):
-        """If SQLite insert fails, publish should still return the event."""
+        """If the SQLite insert fails, publish still returns the event."""
         tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
         db_path = tmp.name
         tmp.close()
@@ -500,8 +503,10 @@ class TestEventBusSQLiteErrorHandling(unittest.TestCase):
             }
         )
         self.assertIsNotNone(result)
-        # An event that could not be persisted has no stable identifier.
-        self.assertIsNone(result["id"])
+        # The identifier is reserved before the write is attempted, so the
+        # event keeps it for subscribers even though the write then fails.
+        self.assertIsNotNone(result["id"])
+        self.assertTrue(bus.flush())
         self.assertEqual(bus.event_count, 1)
 
         bus.close()

@@ -161,10 +161,18 @@ def test_reactor_honeypots_release_connections(honeypot_class, asset_type):
     finally:
         honeypot.stop()
 
-    assert _count(events, "connection_started") == _count(events, "connection_closed")
-    started = {event["session_id"] for event in events if event["event_type"] == "connection_started"}
-    lost = {event["session_id"] for event in events if event["event_type"] == f"{asset_type}_connection_lost"}
-    assert lost == started
+    # Exactly one start and one end event per connection, sharing a session.
+    # The readiness probe above adds connections of its own to the five clients.
+    started = [event["session_id"] for event in events if event["event_type"] == "connection_started"]
+    closed = [event["session_id"] for event in events if event["event_type"] == "connection_closed"]
+    assert len(started) >= 5
+    assert len(set(started)) == len(started)
+    assert sorted(closed) == sorted(started)
+    assert _count(events, f"{asset_type}_connection") == 0
+    assert _count(events, f"{asset_type}_connection_lost") == 0
+    for event in events:
+        if event["event_type"] in ("connection_started", "connection_closed"):
+            assert event["protocol"] == asset_type
 
 
 def _can_connect(port: int) -> bool:

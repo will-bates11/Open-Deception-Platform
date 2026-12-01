@@ -20,6 +20,19 @@ Proxy headers are ignored by default. Set `EVENT_TRUSTED_PROXY_CIDRS` to a comma
 
 ## Storage and query performance
 
+### Write path
+
+`EventBus.publish` reserves the event ID, queues the row, and returns. One writer thread commits queued rows together, when 1,000 rows are waiting or 50 milliseconds after the first of them was queued, so a burst of events costs a few transactions instead of one per event.
+
+- The ID that `publish` returns is the ID the row is stored under. IDs are reserved in the database in blocks of 1,000 before they are handed out, so after a crash the IDs that subscribers or plugins already received are skipped and never given to another event. A clean shutdown returns the unused part of the block.
+- A query waits for the events published before it, so a read always sees what was just written.
+- On shutdown every queued row is written before the store closes.
+- The queue holds 20,000 rows. If it is full, further events are still delivered to the event stream and to plugins but are not stored; each one is counted in `honeypot_event_persist_failures_total` and the condition is logged.
+
+### Connection events
+
+Each connection produces exactly one `connection_started` and one `connection_closed` event, with the protocol in the `protocol` field and a shared `session_id`. Details a protocol collected during the session, such as the SMTP envelope, are part of the `connection_closed` data. The former `mysql_connection`, `smtp_connection`, `telnet_connection`, and matching `_connection_lost` events repeated the same information and are no longer emitted.
+
 Events are stored in SQLite with the timestamp as canonical UTC text, so every endpoint compares time bounds the same way and range filters use the timestamp index.
 
 Two summary tables are maintained in the same transaction as each event and are recomputed for the affected hours when retention removes events:
@@ -33,29 +46,32 @@ Results from the summary tables equal a count over the events. A range that star
 
 `python scripts/benchmark_event_queries.py` builds a temporary store with a synthetic history and reports query latency. With 500,000 events from 20,000 sources over 29 days on a development container:
 
-| Query | Latency |
+| Query | Result |
 | --- | ---: |
-| Dashboard activity, 1h | 1.8 ms |
-| Dashboard activity, 24h | 25.5 ms |
-| Dashboard activity, 7d | 70.2 ms |
-| Dashboard activity, 30d | 82.1 ms |
-| Count, last 24h | 0.6 ms |
-| Count, high severity last 24h | 0.2 ms |
-| Alerts page, unfiltered | 0.9 ms |
-| Alerts page, high severity last 24h | 1.8 ms |
-| Alerts page, deep offset | 21.5 ms |
-| Alert search page with totals, all time | 106.1 ms |
-| Alert search page with totals, last 24h | 10.8 ms |
-| Alert text search, all time | 120.3 ms |
-| Asset activity, last 24h | 32.4 ms |
-| Asset activity, all time | 69.7 ms |
-| Credential analytics, all time | 120.7 ms |
-| Credential analytics, last 24h | 36.0 ms |
-| Credential analytics, last 30d | 130.5 ms |
-| Source analytics, all time | 137.0 ms |
-| Source analytics, last 24h | 44.9 ms |
+| Dashboard activity, 1h | 2.1 ms |
+| Dashboard activity, 24h | 25.9 ms |
+| Dashboard activity, 7d | 77.5 ms |
+| Dashboard activity, 30d | 101.8 ms |
+| Count, last 24h | 0.7 ms |
+| Count, high severity last 24h | 0.3 ms |
+| Alerts page, unfiltered | 1.5 ms |
+| Alerts page, high severity last 24h | 2.6 ms |
+| Alerts page, deep offset | 28.3 ms |
+| Alert search page with totals, all time | 107.6 ms |
+| Alert search page with totals, last 24h | 11.7 ms |
+| Alert text search, all time | 119.4 ms |
+| Asset activity, last 24h | 31.3 ms |
+| Asset activity, all time | 70.3 ms |
+| Credential analytics, all time | 124.4 ms |
+| Credential analytics, last 24h | 37.2 ms |
+| Credential analytics, last 30d | 127.5 ms |
+| Source analytics, all time | 110.7 ms |
+| Source analytics, last 24h | 37.9 ms |
 | Session analytics | 0.8 ms |
-| Publish during 30d aggregation, median | 0.2 ms |
-| Publish during 30d aggregation, worst | 2.2 ms |
+| Publish during 30d aggregation, median | 0.0 ms |
+| Publish during 30d aggregation, worst | 0.3 ms |
+| Sustained publish, accepted | 22022 events/s |
+| Sustained publish, durable | 21335 events/s |
+| Sustained publish, mean per event | 45 us |
 
-The last two rows are the latency of publishing an event while a 30-day aggregation runs on another thread. Readers use their own connection, so capture does not wait for queries.
+The publish rows measure the write path. Latency is taken while a 30-day aggregation runs on another thread; readers use their own connection, so capture does not wait for queries. The sustained rows are four threads publishing 20,000 events in total: accepted is the rate at which `publish` returned, and durable includes the time until the last event was committed. Before writes were batched the same run reached about 2,460 events per second at about 400 microseconds per event.

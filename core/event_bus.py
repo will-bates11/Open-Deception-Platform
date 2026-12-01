@@ -586,6 +586,130 @@ class EventBus:
             self.logger.error(f"Failed to query SQLite for events: {e}")
             return []
 
+    _SEVERITY_RANK_SQL = (
+        "CASE severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END"
+    )
+    _SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+    _SEARCH_COLUMNS = ("event_type", "REPLACE(event_type, '_', ' ')", "source_ip", "session_id", "honeypot_id")
+
+    def search_events(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        search: Optional[str] = None,
+        order: str = "newest",
+        **filters: Any,
+    ) -> Dict[str, Any]:
+        """Return one page of matching events together with totals for the whole match.
+
+        Args:
+            limit: Maximum number of events in the page.
+            offset: Number of matching events to skip.
+            search: Case-insensitive text matched against event type, source
+                address, session ID, and asset ID.
+            order: ``newest`` (default), ``oldest``, or ``severity`` (most severe
+                first, newest first within a severity).
+            **filters: The exact-match and time filters accepted by ``get_events``.
+
+        Returns:
+            Dict with ``events`` (the page), ``total`` (all matching events),
+            ``high_priority`` (matching high and critical events), and
+            ``unique_sources`` (distinct source addresses among the matches).
+        """
+        empty = {"events": [], "total": 0, "high_priority": 0, "unique_sources": 0}
+        needle = (search or "").strip().lower()
+        source_ip = filters.get("source_ip")
+        if source_ip is not None:
+            filters["source_ip"] = normalize_ip(source_ip)
+            if not filters["source_ip"]:
+                return empty
+
+        if self._conn is None:
+            events = self.get_events(limit=self.MAX_EVENTS, **filters)
+            if needle:
+                events = [
+                    event
+                    for event in events
+                    if any(
+                        needle in str(value or "").lower()
+                        for value in (
+                            event.get("event_type"),
+                            str(event.get("event_type") or "").replace("_", " "),
+                            event.get("source_ip"),
+                            event.get("session_id"),
+                            event.get("honeypot_id"),
+                        )
+                    )
+                ]
+            if order == "oldest":
+                events.reverse()
+            elif order == "severity":
+                events.sort(key=lambda event: -self._SEVERITY_RANK.get(str(event.get("severity")), 0))
+            return {
+                "events": events[offset : offset + limit],
+                "total": len(events),
+                "high_priority": sum(1 for event in events if event.get("severity") in ("high", "critical")),
+                "unique_sources": len({event.get("source_ip") for event in events if event.get("source_ip")}),
+            }
+
+        conditions: list = []
+        params: list = []
+        for column in (
+            "honeypot_id",
+            "event_type",
+            "honeypot_type",
+            "protocol",
+            "severity",
+            "source_ip",
+            "source_port",
+            "session_id",
+        ):
+            value = filters.get(column)
+            if value:
+                conditions.append(f"{column} = ?")
+                params.append(value)
+        if not self._time_conditions(filters.get("time_from"), filters.get("time_to"), conditions, params):
+            return empty
+        if needle:
+            # Escape LIKE wildcards so the text is matched literally.
+            pattern = "%" + needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            conditions.append(
+                "(" + " OR ".join(f"LOWER({column}) LIKE ? ESCAPE '\\'" for column in self._SEARCH_COLUMNS) + ")"
+            )
+            params.extend([pattern] * len(self._SEARCH_COLUMNS))
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        ordering = {
+            "oldest": "id ASC",
+            "severity": f"{self._SEVERITY_RANK_SQL} DESC, id DESC",
+        }.get(order, "id DESC")
+        try:
+            rows, columns = self._fetch(  # nosec B608
+                f"SELECT * FROM events{where} ORDER BY {ordering} LIMIT ? OFFSET ?", (*params, limit, offset)
+            )
+            total, high_priority, unique_sources = self._fetch(  # nosec B608
+                "SELECT COUNT(*), COALESCE(SUM(severity IN ('high', 'critical')), 0), "
+                f"COUNT(DISTINCT NULLIF(source_ip, '')) FROM events{where}",
+                params,
+            )[0][0]
+        except Exception as e:
+            self.logger.error(f"Failed to search events in SQLite: {e}")
+            raise EventBusError("Failed to search persisted events") from e
+
+        events = []
+        for row in rows:
+            event = dict(zip(columns, row))
+            try:
+                event["data"] = json.loads(event["data"]) if event.get("data") else {}
+            except (json.JSONDecodeError, TypeError):
+                event["data"] = {}
+            events.append(normalize_event(event, trusted_proxies=self._trusted_proxies))
+        return {
+            "events": events,
+            "total": total,
+            "high_priority": high_priority,
+            "unique_sources": unique_sources,
+        }
+
     def subscribe(self, callback: Callable[[Dict[str, Any]], None]) -> None:
         """Register a callback for real-time event notifications.
 

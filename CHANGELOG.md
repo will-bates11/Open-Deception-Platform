@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
+- `GET /alerts` accepts `q` (text search over event type, source address, session, and asset) and `sort` (`newest`, `oldest`, `severity`), and returns a `summary` with the number of high-priority events and unique sources among all matching events
 - User management: `GET /users`, `POST /users`, `PUT /users/{username}/password`, `POST /users/{username}/activate|deactivate`, and `POST /auth/password`, with matching `users` and `passwd` CLI commands and an offline `scripts/reset_password.py`
 - Event retention by age (`EVENT_RETENTION_DAYS`) and row count (`EVENT_MAX_ROWS`), applied at startup and hourly; both are off by default
 - Metrics `honeypot_event_store_rows`, `honeypot_event_store_bytes`, and `honeypot_event_persist_failures_total`
@@ -53,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- The alert investigation page applies severity, protocol, search, and sort on the server, so filters cover the whole selected range instead of the newest 500 events; its summary tiles show totals for all matching events, and a notice states when more events match than are loaded
 - Analytics table columns can be sorted from the keyboard (Enter or Space); CSV exports are UTF-8 with a byte order mark and use ISO 8601 timestamps
 - Dashboard analytics requests encode their time bound, so a timestamp with a `+00:00` offset is no longer corrupted in the query string
 - The CLI prints the API error message and exits with status 1 instead of a traceback, lists the listener of each asset, and no longer forces `host: 0.0.0.0` on deployments

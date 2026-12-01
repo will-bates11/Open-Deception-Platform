@@ -29,7 +29,7 @@ Budget increases require the same review as a baseline change. The pull request 
 
 | Limit | Change | Reason |
 | --- | --- | --- |
-| `javascriptGzipBytes` | 192000 to 192500 | Resolving the API address at runtime (so one container image serves every environment) and encoding analytics time bounds add about 70 gzip bytes. The previous limit left no headroom above the measured bundle, and the search for unused exports found none that the bundler does not already remove. User impact is under 0.05 percent of the download. Reducing the initial download through route-level code splitting is tracked in issue #114. |
+| `javascriptGzipBytes` | 192000 to 195000 | The limit was set at the measured size of the bundle, so every functional change failed it: runtime API address resolution, safe CSV export, keyboard sorting, and server-side alert filtering together add about 650 gzip bytes. A search for unused exports found none that the bundler does not already remove, and the remaining weight is the framework and charting dependencies. The new limit leaves about 1.2 percent of headroom. Reducing what the first page load downloads through route-level code splitting, and budgeting the initial chunk separately, is tracked in issue #114. |
 
 ## Production smoke policy
 

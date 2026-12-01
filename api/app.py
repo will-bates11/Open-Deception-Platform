@@ -1115,9 +1115,19 @@ def get_alerts(
     source_ip: Optional[str] = Query(default=None, max_length=45, description="Filter by source IP address"),
     source_port: Optional[int] = Query(default=None, ge=1, le=65535, description="Filter by source port"),
     session_id: Optional[str] = Query(default=None, max_length=100, description="Filter by session ID"),
+    q: Optional[str] = Query(
+        default=None,
+        max_length=200,
+        description="Text matched against event type, source address, session ID, and asset ID",
+    ),
+    sort: Literal["newest", "oldest", "severity"] = Query(default="newest", description="Result order"),
     user: Dict = Depends(require_alerts_read),
 ):
-    """Get recent alerts/events with optional filtering."""
+    """Get recent alerts/events with optional filtering.
+
+    ``total`` and ``summary`` describe every event that matches the filters,
+    not only the returned page.
+    """
     known_types = set(HoneypotFactory._honeypot_classes)
     for parameter, value in (("honeypot_type", honeypot_type), ("protocol", protocol)):
         if value is not None and value.lower() not in known_types:
@@ -1143,17 +1153,19 @@ def get_alerts(
         )
         if honeypot_id:
             event_filters["honeypot_id"] = honeypot_id
-        events = [
-            event_for_role(event, user.get("role")) for event in orchestrator.event_bus.get_events(**event_filters)
-        ]
-        count_filters = {key: value for key, value in event_filters.items() if key not in {"limit", "offset"}}
+        result = orchestrator.event_bus.search_events(search=q, order=sort, **event_filters)
+        events = [event_for_role(event, user.get("role")) for event in result["events"]]
         return {
             "success": True,
             "message": "Alerts retrieved successfully",
             "data": {
                 "alerts": events,
                 "count": len(events),
-                "total": orchestrator.event_bus.count_events(**count_filters),
+                "total": result["total"],
+                "summary": {
+                    "high_priority": result["high_priority"],
+                    "unique_sources": result["unique_sources"],
+                },
             },
         }
     except Exception as e:

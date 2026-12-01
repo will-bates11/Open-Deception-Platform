@@ -1,7 +1,7 @@
 {
   "bundle": {
     "javascriptBytes": 655000,
-    "javascriptGzipBytes": 192500,
+    "javascriptGzipBytes": 195000,
     "cssBytes": 88000,
     "cssGzipBytes": 16000,
     "totalAssetBytes": 745000

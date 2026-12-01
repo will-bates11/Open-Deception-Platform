@@ -48,7 +48,12 @@ def _configure_orchestrator(mock_orchestrator) -> None:
     mock_orchestrator.update_asset_config.return_value = {"id": "asset-1", "port": 8081}
     mock_orchestrator.control_asset.return_value = {"id": "asset-1", "status": "running"}
     mock_orchestrator.plugin_manager.get_plugins.return_value = []
-    mock_orchestrator.event_bus.get_events.return_value = []
+    mock_orchestrator.event_bus.search_events.return_value = {
+        "events": [],
+        "total": 0,
+        "high_priority": 0,
+        "unique_sources": 0,
+    }
     mock_orchestrator.event_bus.event_count = 0
     mock_orchestrator.event_bus.count_events.return_value = 0
     mock_orchestrator.event_bus.has_persistent_storage = False
@@ -125,7 +130,12 @@ def test_alert_payload_secrets_are_redacted_for_viewers(client):
     }
     with patch("api.app.orchestrator") as mock_orchestrator:
         _configure_orchestrator(mock_orchestrator)
-        mock_orchestrator.event_bus.get_events.return_value = [event]
+        mock_orchestrator.event_bus.search_events.return_value = {
+            "events": [event],
+            "total": 1,
+            "high_priority": 0,
+            "unique_sources": 1,
+        }
 
         _set_role("viewer")
         viewer_event = client.get("/alerts").json()["data"]["alerts"][0]

@@ -50,6 +50,10 @@ function readSavedViews() {
   }
 }
 
+// Rows loaded into the page per request. The API reports the full match count,
+// which the page shows together with a notice when rows are withheld.
+const LOADED_EVENT_LIMIT = 500;
+
 export default function AlertList({ role = 'viewer' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [alerts, setAlerts] = useState([]);
@@ -61,6 +65,8 @@ export default function AlertList({ role = 'viewer' }) {
   const [paused, setPaused] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [savedViews, setSavedViews] = useState(readSavedViews);
+  const [totals, setTotals] = useState(null);
+  const [knownProtocols, setKnownProtocols] = useState([]);
 
   const query = searchParams.get('q') || '';
   const severity = searchParams.get('severity') || 'all';
@@ -83,14 +89,39 @@ export default function AlertList({ role = 'viewer' }) {
     }, { replace });
   }, [setSearchParams]);
 
+  // Search text is sent to the API after a short pause so typing does not
+  // issue one request per keystroke. The loaded rows are filtered immediately.
+  const [serverQuery, setServerQuery] = useState(query);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setServerQuery(query), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  // Filters are applied by the API, so they cover the whole time range and not
+  // only the rows loaded into the page. The key identifies which filter set a
+  // response belongs to.
+  const filterKey = `${range}|${severity}|${protocol}|${sort}|${serverQuery.trim()}`;
+
   const fetchAlerts = useCallback(async () => {
     setRefreshing(true);
     const rangeMs = RANGES[range];
-    const params = new URLSearchParams({ limit: '500' });
+    const params = new URLSearchParams({ limit: String(LOADED_EVENT_LIMIT) });
     if (rangeMs) params.set('time_from', new Date(Date.now() - rangeMs).toISOString());
+    if (severity !== 'all') params.set('severity', severity);
+    if (protocol !== 'all') params.set('protocol', protocol);
+    if (sort !== 'newest') params.set('sort', sort);
+    if (serverQuery.trim()) params.set('q', serverQuery.trim());
     try {
       const result = await apiFetch(`/alerts?${params}`);
-      setAlerts(Array.isArray(result.data?.alerts) ? result.data.alerts : []);
+      const loaded = Array.isArray(result.data?.alerts) ? result.data.alerts : [];
+      setAlerts(loaded);
+      setKnownProtocols((current) => [...new Set([...current, ...loaded.map(protocolFor)])].sort());
+      setTotals({
+        key: filterKey,
+        total: Number.isFinite(result.data?.total) ? result.data.total : loaded.length,
+        highPriority: result.data?.summary?.high_priority,
+        uniqueSources: result.data?.summary?.unique_sources,
+      });
       setError(null);
       setLastUpdated(new Date());
     } catch (requestError) {
@@ -99,7 +130,7 @@ export default function AlertList({ role = 'viewer' }) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [range]);
+  }, [filterKey, protocol, range, serverQuery, severity, sort]);
 
   const fetchAssets = useCallback(async () => {
     try {
@@ -119,7 +150,11 @@ export default function AlertList({ role = 'viewer' }) {
     return () => window.clearInterval(timer);
   }, [fetchAlerts, paused]);
 
-  const protocols = useMemo(() => [...new Set(alerts.map(protocolFor))].sort(), [alerts]);
+  // Keep every protocol seen so far selectable while one protocol is filtered.
+  const protocols = useMemo(
+    () => [...new Set([...knownProtocols, ...alerts.map(protocolFor), ...(protocol !== 'all' ? [protocol] : [])])].sort(),
+    [alerts, knownProtocols, protocol],
+  );
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return alerts
@@ -141,8 +176,17 @@ export default function AlertList({ role = 'viewer' }) {
   const selectedAlert = alerts.find((event) => String(event.id) === selectedId) || null;
   const dataState = getCollectionState({ loading, error, hasData: alerts.length > 0 });
   const canRender = ['ready', 'partial'].includes(dataState.kind);
-  const highCount = filtered.filter((event) => ['critical', 'high'].includes(event.severity)).length;
-  const sourceCount = new Set(filtered.map((event) => event.source_ip).filter(Boolean)).size;
+  // Totals from the API describe every matching event in the range. They apply
+  // when they belong to the current filters and no local-only filter is active.
+  const serverTotals = totals && totals.key === filterKey && serverQuery === query && status === 'all' ? totals : null;
+  const matchingCount = serverTotals ? Math.max(serverTotals.total, filtered.length) : filtered.length;
+  const highCount = serverTotals && Number.isFinite(serverTotals.highPriority)
+    ? serverTotals.highPriority
+    : filtered.filter((event) => ['critical', 'high'].includes(event.severity)).length;
+  const sourceCount = serverTotals && Number.isFinite(serverTotals.uniqueSources)
+    ? serverTotals.uniqueSources
+    : new Set(filtered.map((event) => event.source_ip).filter(Boolean)).size;
+  const truncated = serverTotals && serverTotals.total > alerts.length;
 
   const saveView = () => {
     const saved = {
@@ -185,7 +229,7 @@ export default function AlertList({ role = 'viewer' }) {
       </header>
 
       <section className="investigation-metrics" aria-label="Current investigation summary">
-        <div><BellRing aria-hidden="true" /><span><strong>{filtered.length}</strong><small>Matching events</small></span></div>
+        <div><BellRing aria-hidden="true" /><span><strong>{matchingCount}</strong><small>Matching events</small></span></div>
         <div><ShieldAlert aria-hidden="true" /><span><strong>{highCount}</strong><small>High priority</small></span></div>
         <div><Activity aria-hidden="true" /><span><strong>{sourceCount}</strong><small>Unique sources</small></span></div>
         <div><Wifi aria-hidden="true" /><span><strong>{lastUpdated ? relativeTime(lastUpdated) : 'Pending'}</strong><small>Last synchronized</small></span></div>
@@ -229,6 +273,12 @@ export default function AlertList({ role = 'viewer' }) {
               ))}</tbody>
             </table>
           </div>
+        )}
+
+        {canRender && truncated && (
+          <p className="queue-truncation" role="status">
+            Showing the {sort === 'oldest' ? 'oldest' : sort === 'severity' ? 'highest-priority' : 'newest'} {alerts.length} of {serverTotals.total} matching events. Narrow the filters or the time range to reach the rest.
+          </p>
         )}
 
         {canRender && filtered.length > 0 && <footer className="queue-pagination"><span>Showing {(safePage - 1) * PAGE_SIZE + 1} to {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}</span><div><Button variant="ghost" size="sm" disabled={safePage === 1} onClick={() => updateParams({ page: safePage - 1 })} leadingIcon={<ChevronLeft />}>Previous</Button><span>Page {safePage} of {pageCount}</span><Button variant="ghost" size="sm" disabled={safePage === pageCount} onClick={() => updateParams({ page: safePage + 1 })} trailingIcon={<ChevronRight />}>Next</Button></div></footer>}

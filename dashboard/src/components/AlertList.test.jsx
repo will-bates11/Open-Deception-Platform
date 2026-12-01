@@ -52,6 +52,53 @@ describe('AlertList investigation workflows', () => {
     expect(screen.getByTestId('location-state')).toHaveTextContent('q=203.0.113.10');
   });
 
+  it('applies filters on the server so they cover the whole range', async () => {
+    renderList({ entry: '/alerts?severity=high&protocol=ssh&sort=severity&q=session-7' });
+    await screen.findByRole('button', { name: 'Open authentication failed details' });
+
+    const requested = apiFetchMock.mock.calls.map(([path]) => path).filter((path) => path.startsWith('/alerts'));
+    const params = new URL(requested.at(-1), 'http://api.test').searchParams;
+    expect(params.get('severity')).toBe('high');
+    expect(params.get('protocol')).toBe('ssh');
+    expect(params.get('sort')).toBe('severity');
+    expect(params.get('q')).toBe('session-7');
+    expect(params.get('limit')).toBe('500');
+    expect(params.get('time_from')).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('omits default filters from the request', async () => {
+    renderList();
+    await screen.findByRole('button', { name: 'Open authentication failed details' });
+
+    const params = new URL(apiFetchMock.mock.calls.find(([path]) => path.startsWith('/alerts'))[0], 'http://api.test').searchParams;
+    for (const name of ['severity', 'protocol', 'sort', 'q']) expect(params.has(name)).toBe(false);
+  });
+
+  it('shows totals for the whole match and discloses when rows are withheld', async () => {
+    apiFetchMock.mockImplementation((path) => {
+      if (path.startsWith('/alerts')) {
+        return Promise.resolve({ data: { alerts, total: 19427, summary: { high_priority: 3434, unique_sources: 17213 } } });
+      }
+      return Promise.resolve({ data: { assets: [] } });
+    });
+    renderList();
+    await screen.findByRole('button', { name: 'Open authentication failed details' });
+
+    const summary = screen.getByRole('region', { name: 'Current investigation summary' });
+    expect(summary).toHaveTextContent('19427Matching events');
+    expect(summary).toHaveTextContent('3434High priority');
+    expect(summary).toHaveTextContent('17213Unique sources');
+    expect(screen.getByText(/Showing the newest 2 of 19427 matching events\./)).toBeVisible();
+  });
+
+  it('shows no truncation notice when every matching event is loaded', async () => {
+    renderList();
+    await screen.findByRole('button', { name: 'Open authentication failed details' });
+
+    expect(screen.queryByText(/matching events\. Narrow/)).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Current investigation summary' })).toHaveTextContent('2Matching events');
+  });
+
   it('opens correlated detail, pivots to a session, and restores focus on Escape', async () => {
     const user = userEvent.setup();
     renderList();

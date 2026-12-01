@@ -15,6 +15,11 @@ async def _mock_admin_user():
     return {"username": "admin", "role": "admin", "_token": "mock-token"}
 
 
+def _search_result(events):
+    """Shape returned by EventBus.search_events."""
+    return {"events": events, "total": len(events), "high_priority": 0, "unique_sources": 0}
+
+
 class TestEventBus(unittest.TestCase):
     """Test cases for the EventBus class."""
 
@@ -340,21 +345,23 @@ class TestEventBusWithAlerts(unittest.TestCase):
     def test_get_alerts_endpoint(self, mock_orchestrator):
         """Test GET /alerts returns events."""
         mock_event_bus = MagicMock()
-        mock_event_bus.get_events.return_value = [
-            {
-                "id": 1,
-                "timestamp": "2024-01-01T00:00:00+00:00",
-                "honeypot_id": "ssh-1",
-                "honeypot_type": "ssh",
-                "protocol": "ssh",
-                "event_type": "connection_started",
-                "severity": "low",
-                "source_ip": "192.168.1.1",
-                "source_port": 2222,
-                "session_id": "session-1",
-                "data": {},
-            }
-        ]
+        mock_event_bus.search_events.return_value = _search_result(
+            [
+                {
+                    "id": 1,
+                    "timestamp": "2024-01-01T00:00:00+00:00",
+                    "honeypot_id": "ssh-1",
+                    "honeypot_type": "ssh",
+                    "protocol": "ssh",
+                    "event_type": "connection_started",
+                    "severity": "low",
+                    "source_ip": "192.168.1.1",
+                    "source_port": 2222,
+                    "session_id": "session-1",
+                    "data": {},
+                }
+            ]
+        )
         mock_event_bus.event_count = 1
         mock_event_bus.count_events.return_value = 1
         mock_orchestrator.event_bus = mock_event_bus
@@ -374,9 +381,9 @@ class TestEventBusWithAlerts(unittest.TestCase):
 
     @patch("api.app.orchestrator")
     def test_get_alerts_with_filters(self, mock_orchestrator):
-        """Test GET /alerts passes query params to get_events."""
+        """Test GET /alerts passes query params to the event search."""
         mock_event_bus = MagicMock()
-        mock_event_bus.get_events.return_value = []
+        mock_event_bus.search_events.return_value = _search_result([])
         mock_event_bus.event_count = 0
         mock_event_bus.count_events.return_value = 0
         mock_orchestrator.event_bus = mock_event_bus
@@ -384,7 +391,9 @@ class TestEventBusWithAlerts(unittest.TestCase):
         response = self.client.get("/alerts?limit=10&offset=5&event_type=auth_attempt&honeypot_type=ssh&severity=high")
         self.assertEqual(response.status_code, 200)
 
-        mock_event_bus.get_events.assert_called_once_with(
+        mock_event_bus.search_events.assert_called_once_with(
+            search=None,
+            order="newest",
             limit=10,
             offset=5,
             event_type="auth_attempt",
@@ -402,7 +411,7 @@ class TestEventBusWithAlerts(unittest.TestCase):
     def test_get_alerts_empty(self, mock_orchestrator):
         """Test GET /alerts with no events."""
         mock_event_bus = MagicMock()
-        mock_event_bus.get_events.return_value = []
+        mock_event_bus.search_events.return_value = _search_result([])
         mock_event_bus.event_count = 0
         mock_event_bus.count_events.return_value = 0
         mock_orchestrator.event_bus = mock_event_bus
@@ -774,9 +783,9 @@ class TestAlertsSessionIdFilter(unittest.TestCase):
 
     @patch("api.app.orchestrator")
     def test_get_alerts_with_session_id_filter(self, mock_orchestrator):
-        """Test GET /alerts passes session_id query param to get_events."""
+        """Test GET /alerts passes session_id query param to the event search."""
         mock_event_bus = MagicMock()
-        mock_event_bus.get_events.return_value = []
+        mock_event_bus.search_events.return_value = _search_result([])
         mock_event_bus.event_count = 0
         mock_event_bus.count_events.return_value = 0
         mock_orchestrator.event_bus = mock_event_bus
@@ -784,7 +793,9 @@ class TestAlertsSessionIdFilter(unittest.TestCase):
         response = self.client.get("/alerts?session_id=abc-123")
         self.assertEqual(response.status_code, 200)
 
-        mock_event_bus.get_events.assert_called_once_with(
+        mock_event_bus.search_events.assert_called_once_with(
+            search=None,
+            order="newest",
             limit=50,
             offset=0,
             event_type=None,
@@ -801,13 +812,15 @@ class TestAlertsSessionIdFilter(unittest.TestCase):
     @patch("api.app.orchestrator")
     def test_get_alerts_with_canonical_protocol_and_source_port_filters(self, mock_orchestrator):
         mock_event_bus = MagicMock()
-        mock_event_bus.get_events.return_value = []
+        mock_event_bus.search_events.return_value = _search_result([])
         mock_event_bus.count_events.return_value = 0
         mock_orchestrator.event_bus = mock_event_bus
 
         response = self.client.get("/alerts?protocol=http&source_port=54321")
         self.assertEqual(response.status_code, 200)
-        mock_event_bus.get_events.assert_called_once_with(
+        mock_event_bus.search_events.assert_called_once_with(
+            search=None,
+            order="newest",
             limit=50,
             offset=0,
             event_type=None,

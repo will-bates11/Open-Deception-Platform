@@ -1,0 +1,30 @@
+# Settings that are not secret. Credentials come from the Secret
+# "open-deception-secrets", which is created outside of these manifests.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: open-deception-config
+data:
+  API_ENVIRONMENT: production
+  API_DEBUG: "false"
+  # Origin of the dashboard as browsers see it. Production requires HTTPS.
+  CORS_ORIGINS: https://dashboard.example.com
+  # Address browsers use to reach the API.
+  DASHBOARD_API_URL: https://api.example.com
+  HONEYPOT_BIND_HOST: 0.0.0.0
+  # Custom listener ranges. They must match the ranges that the honeypot
+  # Services and the deception network policy expose.
+  HONEYPOT_TCP_PORT_RANGE: 10000-10009
+  HONEYPOT_UDP_PORT_RANGE: 10000-10009
+  # Keep the event store within the persistent volume.
+  EVENT_RETENTION_DAYS: "30"
+  MAX_ASSETS_GLOBAL: "100"
+  MAX_ASSETS_ADMIN: "100"
+  MAX_ASSETS_VIEWER: "0"
+  MAX_ASSETS_PER_USER: "10"
+  # Admission thresholds, sized for the resource limits of the API pod.
+  ASSET_MAX_CPU_PERCENT: "99"
+  ASSET_MIN_MEMORY_AVAILABLE_MB: "128"
+  ASSET_MIN_DISK_FREE_MB: "256"
+  ASSET_MIN_FILE_DESCRIPTORS: "64"
+  MAX_UNHEALTHY_ASSETS: "0"

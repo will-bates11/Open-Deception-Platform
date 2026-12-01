@@ -69,7 +69,7 @@ Open-Deception-Platform/
   tests/            Test suite
   config/           YAML configuration
   monitoring/       Prometheus and Grafana configuration
-  kubernetes/       Kubernetes manifests
+  kubernetes/       Kubernetes deployment (Kustomize base, monitoring, overlays)
 ```
 
 ### Component Overview
@@ -151,6 +151,18 @@ The Compose stack publishes every built-in honeypot port plus bounded custom TCP
 
 ---
 
+### Kubernetes
+
+`kubernetes/` contains a Kustomize deployment of the whole platform: the API with persistent storage, the dashboard, Prometheus and Grafana, honeypot listener Services, an Ingress for management traffic, and network policies. The manifests contain no credentials and reference images by digest.
+
+```text
+kubectl apply -f kubernetes/base/namespace.yaml
+scripts/kubernetes_secret.sh
+kubectl apply -k kubernetes/overlays/YOUR-OVERLAY
+```
+
+Start from `kubernetes/overlays/example` and follow [kubernetes/README.md](kubernetes/README.md) for the topology, image and host name settings, storage and backup, and validation.
+
 ## Configuration
 
 Runtime settings use environment variables, plus one supported YAML logging key. Run `python scripts/configure_env.py` to create `.env` without replacing an existing file. [Runtime configuration status](docs/configuration.md) distinguishes implemented, Compose-only, standalone, and parsed-only settings.
@@ -178,7 +190,7 @@ Runtime settings use environment variables, plus one supported YAML logging key.
 
 ## Honeypot Listener Networking
 
-Docker Compose uses bounded published TCP and UDP ranges. Kubernetes uses a single host-networked pod on a dedicated, firewalled deception node because Kubernetes Services cannot express dynamic port ranges. Management ports must remain restricted to administrator and monitoring networks.
+Docker Compose uses bounded published TCP and UDP ranges. Kubernetes publishes the same bounded ranges through load balancer Services that preserve client addresses, or, as an alternative, runs the API pod on the network of a dedicated, firewalled deception node. Management ports must remain restricted to administrator and monitoring networks.
 
 The complete architecture, firewall guidance, range configuration, collision behavior, and host-side protocol test are documented in [docs/networking.md](docs/networking.md).
 

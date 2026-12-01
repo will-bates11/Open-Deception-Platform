@@ -27,18 +27,23 @@ Example host firewall policy:
 
 ## Kubernetes architecture
 
-Kubernetes Services do not support dynamic port ranges. The provided deployment therefore uses `hostNetwork: true` on a dedicated deception node. Dynamic honeypot sockets bind directly to that node, while the ClusterIP Service continues to represent only the management API.
+The manifests in `kubernetes/` support two listener topologies. Both keep the management API on a ClusterIP Service behind the Ingress and never publish it with the honeypot listeners. The full deployment guide is [kubernetes/README.md](../kubernetes/README.md).
 
-Operational requirements:
+**Load balancer Services (default).** A Kubernetes Service has to list each port, so the deployment publishes a bounded set: the standard service ports, mapped to the unprivileged ports the honeypots listen on, and the custom TCP and UDP ranges. The API enforces the same ranges through `HONEYPOT_TCP_PORT_RANGE` and `HONEYPOT_UDP_PORT_RANGE`, and a network policy admits those ports from anywhere and the management port only from the ingress controller and Prometheus.
 
-- keep one replica per node and use the `Recreate` strategy to prevent listener collisions during rollout
-- schedule the pod only on dedicated deception nodes by adding an environment-specific node selector or affinity rule
+- the Services use `externalTrafficPolicy: Local` so that events carry the address of the client instead of a cluster node; the load balancer has to support it
+- to change the custom range, change the ConfigMap, both Services, and the `api-deception` network policy together; `scripts/validate_kubernetes.py` reports a mismatch
+- the API pod may only resolve names, so a process behind a listener cannot reach the cluster or other networks; add an egress rule for an event export destination when one is needed
+
+**Host network on a dedicated node.** The component `kubernetes/components/host-network` runs the API pod on the network of a dedicated deception node. Honeypot sockets bind that node directly, which keeps client addresses without a load balancer and allows listeners on any configured port.
+
+- label and taint the node so that only this workload is scheduled on it, and keep one replica per node
 - open the configured TCP and UDP listener ranges in the node firewall or cloud security group
-- restrict node TCP port 5000 to the management network even though the ClusterIP Service is not public
-- do not use HTTP Ingress for arbitrary honeypot traffic; expose the node addresses through L4 routing or load-balancer rules
-- treat standard Kubernetes NetworkPolicy as insufficient for host-network traffic and enforce isolation at the node firewall, security group, or CNI host-policy layer
+- restrict node TCP port 5000 to the management network: with host networking it is bound on the node even though its Service is not public
+- do not use HTTP Ingress for honeypot traffic; expose the node addresses through L4 routing
+- NetworkPolicy does not apply to host-network traffic, so enforce isolation at the node firewall, security group, or CNI host-policy layer
 
-For multiple replicas, use one pod per node with distinct external addresses. Do not schedule two replicas with overlapping listener policies on the same node.
+For multiple sensors, run one deployment per node or cluster with distinct external addresses. Do not schedule two API pods with overlapping listener ranges on the same node.
 
 ## Port policy and collisions
 

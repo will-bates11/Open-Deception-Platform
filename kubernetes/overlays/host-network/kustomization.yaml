@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Template for a deployment whose honeypot listeners bind the addresses of a
+# dedicated deception node instead of a load balancer. See the component for
+# the conditions that node has to meet.
+namespace: open-deception
+
+resources:
+  - ../../base
+  - ../../monitoring
+
+components:
+  - ../../components/host-network
+
+images:
+  - name: open-deception-api
+    newName: registry.example.com/open-deception/api
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: open-deception-dashboard
+    newName: registry.example.com/open-deception/dashboard
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000

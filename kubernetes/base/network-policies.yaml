@@ -1,0 +1,107 @@
+# Nothing in the namespace accepts traffic unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# Management port of the API: the ingress controller and Prometheus only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-management
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: open-deception-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: 5000
+          protocol: TCP
+---
+# Deception traffic: the honeypot listeners accept connections from anywhere.
+# The management port is deliberately absent from this list.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-deception
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: open-deception-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - {port: 2121, protocol: TCP}
+        - {port: 2222, protocol: TCP}
+        - {port: 2323, protocol: TCP}
+        - {port: 2525, protocol: TCP}
+        - {port: 3307, protocol: TCP}
+        - {port: 8080, protocol: TCP}
+        - {port: 10000, endPort: 10009, protocol: TCP}
+        - {port: 5353, protocol: UDP}
+        - {port: 10000, endPort: 10009, protocol: UDP}
+---
+# A process behind a honeypot listener must not be able to reach the cluster
+# or other networks. The API pod may resolve names and nothing else. An
+# integration that sends events out, such as the SIEM webhook plugin, needs
+# an additional egress rule for its destination.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-egress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: open-deception-api
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dashboard
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: open-deception-dashboard
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - port: 3000
+          protocol: TCP
+  # The dashboard serves static files and opens no connections.
+  egress: []

@@ -1,0 +1,155 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: open-deception-api
+# The API does not call the Kubernetes API.
+automountServiceAccountToken: false
+---
+# Management API. Reached through the Ingress and by Prometheus only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-deception-api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: open-deception-api
+  ports:
+    - name: management
+      port: 5000
+      targetPort: management
+      protocol: TCP
+---
+# One replica: the platform keeps its state in SQLite files on the volume and
+# binds the honeypot listeners in this pod. A StatefulSet gives the pod a
+# stable volume claim and replaces it in place on an update.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: open-deception-api
+spec:
+  serviceName: open-deception-api
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: open-deception-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: open-deception-api
+    spec:
+      serviceAccountName: open-deception-api
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: open-deception-api
+          envFrom:
+            - configMapRef:
+                name: open-deception-config
+          env:
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: open-deception-secrets
+                  key: JWT_SECRET_KEY
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: open-deception-secrets
+                  key: ADMIN_PASSWORD
+            - name: VIEWER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: open-deception-secrets
+                  key: VIEWER_PASSWORD
+            - name: METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: open-deception-secrets
+                  key: METRICS_TOKEN
+          ports:
+            - name: management
+              containerPort: 5000
+              protocol: TCP
+            - name: ftp
+              containerPort: 2121
+              protocol: TCP
+            - name: ssh
+              containerPort: 2222
+              protocol: TCP
+            - name: telnet
+              containerPort: 2323
+              protocol: TCP
+            - name: smtp
+              containerPort: 2525
+              protocol: TCP
+            - name: mysql
+              containerPort: 3307
+              protocol: TCP
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: dns
+              containerPort: 5353
+              protocol: UDP
+          # The first start creates the databases and restores listeners.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: management
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: management
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 5Gi

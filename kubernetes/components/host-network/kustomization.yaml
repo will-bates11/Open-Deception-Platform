@@ -1,0 +1,62 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+# Alternative listener topology: the API pod uses the network of a dedicated
+# deception node, so honeypots bind that node's addresses directly and
+# listeners on any port in the configured ranges are reachable without a
+# Service. Use it where no load balancer can preserve client addresses.
+#
+# The node must be dedicated to this workload and firewalled: with host
+# networking the management port 5000 is also bound on the node, and network
+# policies do not apply to the pod. See docs/networking.md.
+patches:
+  - target:
+      kind: StatefulSet
+      name: open-deception-api
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: open-deception-api
+      spec:
+        template:
+          spec:
+            hostNetwork: true
+            dnsPolicy: ClusterFirstWithHostNet
+            nodeSelector:
+              open-deception.io/deception-node: "true"
+            tolerations:
+              - key: open-deception.io/deception-node
+                operator: Exists
+                effect: NoSchedule
+  # The listeners are bound on the node, so the load balancer Services go.
+  - target:
+      kind: Service
+      name: open-deception-honeypots-tcp
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: open-deception-honeypots-tcp
+  - target:
+      kind: Service
+      name: open-deception-honeypots-udp
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: open-deception-honeypots-udp
+  # Sharing the host network is only permitted by the privileged profile. The
+  # restricted profile is still reported through audit and warn.
+  - target:
+      kind: Namespace
+      name: open-deception
+    patch: |-
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: open-deception
+        labels:
+          pod-security.kubernetes.io/enforce: privileged

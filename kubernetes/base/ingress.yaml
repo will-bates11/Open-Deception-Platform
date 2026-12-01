@@ -1,0 +1,38 @@
+# Management traffic: the dashboard and the API, over TLS. The honeypot
+# listeners are published by their own Services and never pass through here.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: open-deception-management
+  annotations:
+    # The alert stream is a long-lived response that must not be buffered.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - dashboard.example.com
+        - api.example.com
+      secretName: open-deception-tls
+  rules:
+    - host: dashboard.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: open-deception-dashboard
+                port:
+                  name: http
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: open-deception-api
+                port:
+                  name: management

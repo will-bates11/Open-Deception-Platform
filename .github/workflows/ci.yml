@@ -305,3 +305,54 @@ jobs:
       - name: Stop Compose stack
         if: always()
         run: docker compose down -v
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install validation dependencies
+        run: pip install --require-hashes -r requirements.lock
+
+      - name: Check rendered manifests against the deployment policy
+        run: python scripts/validate_kubernetes.py
+
+      - name: Validate rendered manifests against the Kubernetes schemas
+        run: |
+          for overlay in kubernetes/overlays/*/; do
+            kubectl kustomize "$overlay" | docker run --rm -i \
+              ghcr.io/yannh/kubeconform:v0.6.7@sha256:0925177fb05b44ce18574076141b5c3d83235e1904d3f952182ac99ddc45762c \
+              -strict -summary -kubernetes-version 1.31.0 -
+          done
+
+      - name: Build images
+        run: |
+          docker build -f api/Dockerfile -t odp-api:ci .
+          docker build -f dashboard/Dockerfile -t odp-dashboard:ci dashboard/
+
+      - name: Create test cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: odp
+
+      - name: Load images into the test cluster
+        run: kind load docker-image odp-api:ci odp-dashboard:ci --name odp
+
+      - name: Deploy and exercise the platform in the cluster
+        run: scripts/kubernetes_smoke.sh
+
+      - name: Show cluster state on failure
+        if: failure()
+        run: |
+          kubectl -n open-deception get all,pvc,networkpolicy,ingress -o wide || true
+          kubectl -n open-deception describe pods || true
+          kubectl -n open-deception logs statefulset/open-deception-api --tail=200 || true
+          kubectl -n open-deception logs deployment/open-deception-dashboard --tail=50 || true
+          kubectl -n open-deception logs deployment/prometheus --tail=50 || true
+          kubectl -n open-deception logs deployment/grafana --tail=50 || true
+          kubectl -n open-deception get events --sort-by=.lastTimestamp | tail -n 60 || true

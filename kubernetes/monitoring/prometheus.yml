@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'honeypot-api'
+    static_configs:
+      - targets: ['open-deception-api:5000']
+    metrics_path: '/metrics'
+    scheme: 'http'
+    # The API requires this token for /metrics. It is mounted from the Secret.
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/METRICS_TOKEN
+
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+rule_files:
+  - '/etc/prometheus/rules/*.yml'

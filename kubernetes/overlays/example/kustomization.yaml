@@ -1,0 +1,58 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Template for a production deployment. Copy this directory, then set the
+# image digests, host names, and storage class for your environment.
+namespace: open-deception
+
+resources:
+  - ../../base
+  - ../../monitoring
+
+# Images are referenced by digest so that a deployment is reproducible and a
+# tag cannot be moved underneath it. Replace the registry and both digests
+# with the ones your build pipeline published.
+images:
+  - name: open-deception-api
+    newName: registry.example.com/open-deception/api
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: open-deception-dashboard
+    newName: registry.example.com/open-deception/dashboard
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+patches:
+  # Public addresses of the dashboard and the API.
+  - target:
+      kind: ConfigMap
+      name: open-deception-config
+    patch: |-
+      - op: replace
+        path: /data/CORS_ORIGINS
+        value: https://dashboard.example.com
+      - op: replace
+        path: /data/DASHBOARD_API_URL
+        value: https://api.example.com
+  - target:
+      kind: Ingress
+      name: open-deception-management
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts
+        value: [dashboard.example.com, api.example.com]
+      - op: replace
+        path: /spec/rules/0/host
+        value: dashboard.example.com
+      - op: replace
+        path: /spec/rules/1/host
+        value: api.example.com
+  # Storage class and size of the platform data volume.
+  - target:
+      kind: StatefulSet
+      name: open-deception-api
+    patch: |-
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: standard
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 20Gi

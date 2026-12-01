@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Prometheus and Grafana for the platform. Optional: an overlay includes this
+# directory next to the base, or leaves it out when the cluster already has a
+# monitoring stack that scrapes the API.
+resources:
+  - ../../monitoring
+  - prometheus.yaml
+  - grafana.yaml
+  - network-policies.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: open-deception-platform

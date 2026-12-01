@@ -209,7 +209,10 @@ export default function Dashboard({ role }) {
     .filter(Boolean)
     .sort()
     .at(0);
-  const timeFrom = activity?.from || getTimeFromIso(timeRange);
+  // Computed once per selected range. A value derived from the current time on
+  // every render would change each time and make the tables refetch each time.
+  const fallbackTimeFrom = useMemo(() => getTimeFromIso(timeRange), [timeRange]);
+  const timeFrom = activity?.from || fallbackTimeFrom;
 
   const refreshAll = () => {
     summaryRequest.refetch();

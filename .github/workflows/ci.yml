@@ -160,13 +160,15 @@ jobs:
           npm run build
           npm run quality:budgets
 
-      - name: Install Chromium
-        working-directory: dashboard
-        run: npm run e2e:install
-
+      # Renders in the pinned Playwright container so fonts and the browser
+      # build match the environment the baselines were generated in.
       - name: Verify visual baselines, breakpoints, states, and performance budgets
         working-directory: dashboard
         run: npm run e2e:visual
+
+      - name: Install Chromium
+        working-directory: dashboard
+        run: npm run e2e:install
 
       - name: Generate the environment file
         run: |

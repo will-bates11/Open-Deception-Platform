@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- The dashboard bundles the Inter typeface it is designed around instead of naming it without loading it, so text no longer falls back to a different system font on each machine
+- The alert investigation header keeps its status and refresh controls on one row at desktop widths
+- Visual regression baselines are rendered in a pinned Playwright container, locally and in CI, so they are reproducible across machines
 - Standalone honeypot images include `core/event_schema.py`, which the shared honeypot base imports; without it every standalone image exited at startup
 - The refresh interval chosen in Settings now controls dashboard, asset, capacity, and alert polling (the alert queue refreshes three times as often, at least every 5 seconds) and applies immediately in every open view
 - The dashboard overview no longer refetches source and credential analytics on every render while the activity summary is loading

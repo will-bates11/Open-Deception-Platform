@@ -6,6 +6,10 @@ The dashboard has deterministic visual, responsive, accessibility-media, bundle,
 
 `npm run e2e:visual` compares the current dashboard with committed Chromium baselines under `e2e/__screenshots__`. The suite fixes time, timezone, locale, API responses, animation behavior, and test ordering.
 
+Screenshots are only comparable when the browser build, the installed fonts, and the font rasterizer are identical. `npm run e2e:visual` and `npm run e2e:visual:update` therefore run the suite inside the Playwright container pinned in `scripts/run-visual-suite.mjs`, which needs Docker, and CI uses the same command. The interface font, Inter, ships with the dashboard under `src/assets/fonts` instead of being taken from the viewer's machine, so text has the same metrics for every user and in every test run. `npm run e2e:visual:host` runs the suite with the browser installed on the host for quick iteration; its screenshot comparisons are not authoritative and its output must not be committed as baselines.
+
+When `@playwright/test` is upgraded, update the version and image digest in `scripts/run-visual-suite.mjs`, regenerate the baselines, and review them as an intentional visual change.
+
 Approved full-route baselines cover login, dashboard, assets, alerts, and settings in light and dark themes. Dashboard baselines also cover 320, 390, 768, 1024, 1440, and 1920 pixel widths. Component baselines cover loading, empty, populated, server error, stale, offline, and permission-denied states. Forced-colors and reduced-motion checks protect accessibility media behavior.
 
 When a visual change is intentional:
@@ -30,6 +34,7 @@ Budget increases require the same review as a baseline change. The pull request 
 | Limit | Change | Reason |
 | --- | --- | --- |
 | `javascriptGzipBytes` | 192000 to 195000 | The limit was set at the measured size of the bundle, so every functional change failed it: runtime API address resolution, safe CSV export, keyboard sorting, and server-side alert filtering together add about 650 gzip bytes. A search for unused exports found none that the bundler does not already remove, and the remaining weight is the framework and charting dependencies. The new limit leaves about 1.2 percent of headroom. Reducing what the first page load downloads through route-level code splitting, and budgeting the initial chunk separately, is tracked in issue #114. |
+| `totalAssetBytes` | 745000 to 795000 | The Inter variable font (Latin subset, 48 KB) is now bundled. The stylesheet named Inter but never loaded it, so each machine fell back to a different system font, layouts shifted between platforms, and the visual baselines could not be reproduced. The font is loaded with `font-display: swap`, is cached as an immutable asset, and does not block first render. |
 
 ## Production smoke policy
 

@@ -63,8 +63,10 @@ Pass when every item is announced as described and no information is available o
 | 2026-12-01 | Automated checks | `npm run e2e:visual` in the pinned browser container, all breakpoints | Pass |
 | 2026-12-01 | Rule scan on the real platform | `npm run e2e` against the Compose stack | Pass |
 | 2026-12-01 | Keyboard script, steps 2 to 7 | Driven by the browser automation in `e2e/accessibility.spec.js` and `e2e/platform.spec.js`, which sends real key events | Pass |
-| Not yet run | Keyboard script, steps 1 and 8, by a person | Manual | Pending |
-| Not yet run | Screen reader script with NVDA or VoiceOver | Manual, needs assistive technology and a person to listen | Pending |
+| Not yet run | Keyboard script, steps 1 and 8, by a person | Manual | Outstanding, accepted by the maintainer on 2026-12-01 |
+| Not yet run | Screen reader script with NVDA or VoiceOver | Manual, needs assistive technology and a person to listen | Outstanding, accepted by the maintainer on 2026-12-01 |
+
+The two outstanding manual runs were accepted when the accessibility work was closed. They have not been performed. Run them before the next release that changes the interface and replace these rows with the results.
 
 Add a row for each manual run with the date, the browser and assistive technology versions, and any defect found. A defect is filed as an issue and blocks the release until it is fixed or explicitly accepted.
 

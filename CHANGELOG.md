@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Removed
+- Python 3.10 support. It reached end of life in October 2026, and security fixes for development tooling (`filelock` 4.2 and newer) require Python 3.11. The supported versions are Python 3.11 and 3.12, and both lockfiles are compiled on Python 3.11
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
@@ -46,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security
+- Development dependencies no longer carry known advisories: `virtualenv`, `filelock`, `msgpack`, `pytest`, and `mkdocs-material` in the Python development lock, and `vite`, `vitest`, `undici`, `zod`, `postcss`, `nanoid`, `browserslist`, `minimatch`, and `brace-expansion` in the dashboard lockfile. CI now audits the development sets as well as the runtime sets
 - Container images build on Python 3.11.18, nginx 1.31.10, and Node 22.23.5 base images and apply pending Debian security updates during the build, so operating system fixes published after a base image digest was pinned are included
 - Dashboard CSV exports quote every field and neutralize values that start with a spreadsheet formula trigger (`=`, `+`, `-`, `@`, tab, carriage return), since exported usernames, passwords, and similar values are attacker-controlled
 - A password change, administrative reset, or deactivation ends every existing session of the account; new passwords must be at least 12 characters and not a known default

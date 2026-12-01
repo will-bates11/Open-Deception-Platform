@@ -17,7 +17,7 @@ Please be respectful and considerate in all interactions. We aim to maintain a w
 
 ### Prerequisites
 
-- Python 3.10, 3.11, or 3.12
+- Python 3.11 or 3.12
 - Node.js 22
 - Docker (optional, but recommended)
 

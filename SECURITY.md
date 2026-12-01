@@ -102,10 +102,11 @@ Authenticated users without a recognized role receive `403 Forbidden` for role-p
 
 Production and development Python environments are resolved into hashed lockfiles. The dashboard uses the committed npm lockfile. CI enforces the following policy:
 
-- `pip-audit --strict` must report no known vulnerability in the production Python lock.
-- `npm audit --omit=dev --audit-level=high` must report no high or critical runtime vulnerability.
+- `pip-audit --strict` must report no known vulnerability in the production Python lock or in the development lock.
+- `npm audit --omit=dev --audit-level=high` must report no high or critical runtime vulnerability, and `npm audit --audit-level=high` none in the development packages.
+- Regenerate `dashboard/package-lock.json` with npm 11 or newer (`npx npm@11 install`). npm 10, which ships with Node.js 22, stops with `Cannot read properties of null (reading 'edgesOut')` while resolving the optional peer dependencies of vitest. Installing from the committed lockfile with `npm ci` works on both.
 - The dashboard production build must complete from `npm ci`.
-- Changes to Python dependency declarations must regenerate `requirements.lock` and `dev-requirements.lock` with Python 3.10 and `pip-compile --generate-hashes`.
+- Changes to Python dependency declarations must regenerate `requirements.lock` and `dev-requirements.lock` with Python 3.11 and `pip-compile --generate-hashes`.
 
 Lower-severity npm findings are reviewed during dependency updates. Any accepted finding must be documented here with its advisory identifier, affected scope, compensating controls, and review date. There are currently no accepted residual findings.
 

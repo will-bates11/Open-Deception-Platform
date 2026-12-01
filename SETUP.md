@@ -4,12 +4,12 @@ This guide covers the supported development setup, Docker Compose stack, verific
 
 ## Supported toolchain
 
-- Python 3.10, 3.11, or 3.12. The container image uses Python 3.11.
+- Python 3.11 or 3.12. The container image uses Python 3.11.
 - Node.js 22 and npm for dashboard development.
 - Docker Engine or Docker Desktop with Docker Compose v2 for the full stack.
 - Git and curl for the command examples.
 
-Python 3.9 is not supported because the package metadata requires Python 3.10 or newer. CI verifies Python 3.10 through 3.12 and Node.js 22.
+Python 3.10 and older are not supported because the package metadata requires Python 3.11 or newer. CI verifies Python 3.11 and 3.12 and Node.js 22.
 
 ## Local Python setup on Linux or macOS
 

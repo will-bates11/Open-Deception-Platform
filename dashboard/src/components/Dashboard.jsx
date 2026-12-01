@@ -214,7 +214,10 @@ export default function Dashboard({ role }) {
   // Computed once per selected range. A value derived from the current time on
   // every render would change each time and make the tables refetch each time.
   const fallbackTimeFrom = useMemo(() => getTimeFromIso(timeRange), [timeRange]);
-  const timeFrom = activity?.from || fallbackTimeFrom;
+  // The tables share the lower bound of the activity response so the whole
+  // overview describes one window. Until it arrives they wait instead of
+  // requesting a provisional window that is replaced a moment later.
+  const timeFrom = activity?.from || (activityRequest.error ? fallbackTimeFrom : null);
 
   const refreshAll = () => {
     summaryRequest.refetch();

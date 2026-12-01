@@ -3,6 +3,11 @@ import { apiFetch, isUnauthorizedError } from '../utils/api';
 import { downloadCsv } from '../utils/csv';
 import { getCollectionState } from '../utils/dataState';
 import DataState from './ui/DataState';
+// This table is built from the shared card, button, and table classes, so it
+// loads their styles itself instead of relying on another view having done so.
+import './ui/Button.css';
+import './ui/Card.css';
+import './ui/DataTable.css';
 
 const PAGE_SIZE = 10;
 
@@ -29,6 +34,8 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
   const limit = compact ? 5 : 100;
 
   const fetchCredentials = useCallback(async () => {
+    // The overview supplies the bound once its activity window is known.
+    if (!timeFrom) return;
     try {
       setLoading(true);
       setError(null);

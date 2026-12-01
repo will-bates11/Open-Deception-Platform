@@ -1,19 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ShieldCheck } from 'lucide-react';
 
 import { ThemeProvider } from './ThemeContext';
-import AppShell from './components/shell/AppShell';
 import ErrorBoundary from './components/ErrorBoundary';
 import LoginPage from './components/LoginPage';
-import AlertsPage from './pages/AlertsPage';
-import AssetsPage from './pages/AssetsPage';
-import DashboardPage from './pages/DashboardPage';
-import DesignSystemPage from './pages/DesignSystemPage';
-import SettingsPage from './pages/SettingsPage';
-import { clearObservedSession, consumeReturnPath, hasObservedSession, loadSession, sanitizeReturnPath, setAuthMessage, setReturnPath } from './utils/auth';
-import { apiFetch, SESSION_EXPIRED_MESSAGE } from './utils/api';
+import { SESSION_EXPIRED_MESSAGE, clearObservedSession, consumeReturnPath, hasObservedSession, loadSession, sanitizeReturnPath, setAuthMessage, setReturnPath } from './utils/auth';
 import './App.css';
+
+// Everything behind the login is loaded on demand, so the sign-in page does
+// not download the shell, the routes, or the charting library.
+const AuthenticatedApp = lazy(() => import('./AuthenticatedApp'));
 
 function SessionStatus({ unavailable = false, onRetry }) {
   return (
@@ -28,21 +25,6 @@ function SessionStatus({ unavailable = false, onRetry }) {
   );
 }
 
-function AppRoutes({ onLogout, session }) {
-  return (
-    <AppShell onLogout={onLogout} role={session.role} session={session}>
-      <Routes>
-        <Route path="/" element={<DashboardPage role={session.role} />} />
-        <Route path="/assets" element={<AssetsPage role={session.role} />} />
-        <Route path="/alerts" element={<AlertsPage role={session.role} />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/design-system" element={<DesignSystemPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </AppShell>
-  );
-}
-
 function ProtectedRoutes({ auth, onLogout, onRetry }) {
   const location = useLocation();
 
@@ -53,7 +35,11 @@ function ProtectedRoutes({ auth, onLogout, onRetry }) {
   if (auth.status === 'checking') return <SessionStatus />;
   if (auth.status === 'unavailable') return <SessionStatus unavailable onRetry={onRetry} />;
   if (auth.status === 'anonymous') return <Navigate to="/login" replace state={{ from: location }} />;
-  return <AppRoutes onLogout={onLogout} session={auth.session} />;
+  return (
+    <Suspense fallback={<SessionStatus />}>
+      <AuthenticatedApp onLogout={onLogout} session={auth.session} />
+    </Suspense>
+  );
 }
 
 function LoginRoute({ auth, onLogin }) {
@@ -94,6 +80,8 @@ function AppContent() {
   const handleLogout = async () => {
     let revoked = true;
     try {
+      // The API client is only needed once someone is signed in.
+      const { apiFetch } = await import('./utils/api');
       await apiFetch('/auth/logout', { method: 'POST' });
     } catch {
       revoked = false;

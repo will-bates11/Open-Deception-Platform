@@ -1,8 +1,7 @@
 import { API_BASE_URL } from './config';
-import { setAuthMessage, setReturnPath } from './auth';
+import { SESSION_EXPIRED_MESSAGE, setAuthMessage, setReturnPath } from './auth';
 import { discardBody } from './http';
 
-export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
 
 export class ApiError extends Error {
   constructor(message, { kind = 'server-error', status = null, technicalMessage = '', cause } = {}) {
@@ -55,7 +54,21 @@ const responseError = async (response) => {
   });
 };
 
-export async function apiFetch(path, options = {}) {
+// Reads that are already in flight, keyed by address. Views that mount
+// together and ask for the same data share one request.
+const pendingReads = new Map();
+
+export function apiFetch(path, options = {}) {
+  const method = String(options.method || 'GET').toUpperCase();
+  if (method !== 'GET' || options.body != null || options.signal) return request(path, options);
+  const pending = pendingReads.get(path);
+  if (pending) return pending;
+  const started = request(path, options).finally(() => pendingReads.delete(path));
+  pendingReads.set(path, started);
+  return started;
+}
+
+async function request(path, options = {}) {
   const url = `${API_BASE_URL}${path}`;
   let response;
   try {

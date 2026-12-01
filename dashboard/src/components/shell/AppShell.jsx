@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ToastProvider } from '../ui/Toast';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -110,7 +111,7 @@ function ProductIdentity({ compact = false }) {
   );
 }
 
-export default function AppShell({ children, onLogout, role, session }) {
+function Shell({ children, onLogout, role, session }) {
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -367,4 +368,10 @@ export default function AppShell({ children, onLogout, role, session }) {
       </Modal>
     </div>
   );
+}
+
+// Notifications are only raised by signed-in views, so their provider loads
+// with the shell instead of with the sign-in page.
+export default function AppShell(props) {
+  return <ToastProvider><Shell {...props} /></ToastProvider>;
 }

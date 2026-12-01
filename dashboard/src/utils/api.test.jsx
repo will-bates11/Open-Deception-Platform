@@ -5,8 +5,8 @@ import {
   ApiError,
   getApiErrorMessage,
   isUnauthorizedError,
-  SESSION_EXPIRED_MESSAGE,
 } from './api';
+import { SESSION_EXPIRED_MESSAGE } from './auth';
 
 describe('cookie-authenticated API client', () => {
   const localValues = new Map();
@@ -156,4 +156,41 @@ describe('cookie-authenticated API client', () => {
       technicalMessage: 'database unavailable',
     });
   });
+  it('shares one request between identical reads that are in flight', async () => {
+    let finish;
+    fetch.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+
+    const first = apiFetch('/assets');
+    const second = apiFetch('/assets');
+    const other = apiFetch('/capacity');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    finish({ ok: true, status: 200, json: async () => ({ success: true }) });
+
+    await expect(first).resolves.toEqual({ success: true });
+    await expect(second).resolves.toEqual({ success: true });
+    await other;
+
+    await apiFetch('/assets');
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('never shares a request that changes state', async () => {
+    fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true }) });
+
+    await Promise.all([
+      apiFetch('/assets', { method: 'POST', body: '{}' }),
+      apiFetch('/assets', { method: 'POST', body: '{}' }),
+    ]);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not keep a failed read for later callers', async () => {
+    fetch.mockRejectedValueOnce(new TypeError('network down'));
+    fetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true }) });
+
+    await expect(apiFetch('/assets')).rejects.toMatchObject({ kind: 'offline' });
+    await expect(apiFetch('/assets')).resolves.toEqual({ success: true });
+  });
+
 });

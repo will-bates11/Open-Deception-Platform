@@ -20,20 +20,73 @@ describe('Dashboard data requests', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
   });
 
-  it('requests analytics once while the activity summary is still loading', async () => {
+  const activity = {
+    success: true,
+    data: {
+      range: '24h',
+      from: '2026-07-14T18:00:00Z',
+      to: '2026-07-15T18:00:00Z',
+      generated_at: '2026-07-15T18:00:00Z',
+      interval_seconds: 3600,
+      total_events: 3,
+      previous_total_events: 2,
+      previous_high_severity: 0,
+      unique_sources: 2,
+      complete_history: true,
+      severity_counts: { high: 1, medium: 1, low: 1, unknown: 0 },
+      protocol_counts: [{ name: 'ssh', count: 2 }],
+      event_type_counts: [{ name: 'ssh_login_attempt', count: 2 }],
+      buckets: [{ start: '2026-07-15T17:00:00Z', total: 3, protocols: { ssh: 2, http: 1 } }],
+      recent_high: [],
+    },
+  };
+  const analytics = (path) => {
+    if (path.startsWith('/analytics/sources')) return Promise.resolve({ data: { sources: [] } });
+    if (path.startsWith('/analytics/credentials')) return Promise.resolve({ data: { credentials: [] } });
+    return null;
+  };
+  const requested = (prefix) => apiFetchMock.mock.calls.map(([path]) => path).filter((path) => path.startsWith(prefix));
+  const settle = () => new Promise((resolve) => { setTimeout(resolve, 100); });
+
+  it('waits for the activity window instead of requesting a provisional one', async () => {
+    apiFetchMock.mockImplementation((path) => analytics(path) || pending());
+
+    render(<MemoryRouter><Dashboard role="admin" /></MemoryRouter>);
+    await waitFor(() => expect(requested('/dashboard/activity')).toHaveLength(1));
+    await settle();
+
+    expect(requested('/analytics/sources')).toHaveLength(0);
+    expect(requested('/analytics/credentials')).toHaveLength(0);
+  });
+
+  it('requests each analytics table once with the bound of the activity window', async () => {
     apiFetchMock.mockImplementation((path) => {
-      if (path.startsWith('/analytics/sources')) return Promise.resolve({ data: { sources: [] } });
-      if (path.startsWith('/analytics/credentials')) return Promise.resolve({ data: { credentials: [] } });
-      return pending();
+      if (path.startsWith('/dashboard/activity')) return Promise.resolve(activity);
+      return analytics(path) || pending();
     });
 
     render(<MemoryRouter><Dashboard role="admin" /></MemoryRouter>);
-    await waitFor(() => expect(apiFetchMock.mock.calls.some(([path]) => path.startsWith('/analytics/sources'))).toBe(true));
-    // Give repeated renders the chance to issue duplicate requests.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitFor(() => expect(requested('/analytics/sources')).toHaveLength(1));
+    await settle();
 
-    const count = (prefix) => apiFetchMock.mock.calls.filter(([path]) => path.startsWith(prefix)).length;
-    expect(count('/analytics/sources')).toBe(1);
-    expect(count('/analytics/credentials')).toBe(1);
+    expect(requested('/analytics/sources')).toHaveLength(1);
+    expect(requested('/analytics/credentials')).toHaveLength(1);
+    const bound = encodeURIComponent(activity.data.from);
+    expect(requested('/analytics/sources')[0]).toContain(`time_from=${bound}`);
+    expect(requested('/analytics/credentials')[0]).toContain(`time_from=${bound}`);
+  });
+
+  it('falls back to a locally derived window when activity cannot be loaded', async () => {
+    apiFetchMock.mockImplementation((path) => {
+      if (path.startsWith('/dashboard/activity')) return Promise.reject(Object.assign(new Error('offline'), { kind: 'offline' }));
+      return analytics(path) || pending();
+    });
+
+    render(<MemoryRouter><Dashboard role="admin" /></MemoryRouter>);
+    await waitFor(() => expect(requested('/analytics/sources')).toHaveLength(1));
+    await settle();
+
+    expect(requested('/analytics/sources')).toHaveLength(1);
+    expect(requested('/analytics/sources')[0]).toMatch(/time_from=\d{4}-\d{2}-\d{2}T/);
   });
 });

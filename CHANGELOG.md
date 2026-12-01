@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- The dashboard loads each route on demand. The sign-in page downloads 199 kB of JavaScript instead of the whole 650 kB bundle, and the charting library loads only with the overview
+- The overview requests its source and credential tables once per refresh, after the activity window is known, and identical API reads that are in flight share one request
+- `npm run quality:budgets` also limits the JavaScript needed before sign-in and the largest single chunk, and the browser suite fails when the overview requests an endpoint more than once per load
 - The alert investigation page filters, orders, and pages in the API, so every event in the selected range is reachable and its counts describe all matching events instead of the newest 500. The session timeline is loaded for the whole session, and a shared link opens an event that is not on the current page
 - The alert page no longer shows the Critical severity option, the status filter, or the Status and Owner columns, none of which had data behind them
 - The asset page counts events for the past 24 hours with an aggregate query instead of sampling the newest 500 events, and loads an asset's latest events when its detail panel opens

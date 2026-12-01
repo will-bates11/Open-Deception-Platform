@@ -1,6 +1,8 @@
 import { API_BASE_URL } from './config';
 import { discardBody } from './http';
 
+export const SESSION_EXPIRED_MESSAGE = 'Your session expired. Please sign in again.';
+
 const AUTH_MESSAGE_KEY = 'auth_message';
 const AUTH_RETURN_KEY = 'auth_return_path';
 const AUTH_SESSION_SEEN_KEY = 'auth_session_seen';

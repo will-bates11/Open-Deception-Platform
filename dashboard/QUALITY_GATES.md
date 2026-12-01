@@ -23,7 +23,9 @@ Never update snapshots only to make CI pass. An unexplained baseline change is a
 
 ## Performance budgets
 
-`quality-budgets.json` is the source of truth. `npm run quality:budgets` measures the production build in `dist/assets` and fails when raw or gzip JavaScript, CSS, or total asset bytes exceed their limits.
+`quality-budgets.json` is the source of truth. `npm run quality:budgets` measures the production build in `dist/assets` and fails when raw or gzip JavaScript, CSS, or total asset bytes exceed their limits. It also limits the JavaScript the sign-in page must download before it renders (`initialJavascriptBytes`, the entry module and its static imports) and the size of the largest single chunk (`maxChunkBytes`).
+
+The real-platform browser suite counts the data requests made while the overview loads in the production build and fails when any endpoint is requested more often than `requests.overviewLoadPerEndpoint`.
 
 The visual Playwright suite enforces route readiness and route interaction budgets against deterministic fixtures. It also renders 250 assets and 750 alerts, and pages through the alert queue beyond its first 500 events, then checks collection readiness and filter interaction latency. These volumes are deliberately above normal compact dashboard views so growth is caught before operator workflows become sluggish.
 
@@ -35,6 +37,8 @@ Budget increases require the same review as a baseline change. The pull request 
 | --- | --- | --- |
 | `javascriptGzipBytes` | 192000 to 195000 | The limit was set at the measured size of the bundle, so every functional change failed it: runtime API address resolution, safe CSV export, keyboard sorting, and server-side alert filtering together add about 650 gzip bytes. A search for unused exports found none that the bundler does not already remove, and the remaining weight is the framework and charting dependencies. The new limit leaves about 1.2 percent of headroom. Reducing what the first page load downloads through route-level code splitting, and budgeting the initial chunk separately, is tracked in issue #114. |
 | `totalAssetBytes` | 745000 to 795000 | The Inter variable font (Latin subset, 48 KB) is now bundled. The stylesheet named Inter but never loaded it, so each machine fell back to a different system font, layouts shifted between platforms, and the visual baselines could not be reproduced. The font is loaded with `font-display: swap`, is cached as an immutable asset, and does not block first render. |
+| `initialJavascriptBytes`, `maxChunkBytes` | new, 200000 and 500000 | Routes load on demand, so the sizes that matter are what the sign-in page must download (measured 199140 bytes, previously the whole 650 kB bundle) and the largest single chunk (measured 367779 bytes, the overview with its charting library). |
+| `javascriptBytes`, `javascriptGzipBytes`, `cssGzipBytes`, `totalAssetBytes` | 655000 to 665000, 195000 to 205000, 16000 to 22000, 795000 to 800000 | These sum every emitted file. Splitting one bundle into per-route files adds a small wrapper to each and compresses each file on its own, so the sums rise by about 5 kB uncompressed and 8 kB of JavaScript and 5 kB of CSS compressed, while no page downloads all of the files. Uncompressed CSS is unchanged. |
 
 ## Production smoke policy
 

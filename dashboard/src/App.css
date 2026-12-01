@@ -52,3 +52,4 @@
     padding: var(--space-3);
   }
 }
+.route-fallback{min-height:12rem}

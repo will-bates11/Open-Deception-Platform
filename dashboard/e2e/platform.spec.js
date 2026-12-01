@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { readFileSync } from 'node:fs';
 
 const API_URL = process.env.PLAYWRIGHT_API_URL || 'http://localhost:5000';
+const budgets = JSON.parse(readFileSync(new URL('../quality-budgets.json', import.meta.url), 'utf8'));
 // The platform has no default credentials. The stack under test supplies the
 // administrator password that scripts/configure_env.py generated.
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -192,6 +194,29 @@ test.describe('real platform smoke coverage', () => {
     } finally {
       for (const protocol of TEST_PROTOCOLS) await removeAssetsOnPort(page, protocol.port);
     }
+  });
+
+  test('overview load requests each data endpoint once', async ({ page }) => {
+    const requests = new Map();
+    await page.goto('/login');
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password', { exact: true }).fill(ADMIN_PASSWORD);
+    // Count from the moment of sign-in so only the overview load is measured.
+    page.on('request', (request) => {
+      if (!request.url().startsWith(API_URL) || request.method() !== 'GET') return;
+      const path = new URL(request.url()).pathname;
+      requests.set(path, (requests.get(path) || 0) + 1);
+    });
+    await page.getByRole('button', { name: 'Sign in securely' }).click();
+    await expect(page.getByRole('heading', { name: 'Dashboard Overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Top Source IPs' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+
+    for (const path of ['/dashboard/summary', '/dashboard/activity', '/analytics/sources', '/analytics/credentials']) {
+      expect(requests.get(path), `${path} was requested`).toBeGreaterThanOrEqual(1);
+    }
+    const repeated = [...requests].filter(([, count]) => count > budgets.requests.overviewLoadPerEndpoint);
+    expect(repeated).toEqual([]);
   });
 
   test('missing session cookie redirects with expiry context', async ({ page, context }) => {

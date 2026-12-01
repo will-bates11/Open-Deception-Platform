@@ -51,6 +51,22 @@ _REAL_AUTH_CLASSES = frozenset(
 )
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _idle_host_cpu():
+    """Report an idle CPU to the deployment admission gate during tests.
+
+    The gate refuses deployments while the host is saturated. A test run can
+    saturate a small CI runner by itself, which made deployment tests fail at
+    random. Tests of the gate inject their own sampler and are unaffected.
+    """
+    import core.capacity
+
+    original = core.capacity.psutil.cpu_percent
+    core.capacity.psutil.cpu_percent = lambda interval=None, percpu=False: 0.0
+    yield
+    core.capacity.psutil.cpu_percent = original
+
+
 @pytest.fixture(autouse=True)
 def _reset_rate_limiter():
     """Keep endpoint rate limits isolated between tests."""

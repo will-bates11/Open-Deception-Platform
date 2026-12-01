@@ -14,7 +14,7 @@ RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/requirements.l
     && touch core/__init__.py honeypots/__init__.py honeypots/telnet_honeypot/__init__.py \
     && groupadd --gid 10001 appuser \
     && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin appuser
-COPY core/reactor_manager.py ./core/
+COPY core/reactor_manager.py core/event_schema.py ./core/
 COPY honeypots/base.py honeypots/standalone.py ./honeypots/
 COPY honeypots/telnet_honeypot/app.py ./honeypots/telnet_honeypot/
 

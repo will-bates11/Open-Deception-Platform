@@ -129,7 +129,18 @@ class EventBus:
             self._conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_events_auth_time ON events (timestamp) WHERE " + self._AUTH_EVENT_FILTER
             )
-            self._canonicalize_stored_timestamps()
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS activity_rollup ("
+                "hour TEXT NOT NULL, protocol TEXT NOT NULL, severity TEXT NOT NULL, event_type TEXT NOT NULL, "
+                "count INTEGER NOT NULL, PRIMARY KEY (hour, protocol, severity, event_type)) WITHOUT ROWID"
+            )
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS credential_rollup ("
+                "day TEXT NOT NULL, username TEXT NOT NULL, password TEXT NOT NULL, protocol TEXT NOT NULL, "
+                "count INTEGER NOT NULL, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, "
+                "PRIMARY KEY (username, password, day, protocol)) WITHOUT ROWID"
+            )
+            self._migrate()
 
             self._conn.commit()
             self._read_conn = sqlite3.connect(db_path, check_same_thread=False)
@@ -142,24 +153,93 @@ class EventBus:
     # Events counted by credential analytics. Kept as one literal so that the
     # partial index and the query use an identical predicate.
     _AUTH_EVENT_FILTER = "(event_type LIKE '%auth%' OR event_type LIKE '%login%')"
-    _SCHEMA_VERSION = 1
+    _SCHEMA_VERSION = 2
 
-    def _canonicalize_stored_timestamps(self) -> None:
-        """Rewrite legacy timestamps into the canonical UTC form, once.
+    # Rollups hold per-hour activity counts and per-day credential counts so
+    # that long ranges are answered from a few thousand summary rows instead of
+    # every event. They are written in the same transaction as the event.
+    _ACTIVITY_ROLLUP_SELECT = (
+        "SELECT substr(timestamp, 1, 13), COALESCE(NULLIF(protocol, ''), NULLIF(honeypot_type, ''), 'other'), "
+        "COALESCE(NULLIF(severity, ''), 'unknown'), COALESCE(NULLIF(event_type, ''), 'unknown'), COUNT(*) "
+        "FROM events WHERE {where} GROUP BY 1, 2, 3, 4"
+    )
+    _ACTIVITY_ROLLUP_UPSERT = (
+        "INSERT INTO activity_rollup (hour, protocol, severity, event_type, count) "
+        + _ACTIVITY_ROLLUP_SELECT
+        + " ON CONFLICT (hour, protocol, severity, event_type) DO UPDATE SET count = count + excluded.count"
+    )
+    _CREDENTIAL_ROLLUP_SELECT = (
+        "SELECT substr(timestamp, 1, 10), COALESCE(json_extract(data, '$.username'), ''), "
+        "COALESCE(json_extract(data, '$.password'), ''), COALESCE(honeypot_type, ''), "
+        "COUNT(*), MIN(timestamp), MAX(timestamp) FROM events WHERE {where} AND "
+        + _AUTH_EVENT_FILTER
+        + " AND json_valid(data) AND (COALESCE(json_extract(data, '$.username'), '') != '' "
+        "OR COALESCE(json_extract(data, '$.password'), '') != '') GROUP BY 1, 2, 3, 4"
+    )
+    _CREDENTIAL_ROLLUP_UPSERT = (
+        "INSERT INTO credential_rollup (day, username, password, protocol, count, first_seen, last_seen) "
+        + _CREDENTIAL_ROLLUP_SELECT
+        + " ON CONFLICT (username, password, day, protocol) DO UPDATE SET count = count + excluded.count, "
+        "first_seen = MIN(first_seen, excluded.first_seen), last_seen = MAX(last_seen, excluded.last_seen)"
+    )
+    # Ranges longer than this are answered from the rollups. Shorter ranges
+    # read the events directly, which is already fast for them.
+    _ROLLUP_MIN_RANGE_SECONDS = 48 * 3600
+    _HOUR_MICROS = 3600 * 1_000_000
+    _DAY_MICROS = 24 * _HOUR_MICROS
 
-        Range filters compare the timestamp column as text so that the index
-        can be used. That is only correct when every stored value has the same
-        UTC ISO 8601 shape that ``normalize_event`` produces.
-        """
+    def _migrate(self) -> None:
+        """Bring an existing event store up to the current schema version, once."""
         if self._conn is None:
             return
-        if self._conn.execute("PRAGMA user_version").fetchone()[0] >= self._SCHEMA_VERSION:
+        version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+        if version >= self._SCHEMA_VERSION:
             return
-        rows = self._conn.execute("SELECT id, timestamp FROM events WHERE timestamp NOT LIKE '%+00:00'").fetchall()
-        for row_id, value in rows:
-            canonical = self._canonical_timestamp(value) or "1970-01-01T00:00:00+00:00"
-            self._conn.execute("UPDATE events SET timestamp = ? WHERE id = ?", (canonical, row_id))
+        if version < 1:
+            # Range filters compare the timestamp column as text so that the
+            # index can be used. That is only correct when every stored value
+            # has the same UTC ISO 8601 shape that ``normalize_event`` produces.
+            rows = self._conn.execute("SELECT id, timestamp FROM events WHERE timestamp NOT LIKE '%+00:00'").fetchall()
+            for row_id, value in rows:
+                canonical = self._canonical_timestamp(value) or "1970-01-01T00:00:00+00:00"
+                self._conn.execute("UPDATE events SET timestamp = ? WHERE id = ?", (canonical, row_id))
+        self._rebuild_rollups(self._conn)
         self._conn.execute(f"PRAGMA user_version = {self._SCHEMA_VERSION}")
+
+    def _rebuild_rollups(self, conn: sqlite3.Connection) -> None:
+        """Recompute both rollups from the stored events."""
+        conn.execute("DELETE FROM activity_rollup")
+        conn.execute("DELETE FROM credential_rollup")
+        conn.execute(self._ACTIVITY_ROLLUP_UPSERT.format(where="1"))  # nosec B608
+        conn.execute(self._CREDENTIAL_ROLLUP_UPSERT.format(where="1"))  # nosec B608
+
+    def rebuild_rollups(self) -> None:
+        """Recompute the rollups after events were written without ``publish``."""
+        with self._db_lock:
+            if self._conn is None:
+                return
+            self._rebuild_rollups(self._conn)
+            self._conn.commit()
+
+    def _refresh_rollups(self, conn: sqlite3.Connection, hours: Set[str]) -> None:
+        """Recompute the rollup rows of the given hours and of the days they fall in."""
+        for unit, table, column, upsert in (
+            (sorted(hours), "activity_rollup", "hour", self._ACTIVITY_ROLLUP_UPSERT),
+            (sorted({hour[:10] for hour in hours}), "credential_rollup", "day", self._CREDENTIAL_ROLLUP_UPSERT),
+        ):
+            for prefix in unit:
+                conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (prefix,))  # nosec B608
+                # Every stored timestamp starts with its day and hour, so a
+                # prefix range selects exactly the events of that unit and can
+                # use the timestamp index. "~" sorts after every valid character.
+                conn.execute(  # nosec B608
+                    upsert.format(where="timestamp >= ? AND timestamp < ?"), (prefix, prefix + "~")
+                )
+
+    @classmethod
+    def _timestamp_from_micros(cls, micros: int) -> str:
+        """Return integer microseconds since the Unix epoch as canonical UTC text."""
+        return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=micros)).isoformat()
 
     @staticmethod
     def _canonical_timestamp(value: Any) -> Optional[str]:
@@ -297,8 +377,10 @@ class EventBus:
                             json.dumps(enriched["data"]),
                         ),
                     )
-                    conn.commit()
                     event_id = cursor.lastrowid
+                    conn.execute(self._ACTIVITY_ROLLUP_UPSERT.format(where="id = ?"), (event_id,))  # nosec B608
+                    conn.execute(self._CREDENTIAL_ROLLUP_UPSERT.format(where="id = ?"), (event_id,))  # nosec B608
+                    conn.commit()
             except Exception as e:
                 monitoring.record_persist_failure()
                 self.logger.error(f"Failed to persist event to SQLite: {e}")
@@ -591,7 +673,17 @@ class EventBus:
         "CASE severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END"
     )
     _SEVERITY_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1}
-    _SEARCH_COLUMNS = ("event_type", "REPLACE(event_type, '_', ' ')", "source_ip", "session_id", "honeypot_id")
+    _SEARCH_COLUMNS = ("event_type", "source_ip", "session_id", "honeypot_id")
+    _EXACT_FILTER_COLUMNS = (
+        "honeypot_id",
+        "event_type",
+        "honeypot_type",
+        "protocol",
+        "severity",
+        "source_ip",
+        "source_port",
+        "session_id",
+    )
 
     def search_events(
         self,
@@ -655,16 +747,7 @@ class EventBus:
 
         conditions: list = []
         params: list = []
-        for column in (
-            "honeypot_id",
-            "event_type",
-            "honeypot_type",
-            "protocol",
-            "severity",
-            "source_ip",
-            "source_port",
-            "session_id",
-        ):
+        for column in self._EXACT_FILTER_COLUMNS:
             value = filters.get(column)
             if value:
                 conditions.append(f"{column} = ?")
@@ -672,12 +755,19 @@ class EventBus:
         if not self._time_conditions(filters.get("time_from"), filters.get("time_to"), conditions, params):
             return empty
         if needle:
-            # Escape LIKE wildcards so the text is matched literally.
-            pattern = "%" + needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            conditions.append(
-                "(" + " OR ".join(f"LOWER({column}) LIKE ? ESCAPE '\\'" for column in self._SEARCH_COLUMNS) + ")"
-            )
-            params.extend([pattern] * len(self._SEARCH_COLUMNS))
+            # Escape LIKE wildcards so the text is matched literally. LIKE
+            # already ignores ASCII case, so the columns are compared as stored.
+            def like_pattern(text: str) -> str:
+                return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+            clauses = [f"{column} LIKE ? ESCAPE '\\'" for column in self._SEARCH_COLUMNS]
+            params.extend([like_pattern(needle)] * len(self._SEARCH_COLUMNS))
+            if " " in needle:
+                # Event types are stored with underscores and shown with
+                # spaces, so text typed with spaces also matches them.
+                clauses.append("event_type LIKE ? ESCAPE '\\'")
+                params.append(like_pattern(needle.replace(" ", "_")))
+            conditions.append("(" + " OR ".join(clauses) + ")")
         where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
         ordering = {
             "oldest": "id ASC",
@@ -687,11 +777,30 @@ class EventBus:
             rows, columns = self._fetch(  # nosec B608
                 f"SELECT * FROM events{where} ORDER BY {ordering} LIMIT ? OFFSET ?", (*params, limit, offset)
             )
-            total, high_priority, unique_sources = self._fetch(  # nosec B608
-                "SELECT COUNT(*), COALESCE(SUM(severity IN ('high', 'critical')), 0), "
-                f"COUNT(DISTINCT NULLIF(source_ip, '')) FROM events{where}",
-                params,
-            )[0][0]
+            if needle or any(filters.get(column) for column in self._EXACT_FILTER_COLUMNS):
+                total, high_priority, unique_sources = self._fetch(  # nosec B608
+                    "SELECT COUNT(*), COALESCE(SUM(severity IN ('high', 'critical')), 0), "
+                    f"COUNT(DISTINCT NULLIF(source_ip, '')) FROM events{where}",
+                    params,
+                )[0][0]
+            else:
+                # Only a time range applies, which the indexes answer without
+                # visiting every matching row once per aggregate.
+                bounds = (
+                    self._canonical_timestamp(filters.get("time_from")) or "",
+                    self._canonical_timestamp(filters.get("time_to")) or "~",
+                )
+                total, high_priority = self._fetch(
+                    "SELECT COUNT(*), COALESCE(SUM(severity IN ('high', 'critical')), 0) FROM events "
+                    "WHERE timestamp >= ? AND timestamp <= ?",
+                    bounds,
+                )[0][0]
+                long_range = not filters.get("time_from") or (
+                    self._micros(filters.get("time_to") or datetime.now(timezone.utc).isoformat())
+                    - self._micros(filters["time_from"])
+                    > self._ROLLUP_MIN_RANGE_SECONDS * 1_000_000
+                )
+                unique_sources = self._count_unique_sources(bounds, long_range)
         except Exception as e:
             self.logger.error(f"Failed to search events in SQLite: {e}")
             raise EventBusError("Failed to search persisted events") from e
@@ -899,6 +1008,82 @@ class EventBus:
 
         return sum(1 for event in events if matches(event))
 
+    def _activity_groups_from_events(self, start_micros: int, interval_micros: int, bounds: tuple) -> list:
+        """Group the events of a range by bucket, protocol, severity, and event type."""
+        # Bucket with integer microseconds. Floating point day numbers put
+        # events that fall exactly on a boundary into the wrong bucket.
+        rows, _ = self._fetch(
+            "SELECT ((CAST(strftime('%s', timestamp) AS INTEGER) * 1000000 + "
+            "CASE WHEN substr(timestamp, 20, 1) = '.' THEN CAST(substr(timestamp, 21, 6) AS INTEGER) "
+            "ELSE 0 END) - ?) / ?, "
+            "COALESCE(NULLIF(protocol, ''), NULLIF(honeypot_type, ''), 'other'), "
+            "COALESCE(NULLIF(severity, ''), 'unknown'), COALESCE(NULLIF(event_type, ''), 'unknown'), "
+            "COUNT(*) FROM events WHERE timestamp >= ? AND timestamp <= ? GROUP BY 1, 2, 3, 4",
+            (start_micros, interval_micros, *bounds),
+        )
+        return rows
+
+    def _activity_groups_from_rollup(
+        self, start_micros: int, end_micros: int, interval_micros: int, bucket_count: int
+    ) -> list:
+        """Group a long range by bucket using the hourly rollup.
+
+        The result is identical to grouping the events directly. An hour that
+        lies inside one bucket and inside the range is taken from the rollup.
+        An hour that is cut by the start or end of the range, or that spans two
+        buckets, is read from the events, so at most one hour per bucket
+        boundary is scanned.
+        """
+        hour = self._HOUR_MICROS
+        first_hour = (start_micros // hour) * hour
+        whole: Dict[str, int] = {}
+        partial: List[int] = []
+        for hour_start in range(first_hour, end_micros + 1, hour):
+            last_instant = hour_start + hour - 1
+            bucket = min(bucket_count - 1, (max(hour_start, start_micros) - start_micros) // interval_micros)
+            inside_range = hour_start >= start_micros and last_instant <= end_micros
+            one_bucket = bucket == min(bucket_count - 1, (last_instant - start_micros) // interval_micros)
+            if inside_range and one_bucket:
+                whole[self._timestamp_from_micros(hour_start)[:13]] = bucket
+            else:
+                partial.append(hour_start)
+
+        grouped: list = []
+        if whole:
+            rows, _ = self._fetch(
+                "SELECT hour, protocol, severity, event_type, count FROM activity_rollup WHERE hour >= ? AND hour <= ?",
+                (min(whole), max(whole)),
+            )
+            grouped.extend(
+                (whole[hour_key], protocol, severity, event_type, count)
+                for hour_key, protocol, severity, event_type, count in rows
+                if hour_key in whole
+            )
+        for hour_start in partial:
+            bounds = (
+                self._timestamp_from_micros(max(hour_start, start_micros)),
+                self._timestamp_from_micros(min(hour_start + hour - 1, end_micros)),
+            )
+            grouped.extend(self._activity_groups_from_events(start_micros, interval_micros, bounds))
+        return grouped
+
+    def _count_unique_sources(self, bounds: tuple, long_range: bool) -> int:
+        """Count the distinct source addresses seen in a range."""
+        if not long_range:
+            return self._fetch(
+                "SELECT COUNT(DISTINCT source_ip) FROM events "
+                "WHERE timestamp >= ? AND timestamp <= ? AND source_ip != ''",
+                bounds,
+            )[0][0][0]
+        # Over a long range, probing the source index once per known address
+        # costs far less than reading every event in the range.
+        return self._fetch(
+            "SELECT COUNT(*) FROM (SELECT DISTINCT source_ip FROM events WHERE source_ip != '') AS known "
+            "WHERE EXISTS (SELECT 1 FROM events WHERE events.source_ip = known.source_ip "
+            "AND events.timestamp >= ? AND events.timestamp <= ?)",
+            bounds,
+        )[0][0][0]
+
     def query_dashboard_activity(
         self,
         time_from: str,
@@ -930,23 +1115,15 @@ class EventBus:
             # Aggregate in SQL. Only grouped counts cross into Python, so the
             # cost no longer grows with the number of events held in memory.
             bounds = (self._canonical_timestamp(time_from), self._canonical_timestamp(time_to))
+            long_range = end - start > self._ROLLUP_MIN_RANGE_SECONDS
             try:
-                # Bucket with integer microseconds. Floating point day numbers put
-                # events that fall exactly on a boundary into the wrong bucket.
-                grouped, _ = self._fetch(
-                    "SELECT ((CAST(strftime('%s', timestamp) AS INTEGER) * 1000000 + "
-                    "CASE WHEN substr(timestamp, 20, 1) = '.' THEN CAST(substr(timestamp, 21, 6) AS INTEGER) "
-                    "ELSE 0 END) - ?) / ?, "
-                    "COALESCE(NULLIF(protocol, ''), NULLIF(honeypot_type, ''), 'other'), "
-                    "COALESCE(NULLIF(severity, ''), 'unknown'), COALESCE(NULLIF(event_type, ''), 'unknown'), "
-                    "COUNT(*) FROM events WHERE timestamp >= ? AND timestamp <= ? GROUP BY 1, 2, 3, 4",
-                    (start_micros, interval_seconds * 1_000_000, *bounds),
-                )
-                unique_source_count = self._fetch(
-                    "SELECT COUNT(DISTINCT source_ip) FROM events "
-                    "WHERE timestamp >= ? AND timestamp <= ? AND source_ip != ''",
-                    bounds,
-                )[0][0][0]
+                if long_range and interval_seconds % 3600 == 0:
+                    grouped = self._activity_groups_from_rollup(
+                        start_micros, self._micros(time_to), interval_seconds * 1_000_000, bucket_count
+                    )
+                else:
+                    grouped = self._activity_groups_from_events(start_micros, interval_seconds * 1_000_000, bounds)
+                unique_source_count = self._count_unique_sources(bounds, long_range)
             except Exception as exc:
                 self.logger.error("Failed to aggregate dashboard activity: %s", exc)
                 raise EventBusError("Failed to aggregate persisted dashboard activity") from exc
@@ -1005,6 +1182,75 @@ class EventBus:
 
     # -- Analytics query methods ------------------------------------------
 
+    _CREDENTIAL_EVENT_SELECT = (
+        "SELECT COALESCE(json_extract(data, '$.username'), '') AS username, "
+        "COALESCE(json_extract(data, '$.password'), '') AS password, 1 AS count, timestamp AS first_seen, "
+        "timestamp AS last_seen, honeypot_type AS protocol FROM events WHERE "
+        + _AUTH_EVENT_FILTER
+        + " AND json_valid(data)"
+    )
+
+    def _credential_rows(self, lower: Optional[str], upper: Optional[str], limit: int) -> list:
+        """Return the most frequent credential pairs between two canonical bounds.
+
+        Whole days come from the daily rollup. The part of a day that a bound
+        cuts off is read from the events, so the result matches a query over
+        the events alone.
+        """
+        parts: List[tuple] = []
+        now = datetime.now(timezone.utc).isoformat()
+        short = lower is not None and (
+            self._micros(upper or now) - self._micros(lower) <= self._ROLLUP_MIN_RANGE_SECONDS * 1_000_000
+        )
+        if short:
+            conditions, params = ["timestamp >= ?"], [lower]
+            if upper:
+                conditions.append("timestamp <= ?")
+                params.append(upper)
+            parts.append((self._CREDENTIAL_EVENT_SELECT + " AND " + " AND ".join(conditions), params))
+        else:
+            day = self._DAY_MICROS
+            conditions, params = [], []
+            if lower:
+                lower_micros = self._micros(lower)
+                first_day = -(-lower_micros // day) * day
+                first_key = self._timestamp_from_micros(first_day)[:10]
+                conditions.append("day >= ?")
+                params.append(first_key)
+                if first_day != lower_micros:
+                    # The remainder of the day in which the range starts. A day
+                    # key sorts before every timestamp of that day.
+                    parts.append(
+                        (self._CREDENTIAL_EVENT_SELECT + " AND timestamp >= ? AND timestamp < ?", [lower, first_key])
+                    )
+            if upper:
+                last_key = self._timestamp_from_micros((self._micros(upper) // day) * day)[:10]
+                conditions.append("day < ?")
+                params.append(last_key)
+                # The day in which the range ends, up to the bound.
+                parts.append(
+                    (self._CREDENTIAL_EVENT_SELECT + " AND timestamp >= ? AND timestamp <= ?", [last_key, upper])
+                )
+            where = " WHERE " + " AND ".join(conditions) if conditions else ""
+            # The rollup is stored in pair order, so this inner grouping reads
+            # it sequentially without sorting.
+            parts.append(
+                (
+                    "SELECT username, password, SUM(count) AS count, MIN(first_seen) AS first_seen, "
+                    "MAX(last_seen) AS last_seen, GROUP_CONCAT(DISTINCT protocol) AS protocol "
+                    "FROM credential_rollup" + where + " GROUP BY username, password",
+                    params,
+                )
+            )
+        rows, _ = self._fetch(  # nosec B608
+            "SELECT username, password, SUM(count), MIN(first_seen), MAX(last_seen), GROUP_CONCAT(protocol) "
+            "FROM (" + " UNION ALL ".join(sql for sql, _ in parts) + ") "
+            "GROUP BY username, password HAVING username != '' OR password != '' "
+            "ORDER BY SUM(count) DESC LIMIT ?",
+            (*(value for _, part_params in parts for value in part_params), limit),
+        )
+        return rows
+
     def query_credentials(
         self, limit: int = 20, time_from: Optional[str] = None, time_to: Optional[str] = None
     ) -> list:
@@ -1025,21 +1271,12 @@ class EventBus:
         if self._conn is None:
             return []
 
-        conditions = [self._AUTH_EVENT_FILTER, "json_valid(data)"]
-        params: list = []
-        if not self._time_conditions(time_from, time_to, conditions, params):
+        lower = self._canonical_timestamp(time_from) if time_from else None
+        upper = self._canonical_timestamp(time_to) if time_to else None
+        if (time_from and lower is None) or (time_to and upper is None):
             return []
         try:
-            rows, _ = self._fetch(  # nosec B608
-                "SELECT json_extract(data, '$.username'), json_extract(data, '$.password'), COUNT(*), "
-                "MIN(timestamp), MAX(timestamp), GROUP_CONCAT(DISTINCT honeypot_type) "
-                "FROM events WHERE " + " AND ".join(conditions) + " "
-                "GROUP BY 1, 2 "
-                "HAVING COALESCE(json_extract(data, '$.username'), '') != '' "
-                "OR COALESCE(json_extract(data, '$.password'), '') != '' "
-                "ORDER BY COUNT(*) DESC LIMIT ?",
-                (*params, limit),
-            )
+            rows = self._credential_rows(lower, upper, limit)
         except Exception as e:
             self.logger.error(f"Failed to query credentials from SQLite: {e}")
             return []
@@ -1051,7 +1288,7 @@ class EventBus:
                 "count": count,
                 "first_seen": first_seen,
                 "last_seen": last_seen,
-                "protocols": sorted(item for item in (protocols or "").split(",") if item),
+                "protocols": sorted({item for item in (protocols or "").split(",") if item}),
             }
             for username, password, count, first_seen, last_seen, protocols in rows
         ]
@@ -1128,15 +1365,35 @@ class EventBus:
             if not self._time_conditions(time_from, time_to, conditions, params):
                 return []
             where = " AND ".join(conditions)
+            # Reading events newest first, the first ``limit`` distinct
+            # sessions are exactly the most recently active ones, so the scan
+            # stops after a few hundred rows instead of grouping every event.
+            recent: List[str] = []
+            seen: Set[str] = set()
+            with self._read_lock:
+                if self._read_conn is None:
+                    raise EventBusError("event store is not available")
+                cursor = self._read_conn.execute(  # nosec B608
+                    "SELECT session_id FROM events WHERE " + where + " ORDER BY timestamp DESC", params
+                )
+                for (session_id,) in cursor:
+                    if session_id not in seen:
+                        seen.add(session_id)
+                        recent.append(session_id)
+                        if len(recent) >= limit:
+                            break
+                cursor.close()
+            if not recent:
+                return []
             rows, _ = self._fetch(  # nosec B608
                 "SELECT session_id, source_ip, honeypot_type, "
                 "COUNT(*) as event_count, "
                 "MIN(timestamp) as first_event, MAX(timestamp) as last_event, "
                 "GROUP_CONCAT(DISTINCT event_type) as event_types_str "
-                "FROM events WHERE " + where + " "
+                "FROM events WHERE " + where + " AND session_id IN (" + ", ".join("?" * len(recent)) + ") "
                 "GROUP BY session_id "
-                "ORDER BY last_event DESC LIMIT ?",
-                (*params, limit),
+                "ORDER BY last_event DESC",
+                (*params, *recent),
             )
 
             results = []
@@ -1188,14 +1445,32 @@ class EventBus:
                 conn = self._conn
                 if conn is None:
                     return 0
+                # The hours that lose events are recorded first so that only
+                # their rollup rows are recomputed afterwards.
+                affected: Set[str] = set()
                 if retention_days > 0:
                     cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat()
+                    affected.update(
+                        row[0]
+                        for row in conn.execute(
+                            "SELECT DISTINCT substr(timestamp, 1, 13) FROM events WHERE timestamp < ?", (cutoff,)
+                        )
+                    )
                     removed += conn.execute("DELETE FROM events WHERE timestamp < ?", (cutoff,)).rowcount
                 if max_rows > 0:
-                    removed += conn.execute(
-                        "DELETE FROM events WHERE id <= (SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?)",
-                        (max_rows,),
+                    oldest_kept = "(SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?)"
+                    affected.update(
+                        row[0]
+                        for row in conn.execute(  # nosec B608
+                            f"SELECT DISTINCT substr(timestamp, 1, 13) FROM events WHERE id <= {oldest_kept}",
+                            (max_rows,),
+                        )
+                    )
+                    removed += conn.execute(  # nosec B608
+                        f"DELETE FROM events WHERE id <= {oldest_kept}", (max_rows,)
                     ).rowcount
+                if removed:
+                    self._refresh_rollups(conn, affected)
                 conn.commit()
         except Exception as e:
             self.logger.error(f"Failed to prune events: {e}")

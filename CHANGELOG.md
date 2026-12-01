@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- Dashboard activity and credential analytics over long ranges read hourly and daily summary tables that are maintained with each event, session analytics stops after finding the most recent sessions, and alert totals over a plain time range use the indexes directly. With 500,000 events every measured query answers in under 150 ms; 30-day activity went from about 790 ms to 80 ms and all-time credential analytics from about 960 ms to 120 ms. Existing event stores are upgraded in place when opened
 - The dashboard loads each route on demand. The sign-in page downloads 199 kB of JavaScript instead of the whole 650 kB bundle, and the charting library loads only with the overview
 - The overview requests its source and credential tables once per refresh, after the activity window is known, and identical API reads that are in flight share one request
 - `npm run quality:budgets` also limits the JavaScript needed before sign-in and the largest single chunk, and the browser suite fails when the overview requests an endpoint more than once per load

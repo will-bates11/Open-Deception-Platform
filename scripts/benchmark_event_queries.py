@@ -76,6 +76,11 @@ def seed(db_path: str, count: int, days: int, sources: int) -> None:
     )
     connection.commit()
     connection.close()
+    # The rows were written directly, so the rollups that publish maintains
+    # are rebuilt once here.
+    bus = EventBus(db_path=db_path)
+    bus.rebuild_rollups()
+    bus.close()
 
 
 def timed(label: str, operation) -> float:
@@ -122,8 +127,15 @@ def main() -> int:
             "alerts page, high severity last 24h", lambda: bus.get_events(limit=50, severity="high", time_from=day_ago)
         )
         timed("alerts page, deep offset", lambda: bus.get_events(limit=50, offset=arguments.events * 4 // 5))
+        timed("alert search page with totals, all time", lambda: bus.search_events(limit=25))
+        timed("alert search page with totals, last 24h", lambda: bus.search_events(limit=25, time_from=day_ago))
+        timed("alert text search, all time", lambda: bus.search_events(limit=25, search="10.0.3."))
+        timed("asset activity, last 24h", lambda: bus.query_asset_activity(time_from=day_ago))
+        timed("asset activity, all time", lambda: bus.query_asset_activity())
         timed("credential analytics, all time", lambda: bus.query_credentials(limit=20))
         timed("credential analytics, last 24h", lambda: bus.query_credentials(limit=20, time_from=day_ago))
+        month_ago = (now - timedelta(days=30)).isoformat()
+        timed("credential analytics, last 30d", lambda: bus.query_credentials(limit=20, time_from=month_ago))
         timed("source analytics, all time", lambda: bus.query_sources(limit=20))
         timed("source analytics, last 24h", lambda: bus.query_sources(limit=20, time_from=day_ago))
         timed("session analytics", lambda: bus.query_sessions(limit=50))

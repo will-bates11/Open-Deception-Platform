@@ -4,7 +4,7 @@ const widths = [320, 390, 768, 1024, 1440, 1920];
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'visual-quality.spec.js',
+  testMatch: ['visual-quality.spec.js', 'accessibility.spec.js'],
   fullyParallel: false,
   workers: 1,
   forbidOnly: Boolean(process.env.CI),

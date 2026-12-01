@@ -11,7 +11,7 @@ npm run quality:budgets
 npm run e2e:visual
 ```
 
-The deterministic visual suite starts its own local Vite server and uses fixed API fixtures. It runs inside a pinned Playwright container, so it needs Docker but not the Compose stack. Baseline review and performance-budget policy are documented in [QUALITY_GATES.md](QUALITY_GATES.md).
+The deterministic visual suite starts its own local Vite server and uses fixed API fixtures. It runs inside a pinned Playwright container, so it needs Docker but not the Compose stack. Baseline review and performance-budget policy are documented in [QUALITY_GATES.md](QUALITY_GATES.md). The same command runs the accessibility checks described in [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 The browser suite uses Chromium against the real Compose API and dashboard. From the repository root, start a clean stack, then run the suite from `dashboard`:
 

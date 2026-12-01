@@ -417,17 +417,29 @@ The refresh interval in Settings (10, 30, or 60 seconds) applies to every view t
 
 ### Screenshots
 
+The images below are the reviewed visual baselines of the dashboard, rendered from fixed test data.
+
+#### Overview
+
+![Dashboard overview with asset coverage, activity trend, severity and protocol breakdowns, and attacker intelligence](docs/images/dashboard-overview.png)
+
 #### Asset operations
 
-![Asset management workspace showing deployment health and honeypot lifecycle controls](docs/images/asset-operations.png)
+![Asset management workspace showing deployment readiness, per-asset event counts, and lifecycle controls](docs/images/asset-operations.png)
 
 #### Alert investigation
 
-![Dark theme alert investigation queue with search, filters, severity, ownership, and live polling](docs/images/alert-investigation.png)
+![Dark theme alert investigation queue with search, severity, protocol, time range, and sort filters and the live stream state](docs/images/alert-investigation.png)
 
 #### Investigation detail
 
 ![Investigation detail showing normalized evidence, correlation pivots, and role-based credential protection](docs/images/investigation-detail.png)
+
+#### Administration
+
+![Integrations section showing delivery counters and the SIEM webhook with its masked destination and test action](docs/images/administration-integrations.png)
+
+![Accounts section listing accounts with role and state, the form for a new account, and the session policy](docs/images/administration-accounts.png)
 
 The dashboard uses an HTTP-only session cookie and never receives its JWT in browser JavaScript. The CLI uses the explicit `/auth/token` API-client flow. Logout stores only the token identifier in the shared database until its natural expiry, so revocation survives API restarts and is enforced by every replica using that database.
 

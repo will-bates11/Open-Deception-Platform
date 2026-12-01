@@ -67,7 +67,7 @@ function ConnectionTest() {
       </div>
       <dl className="admin-facts">
         <div><dt>Target</dt><dd><code>{API_BASE_URL}/health</code></dd></div>
-        <div><dt>Result</dt><dd role="status">{result ? <span className="setting-value"><State state={result.state} label={result.summary} /></span> : 'Checking'}</dd></div>
+        <div><dt>Result</dt><dd><span role="status" className="setting-value">{result ? <State state={result.state} label={result.summary} /> : 'Checking'}</span></dd></div>
         {result && <div><dt>Detail</dt><dd data-volatile>{result.detail} Response time {result.milliseconds} ms.</dd></div>}
         {result && <div><dt>Tested</dt><dd data-volatile><time dateTime={result.testedAt.toISOString()}>{formatDateTime(result.testedAt)}</time></dd></div>}
       </dl>

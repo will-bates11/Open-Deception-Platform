@@ -46,7 +46,7 @@ const removeAssetsOnPort = async (page, port) => {
 
 const expectNoAccessibilityViolations = async (page) => {
   const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
   expect(results.violations).toEqual([]);
 };
@@ -386,6 +386,9 @@ test.describe('real platform smoke coverage', () => {
       '/assets': 'Asset Management',
       '/alerts': 'Alert Investigation',
       '/settings': 'Settings',
+      '/settings?section=health': 'Platform health',
+      '/settings?section=integrations': 'Integrations',
+      '/settings?section=accounts': 'Accounts',
       '/design-system': 'Design System',
     };
     for (const [path, heading] of Object.entries(headings)) {

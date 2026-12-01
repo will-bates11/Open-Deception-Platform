@@ -21,6 +21,10 @@ When a visual change is intentional:
 
 Never update snapshots only to make CI pass. An unexplained baseline change is a regression until reviewed.
 
+## Accessibility gate
+
+`e2e/accessibility.spec.js` runs with the visual suite and checks WCAG 2.2 A and AA rules on every route, state, role, and dialog, together with structure, reflow, zoom, text spacing, keyboard operation, and focus visibility. A violation fails CI. Coverage, the manual test scripts, and their execution record are in [ACCESSIBILITY.md](ACCESSIBILITY.md).
+
 ## Performance budgets
 
 `quality-budgets.json` is the source of truth. `npm run quality:budgets` measures the production build in `dist/assets` and fails when raw or gzip JavaScript, CSS, or total asset bytes exceed their limits. It also limits the JavaScript the sign-in page must download before it renders (`initialJavascriptBytes`, the entry module and its static imports) and the size of the largest single chunk (`maxChunkBytes`).

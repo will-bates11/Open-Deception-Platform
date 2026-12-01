@@ -5,6 +5,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import unquote, urlsplit
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -33,6 +34,14 @@ class HTTPHoneypot(BaseHoneypot):
         }
 
         self.response_type = config.get("response_type", "default")
+        if self.response_type not in self.responses:
+            self.response_type = "default"
+        # Responses for specific paths. Operator-supplied entries replace the
+        # built-in ones for the same path.
+        self.paths: Dict[str, Dict[str, Any]] = {
+            **self._builtin_paths(),
+            **self._validated_paths(config.get("paths")),
+        }
 
         # Compiled attack detection patterns (case-insensitive)
         self._attack_patterns: List[Tuple[str, re.Pattern]] = [
@@ -107,6 +116,201 @@ class HTTPHoneypot(BaseHoneypot):
             "Connection: close\r\n"
             "\r\n" + body
         )
+
+    # Limits for operator-supplied path responses.
+    MAX_CUSTOM_PATHS = 200
+    MAX_CUSTOM_BODY_BYTES = 64 * 1024
+    _REASONS = {
+        200: "OK",
+        301: "Moved Permanently",
+        302: "Found",
+        400: "Bad Request",
+        401: "Unauthorized",
+        403: "Forbidden",
+        404: "Not Found",
+        405: "Method Not Allowed",
+        410: "Gone",
+        500: "Internal Server Error",
+        503: "Service Unavailable",
+    }
+    _SERVERS = {
+        "default": "Apache/2.4.41",
+        "wordpress": "Apache/2.4.41",
+        "apache": "Apache/2.4.41 (Ubuntu)",
+        "nginx": "nginx/1.18.0",
+    }
+
+    @property
+    def server_header(self) -> str:
+        return self._SERVERS[self.response_type]
+
+    @classmethod
+    def _validated_paths(cls, paths: Any) -> Dict[str, Dict[str, Any]]:
+        """Check operator-supplied path responses and return them in normal form.
+
+        ``paths`` maps a request path to ``status``, ``body``, ``content_type``,
+        and an optional ``location`` for redirects. The values are sent to
+        clients as written, so they are restricted to what a header line and a
+        bounded body can safely carry.
+        """
+        if paths is None:
+            return {}
+        if not isinstance(paths, dict):
+            raise ValueError("paths must map request paths to response settings")
+        if len(paths) > cls.MAX_CUSTOM_PATHS:
+            raise ValueError(f"paths may define at most {cls.MAX_CUSTOM_PATHS} entries")
+        validated: Dict[str, Dict[str, Any]] = {}
+        for path, entry in paths.items():
+            if not isinstance(path, str) or not path.startswith("/") or len(path) > 512:
+                raise ValueError("each path must be a string of at most 512 characters that starts with '/'")
+            if not isinstance(entry, dict):
+                raise ValueError(f"the response for {path} must be an object")
+            status = entry.get("status", 200)
+            if isinstance(status, bool) or not isinstance(status, int) or not 200 <= status <= 599:
+                raise ValueError(f"the status for {path} must be an integer from 200 to 599")
+            body = entry.get("body", "")
+            content_type = entry.get("content_type", "text/html")
+            location = entry.get("location")
+            if not isinstance(body, str) or len(body.encode("utf-8")) > cls.MAX_CUSTOM_BODY_BYTES:
+                raise ValueError(f"the body for {path} must be text of at most {cls.MAX_CUSTOM_BODY_BYTES} bytes")
+            for name, value in (("content_type", content_type), ("location", location)):
+                if value is None and name == "location":
+                    continue
+                # A line break would let a configured value add response headers.
+                if not isinstance(value, str) or not value or len(value) > 512 or re.search(r"[\r\n\x00]", value):
+                    raise ValueError(f"the {name} for {path} must be a single line of at most 512 characters")
+            validated[path] = {"status": status, "body": body, "content_type": content_type, "location": location}
+        return validated
+
+    def _error_page(self, status: int) -> str:
+        """Return the error document the imitated server sends for a status."""
+        reason = self._REASONS.get(status, "Error")
+        if self.response_type == "nginx":
+            return (
+                "<html>\r\n"
+                f"<head><title>{status} {reason}</title></head>\r\n"
+                "<body>\r\n"
+                f"<center><h1>{status} {reason}</h1></center>\r\n"
+                f"<hr><center>{self.server_header}</center>\r\n"
+                "</body>\r\n"
+                "</html>\r\n"
+            )
+        detail = {
+            403: "You don't have permission to access this resource.",
+            404: "The requested URL was not found on this server.",
+            405: "The requested method is not allowed for this URL.",
+            400: "Your browser sent a request that this server could not understand.<br />",
+        }.get(status, "The server encountered an internal error or misconfiguration.")
+        return (
+            '<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">\n'
+            "<html><head>\n"
+            f"<title>{status} {reason}</title>\n"
+            "</head><body>\n"
+            f"<h1>{reason}</h1>\n"
+            f"<p>{detail}</p>\n"
+            "<hr>\n"
+            f"<address>{self.server_header} Server at {self.config.get('server_name', 'localhost')} "
+            f"Port {self.port}</address>\n"
+            "</body></html>\n"
+        )
+
+    def _builtin_paths(self) -> Dict[str, Dict[str, Any]]:
+        """Responses for paths that scanners request to confirm what a host runs."""
+        forbidden = {"status": 403, "body": None, "content_type": "text/html"}
+        paths: Dict[str, Dict[str, Any]] = {
+            path: dict(forbidden) for path in ("/.env", "/.git/config", "/.htaccess", "/.htpasswd", "/server-status")
+        }
+        if self.response_type in ("default", "wordpress"):
+            paths["/robots.txt"] = {
+                "status": 200,
+                "content_type": "text/plain",
+                "body": "User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n"
+                if self.response_type == "wordpress"
+                else "User-agent: *\nDisallow: /admin/\n",
+            }
+        if self.response_type == "default":
+            login = {
+                "status": 200,
+                "content_type": "text/html",
+                "body": self._login_form("Administration", "/admin/login.php"),
+            }
+            for path in ("/admin", "/admin/", "/admin/login.php", "/login"):
+                paths[path] = dict(login)
+        if self.response_type == "wordpress":
+            paths["/wp-login.php"] = {
+                "status": 200,
+                "content_type": "text/html; charset=UTF-8",
+                "body": self._login_form(
+                    "Log In &lsaquo; WordPress", "/wp-login.php", user_field="log", password_field="pwd"
+                ),
+            }
+            for path in ("/wp-admin", "/wp-admin/"):
+                paths[path] = {"status": 302, "content_type": "text/html", "body": "", "location": "/wp-login.php"}
+            paths["/xmlrpc.php"] = {
+                "status": 405,
+                "content_type": "text/plain",
+                "body": "XML-RPC server accepts POST requests only.",
+            }
+        return paths
+
+    @staticmethod
+    def _login_form(title: str, action: str, user_field: str = "username", password_field: str = "password") -> str:
+        return (
+            "<!DOCTYPE html>\n"
+            "<html>\n"
+            f"<head><title>{title}</title></head>\n"
+            "<body>\n"
+            f'<form name="loginform" action="{action}" method="post">\n'
+            f'<p><label>Username <input type="text" name="{user_field}" size="20"></label></p>\n'
+            f'<p><label>Password <input type="password" name="{password_field}" size="20"></label></p>\n'
+            '<p><input type="submit" value="Log In"></p>\n'
+            "</form>\n"
+            "</body>\n"
+            "</html>"
+        )
+
+    def _respond(self, method: str, target: str) -> Tuple[int, str]:
+        """Choose the response for a request and return its status and full text.
+
+        The landing page answers ``/`` and its index documents, configured and
+        built-in decoys answer their own paths, and every other path gets the
+        imitated server's 404 page. A host that answers 200 to any path is
+        recognised as a trap by scanners, which then stop probing.
+        """
+        path = unquote(urlsplit(target).path) or "/"
+        headers = f"Date: {datetime.now(timezone.utc).strftime('%a, %d %b %Y %H:%M:%S GMT')}\r\n"
+        if self.response_type == "wordpress":
+            headers += "X-Powered-By: PHP/7.4.3\r\n"
+        entry = self.paths.get(path)
+        if entry is None and path in ("/", "/index.html", "/index.php" if self.response_type == "wordpress" else "/"):
+            response = self.responses[self.response_type]
+            status, content_type = 200, "text/html"
+            body = response.split("\r\n\r\n", 1)[1]
+        elif entry is None:
+            status, content_type, body = 404, "text/html", self._error_page(404)
+        else:
+            status = entry["status"]
+            content_type = entry["content_type"]
+            body = entry["body"] if entry["body"] is not None else self._error_page(status)
+            if entry.get("location"):
+                headers += f"Location: {entry['location']}\r\n"
+            # WordPress answers XML-RPC posts; only other methods are refused.
+            if path == "/xmlrpc.php" and method == "POST" and status == 405:
+                status, content_type = 200, "text/xml; charset=UTF-8"
+                body = (
+                    '<?xml version="1.0" encoding="UTF-8"?>\n<methodResponse><fault><value><struct>'
+                    "<member><name>faultCode</name><value><int>-32700</int></value></member>"
+                    "<member><name>faultString</name><value><string>parse error. not well formed</string></value>"
+                    "</member></struct></value></fault></methodResponse>\n"
+                )
+        if "charset" not in content_type and content_type.startswith("text/html") and status >= 400:
+            content_type = "text/html; charset=iso-8859-1" if self.response_type != "nginx" else content_type
+        reason = self._REASONS.get(status, "Unknown")
+        text = self._build_http_response(f"{status} {reason}", content_type, self.server_header, body, headers)
+        if method == "HEAD":
+            # The headers describe the document; the document itself is omitted.
+            text = text.split("\r\n\r\n", 1)[0] + "\r\n\r\n"
+        return status, text
 
     def _get_default_response(self) -> str:
         """Get default HTTP response."""
@@ -366,11 +570,32 @@ class HTTPHoneypot(BaseHoneypot):
                             "raw_request": request_data[:1000],  # Limit size
                         }
 
+                        status, response = self._respond(method, path)
+                        request_event_data["status"] = status
                         self.log_event("http_request", {**client_info, **request_event_data})
 
-                        # Send response
-                        response = self.responses.get(self.response_type, self.responses["default"])
-                        client_socket.send(response.encode("utf-8"))
+                        client_socket.sendall(response.encode("utf-8"))
+                    else:
+                        # A request line that is not "METHOD target VERSION".
+                        date = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
+                        response = self._build_http_response(
+                            "400 Bad Request",
+                            "text/html" if self.response_type == "nginx" else "text/html; charset=iso-8859-1",
+                            self.server_header,
+                            self._error_page(400),
+                            f"Date: {date}\r\n",
+                        )
+                        self.log_event(
+                            "http_request",
+                            {
+                                **client_info,
+                                "method": "",
+                                "path": "",
+                                "status": 400,
+                                "raw_request": request_data[:1000],
+                            },
+                        )
+                        client_socket.sendall(response.encode("utf-8"))
 
         except Exception as e:
             self.logger.error(f"Error handling client {client_address}: {e}")

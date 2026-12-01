@@ -49,8 +49,15 @@ def _default_responses():
     responses.append(transport.value())
     responses.append(FTPHoneypot({"id": "f", "type": "ftp", "port": 1}).banner.encode())
     responses.append(SSHHoneypot({"id": "h", "type": "ssh", "port": 1}).banner.encode())
-    http = HTTPHoneypot({"id": "w", "type": "http", "port": 1})
-    responses.extend(response.encode() for response in http.responses.values())
+    for response_type in ("default", "wordpress", "apache", "nginx"):
+        http = HTTPHoneypot({"id": "w", "type": "http", "port": 1, "response_type": response_type})
+        responses.extend(response.encode() for response in http.responses.values())
+        # The landing page, every built-in decoy path, an unknown path, and a
+        # malformed request line.
+        for path in ["/", "/no-such-page-7f3a", *http.paths]:
+            for method in ("GET", "POST", "HEAD"):
+                responses.append(http._respond(method, path)[1].encode())
+        responses.append(http._error_page(400).encode())
     return responses
 
 

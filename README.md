@@ -196,6 +196,18 @@ Each honeypot presents a configurable identity so that deployments do not share 
 | SSH | `banner` | `SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6` | Protocol banner |
 | FTP | `banner` | `220 FTP Server ready.` | Greeting |
 | HTTP | `response_type` | `default` | Page and `Server` header (`default`, `apache`, `nginx`, `wordpress`) |
+| HTTP | `paths` | built-in decoys | Responses for specific request paths, described below |
+
+The HTTP honeypot answers by path, the way the server it imitates would. The landing page is served at `/` and its index document. Every unknown path gets that server's own `404 Not Found` page, because a host that returns `200` for any path is recognised as a trap. `/.env`, `/.git/config`, `/.htaccess`, `/.htpasswd`, and `/server-status` return `403 Forbidden`. The `default` profile serves a login form at `/admin`, `/admin/login.php`, and `/login`; the `wordpress` profile serves `/wp-login.php`, redirects `/wp-admin/` to it, and answers `/xmlrpc.php`; the `apache` and `nginx` profiles imitate a fresh install and serve nothing else. Each request is recorded with the status that was returned.
+
+`paths` adds responses or replaces built-in ones. It maps a request path to `status` (200 to 599, default 200), `body` (text, at most 64 KiB), `content_type` (default `text/html`), and an optional `location` for redirects, for up to 200 paths:
+
+```json
+{"type": "http", "config": {"port": 8080, "response_type": "nginx", "paths": {
+  "/api/health": {"status": 200, "content_type": "application/json", "body": "{\"status\":\"ok\"}"},
+  "/old-portal": {"status": 301, "location": "/portal/"}
+}}}
+```
 
 DNS MX and NS answers are derived from the queried zone. SSH host keys (RSA and ECDSA) are stored per asset under `runtime/` in the data directory, so the key fingerprint stays the same across restarts and is deleted with the asset.
 

@@ -187,7 +187,12 @@ def test_ssh_host_keys_are_stable_across_restarts_of_the_same_asset(tmp_path):
 
     assert _fingerprints(first) == _fingerprints(second)
     assert _fingerprints(first) != _fingerprints(other)
-    assert {type(key) for key in first._host_keys} == {paramiko.RSAKey, paramiko.ECDSAKey}
+    assert [type(key) for key in first._host_keys] == [paramiko.RSAKey, paramiko.ECDSAKey, paramiko.Ed25519Key]
+    assert sorted(path.name for path in tmp_path.glob("*asset-1*")) == [
+        "ssh_host_ecdsa_asset-1.key",
+        "ssh_host_ed25519_asset-1.key",
+        "ssh_host_rsa_asset-1.key",
+    ]
     for key_file in tmp_path.iterdir():
         assert key_file.stat().st_mode & 0o077 == 0, f"{key_file} must be private"
 
@@ -206,6 +211,60 @@ def test_corrupt_ssh_host_key_is_replaced(tmp_path):
     replaced = SSHHoneypot(config)
 
     assert _fingerprints(SSHHoneypot(config)) == _fingerprints(replaced)
+
+
+def test_corrupt_ed25519_host_key_is_replaced_and_then_stable(tmp_path):
+    config = {"id": "asset-1", "type": "ssh", "port": 1, "state_dir": str(tmp_path)}
+    original = _fingerprints(SSHHoneypot(config))
+    key_file = tmp_path / "ssh_host_ed25519_asset-1.key"
+    key_file.write_text("-----BEGIN OPENSSH PRIVATE KEY-----\nnot a key\n-----END OPENSSH PRIVATE KEY-----\n")
+
+    replaced = SSHHoneypot(config)
+
+    assert len(replaced._host_keys) == 3
+    assert _fingerprints(replaced) != original
+    assert _fingerprints(SSHHoneypot(config)) == _fingerprints(replaced)
+    assert key_file.stat().st_mode & 0o077 == 0
+
+
+def test_ssh_runs_without_an_ed25519_key_when_one_cannot_be_created(monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise paramiko.SSHException("unsupported")
+
+    monkeypatch.setattr(paramiko.Ed25519Key, "from_private_key", unavailable)
+
+    honeypot = SSHHoneypot({"id": "no-ed25519", "type": "ssh", "port": 1})
+
+    assert [type(key) for key in honeypot._host_keys] == [paramiko.RSAKey, paramiko.ECDSAKey]
+
+
+@pytest.mark.parametrize("key_type", ["ssh-ed25519", "ecdsa-sha2-nistp256", "rsa-sha2-256"])
+def test_a_client_can_negotiate_each_host_key_type(key_type):
+    import socket
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    honeypot = SSHHoneypot({"id": "negotiate", "type": "ssh", "port": port, "host": "127.0.0.1"})
+    honeypot.start()
+    try:
+        transport = paramiko.Transport(("127.0.0.1", port))
+        transport.get_security_options().key_types = (key_type,)
+        try:
+            transport.start_client(timeout=10)
+            offered = transport.get_remote_server_key()
+        finally:
+            transport.close()
+    finally:
+        honeypot.stop()
+
+    expected = {
+        "ssh-ed25519": paramiko.Ed25519Key,
+        "ecdsa-sha2-nistp256": paramiko.ECDSAKey,
+        "rsa-sha2-256": paramiko.RSAKey,
+    }[key_type]
+    assert isinstance(offered, expected)
+    assert offered.get_base64() in {key.get_base64() for key in honeypot._host_keys}
 
 
 def test_orchestrator_keeps_and_removes_host_keys_with_the_asset(tmp_path, monkeypatch):

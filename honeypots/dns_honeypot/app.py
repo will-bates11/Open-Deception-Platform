@@ -82,6 +82,9 @@ def _detect_tunneling(domain: str) -> list:
     return detections
 
 
+# Longest time a DNS over TCP connection is kept open.
+TCP_CONNECTION_SECONDS = 15
+
 DEFAULT_ANSWER_ADDRESS = "10.20.30.40"
 DEFAULT_ANSWER_ADDRESS_V6 = "fd00:10:20:30::40"
 DEFAULT_VERSION_STRING = "9.18.18-0ubuntu0.22.04.2-Ubuntu"
@@ -227,6 +230,31 @@ class CustomDNSServerFactory(server.DNSServerFactory):
         finally:
             self.honeypot_resolver.current_peer = ("", 0)
 
+    def _responseFromMessage(self, message, *args, **kwargs):
+        """Build the response and copy the query's recursion-desired flag.
+
+        A DNS server returns RD as it was sent. A response that always clears
+        it is a fingerprint that resolver identification tools check.
+        """
+        response = super()._responseFromMessage(message, *args, **kwargs)
+        response.recDes = message.recDes
+        return response
+
+    def connectionMade(self, protocol):
+        """Bound the number and the lifetime of stream connections."""
+        super().connectionMade(protocol)
+        if len(self.connections) > self.honeypot.max_tcp_connections:
+            protocol.transport.loseConnection()
+            return
+        # A stream client that stays silent would otherwise hold its slot.
+        protocol._lifetime = reactor.callLater(TCP_CONNECTION_SECONDS, protocol.transport.loseConnection)
+
+    def connectionLost(self, protocol):
+        timer = getattr(protocol, "_lifetime", None)
+        if timer is not None and timer.active():
+            timer.cancel()
+        super().connectionLost(protocol)
+
 
 class DNSHoneypot(BaseHoneypot):
     """DNS honeypot implementation."""
@@ -239,6 +267,14 @@ class DNSHoneypot(BaseHoneypot):
         self.version_string = str(config.get("version_string") or DEFAULT_VERSION_STRING)[:100]
         self.factory = None
         self._udp_port = None
+        # DNS over TCP on the same port number, as real servers offer for
+        # large answers and zone transfers. Off unless the asset enables it.
+        self.tcp_enabled = config.get("tcp") is True
+        try:
+            self.max_tcp_connections = max(1, min(int(config.get("max_connections", 50)), 500))
+        except (TypeError, ValueError):
+            self.max_tcp_connections = 50
+        self._tcp_port = None
 
     @staticmethod
     def _address(value: Any, version: int, default: str) -> str:
@@ -259,6 +295,8 @@ class DNSHoneypot(BaseHoneypot):
             self.factory = CustomDNSServerFactory(self)
             udp_protocol = dns.DNSDatagramProtocol(controller=self.factory)
             self._udp_port = reactor.listenUDP(self.port, udp_protocol)
+            if self.tcp_enabled:
+                self._tcp_port = reactor.listenTCP(self.port, self.factory)
 
             ensure_reactor_running()
 
@@ -279,6 +317,12 @@ class DNSHoneypot(BaseHoneypot):
                 except Exception:
                     pass
                 self._udp_port = None
+            if self._tcp_port is not None:
+                try:
+                    reactor.callFromThread(self._tcp_port.stopListening)
+                except Exception:
+                    pass
+                self._tcp_port = None
             self.status = "stopped"
             self.logger.info("DNS honeypot stopped")
 

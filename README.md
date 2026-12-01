@@ -192,6 +192,7 @@ Each honeypot presents a configurable identity so that deployments do not share 
 | MySQL | `server_version` | `5.7.42-0ubuntu0.18.04.1` | Version announced in the handshake |
 | DNS | `answer_address`, `answer_address_v6` | `10.20.30.40`, `fd00:10:20:30::40` | Addresses returned for A and AAAA queries |
 | DNS | `version_string` | `9.18.18-0ubuntu0.22.04.2-Ubuntu` | Answer to a `version.bind` TXT query |
+| DNS | `tcp` | `false` | Also answer DNS over TCP on the same port number |
 | SMTP | `hostname`, `software` | `mail01.localdomain`, `Postfix` | Greeting and EHLO identity |
 | SSH | `banner` | `SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6` | Protocol banner |
 | FTP | `banner` | `220 FTP Server ready.` | Greeting |
@@ -212,7 +213,7 @@ The HTTP honeypot answers by path, the way the server it imitates would. The lan
 }}}
 ```
 
-DNS MX and NS answers are derived from the queried zone. SSH host keys (RSA and ECDSA) are stored per asset under `runtime/` in the data directory, so the key fingerprint stays the same across restarts and is deleted with the asset.
+DNS MX and NS answers are derived from the queried zone. DNS responses return the recursion-desired flag as the query sent it. With `tcp` set to `true` the DNS honeypot also listens on TCP; in a deployment with a bounded published range that port has to be inside `HONEYPOT_TCP_PORT_RANGE` as well as the UDP range, and it may not be used by another TCP asset. TCP connections are limited by `max_connections` (default 50) and closed after 15 seconds. SSH host keys (RSA, ECDSA, and Ed25519) are stored per asset under `runtime/` in the data directory, so the key fingerprint stays the same across restarts and is deleted with the asset.
 
 The Telnet honeypot presents a small Linux shell after login. It keeps a working directory and a per-session filesystem, so `cd /tmp && ls`, `touch`, `chmod`, redirection, command lists (`;`, `&&`, `||`), and simple pipelines behave as expected. `busybox` runs its applets and answers an unknown applet with `applet not found`, the reply that botnet loaders test for. `wget`, `curl`, `tftp`, and `ftpget` never open a connection: the requested address is recorded as a `telnet_download_attempt` event (high severity) and the output of a completed transfer is printed, so the session continues to the next step. A host name in such an address is not looked up and is reported as unresolvable.
 

@@ -32,3 +32,5 @@ psutil~=6.1
 # Honeypot specific
 twisted~=26.4
 paramiko~=5.0
+# Generates the Ed25519 host key that paramiko loads but cannot create.
+cryptography~=50.0

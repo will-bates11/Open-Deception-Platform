@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
+- The SSH honeypot offers an Ed25519 host key next to its RSA and ECDSA keys, stored per asset like the others
+- The DNS honeypot can answer over TCP on the same port number with the asset setting `tcp`, subject to the same published range and conflict checks as other listeners
 - FTP passive mode (`PASV`, `EPSV`): clients can list directories and upload. Uploads are read up to a size limit and recorded with their size and SHA-256 hash without being stored. The asset settings `passive_ports`, `passive_address`, and `max_upload_bytes` control it, and the API checks the passive range against the published range and other assets. The honeypot also answers `FEAT`, `OPTS`, `NOOP`, `CDUP`, and `SIZE`, resolves relative paths, and no longer writes listings to the control connection or with one fixed date
 - The Telnet shell tracks a working directory and a per-session filesystem, supports command lists, pipelines, and redirection, emulates `busybox` and its applets, and records the address passed to `wget`, `curl`, `tftp`, or `ftpget` as a `telnet_download_attempt` event without making any outbound request. BusyBox applet probes such as `busybox MIRAI` are classified as suspicious
 - The alert queue receives new events over the `/alerts/stream` live stream, reconnects with exponential backoff, falls back to polling after repeated failures, and shows the connection state and the time of the last received event
@@ -73,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- DNS responses echo the recursion-desired flag of the query instead of always clearing it
 - The dashboard finishes reading API responses it only checks for a status, such as the anonymous session check on the login page, so those requests no longer stay open in the browser
 - The dashboard bundles the Inter typeface it is designed around instead of naming it without loading it, so text no longer falls back to a different system font on each machine
 - The alert investigation header keeps its status and refresh controls on one row at desktop widths

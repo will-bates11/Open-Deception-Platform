@@ -748,6 +748,9 @@ class Orchestrator:
             passive = parse_passive_ports(config.get("passive_ports"))
             if passive is not None:
                 return {("tcp", port) for port in range(passive[0], passive[1] + 1)}
+        if asset_type == "dns" and config.get("tcp") is True:
+            # DNS over TCP listens on the same port number as the UDP service.
+            return {("tcp", config.get("port", 5353))}
         return set()
 
     def _claimed_ports(self, asset_type: str, config: Dict[str, Any]) -> Set[tuple]:

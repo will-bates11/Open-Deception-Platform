@@ -1,3 +1,4 @@
+import io
 import os
 import socket
 import sys
@@ -7,6 +8,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 import paramiko
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -78,6 +81,11 @@ class SSHHoneypot(BaseHoneypot):
             self._load_or_create_key(state_dir, "rsa", paramiko.RSAKey, lambda: paramiko.RSAKey.generate(2048)),
             self._load_or_create_key(state_dir, "ecdsa", paramiko.ECDSAKey, paramiko.ECDSAKey.generate),
         ]
+        # Current OpenSSH servers also offer an Ed25519 host key, and clients
+        # prefer it. A server without one stands out.
+        ed25519_key = self._load_or_create_ed25519_key(state_dir)
+        if ed25519_key is not None:
+            self._host_keys.append(ed25519_key)
         self._host_key = self._host_keys[0]
 
     def _load_or_create_key(self, state_dir: Optional[str], kind: str, key_class: Any, generate: Any) -> Any:
@@ -99,6 +107,46 @@ class SSHHoneypot(BaseHoneypot):
                 key.write_private_key(handle)
         except OSError as error:
             self.logger.warning(f"Could not persist SSH host key {key_path}: {error}")
+        return key
+
+    def _load_or_create_ed25519_key(self, state_dir: Optional[str]) -> Optional[Any]:
+        """Load the persisted Ed25519 host key of this asset, or create and persist one.
+
+        paramiko reads Ed25519 keys but does not create or write them, so the
+        key is generated with the cryptography library in OpenSSH format.
+        Returns None when the key cannot be produced, in which case the
+        honeypot runs with its other host keys.
+        """
+        key_path = Path(state_dir) / f"ssh_host_ed25519_{self.id}.key" if state_dir else None
+        if key_path is not None:
+            try:
+                return paramiko.Ed25519Key.from_private_key_file(str(key_path))
+            except FileNotFoundError:
+                pass
+            except (OSError, paramiko.SSHException, ValueError) as error:
+                self.logger.warning(f"Replacing unreadable SSH host key {key_path}: {error}")
+        try:
+            text = (
+                ed25519.Ed25519PrivateKey.generate()
+                .private_bytes(
+                    serialization.Encoding.PEM,
+                    serialization.PrivateFormat.OpenSSH,
+                    serialization.NoEncryption(),
+                )
+                .decode("ascii")
+            )
+            key = paramiko.Ed25519Key.from_private_key(io.StringIO(text))
+        except Exception as error:
+            self.logger.warning(f"Ed25519 host key is unavailable: {error}")
+            return None
+        if key_path is not None:
+            try:
+                key_path.parent.mkdir(parents=True, exist_ok=True)
+                descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                with os.fdopen(descriptor, "w") as handle:
+                    handle.write(text)
+            except OSError as error:
+                self.logger.warning(f"Could not persist SSH host key {key_path}: {error}")
         return key
 
     def start(self) -> None:

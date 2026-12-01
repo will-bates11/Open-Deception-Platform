@@ -8,7 +8,7 @@ from twisted.internet.testing import StringTransport
 from twisted.names import dns
 
 from honeypots.dns_honeypot.app import DNSHoneypot, _build_response
-from honeypots.ftp_honeypot.app import FTPHoneypot
+from honeypots.ftp_honeypot.app import FTPHoneypot, _FTPSession
 from honeypots.http_honeypot.app import HTTPHoneypot
 from honeypots.mysql_honeypot.app import MySQLHoneypot, _build_handshake_v10
 from honeypots.smtp_honeypot.app import SMTPHoneypot, SMTPSession
@@ -62,7 +62,19 @@ def _default_responses():
     smtp.dataReceived(b"EHLO x\r\nHELP\r\n")
     smtp.setTimeout(None)
     responses.append(transport.value())
-    responses.append(FTPHoneypot({"id": "f", "type": "ftp", "port": 1}).banner.encode())
+    ftp = FTPHoneypot({"id": "f", "type": "ftp", "port": 1})
+    responses.append(ftp.banner.encode())
+    control = MagicMock()
+    control.getsockname.return_value = ("192.0.2.5", 21)
+    ftp_session = _FTPSession(ftp, control, {"ip": "192.0.2.1", "port": 1})
+    for command in (
+        "FEAT", "SYST", "USER anonymous", "PASS x", "PWD", "CWD /var/www/html", "CWD /nope", "CDUP", "TYPE I",
+        "OPTS UTF8 ON", "NOOP", "SIZE index.html", "SIZE nope", "PORT 1,2,3,4,5,6", "LIST", "STOR x", "RETR nope",
+        "MKD d", "DELE f", "PASV", "EPSV", "SITE HELP", "QUIT",
+    ):  # fmt: skip
+        ftp_session.handle(command)
+    ftp_session.close_data_listener()
+    responses.extend(call.args[0] for call in control.send.call_args_list)
     responses.append(SSHHoneypot({"id": "h", "type": "ssh", "port": 1}).banner.encode())
     for response_type in ("default", "wordpress", "apache", "nginx"):
         http = HTTPHoneypot({"id": "w", "type": "http", "port": 1, "response_type": response_type})

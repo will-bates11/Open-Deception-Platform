@@ -195,6 +195,9 @@ Each honeypot presents a configurable identity so that deployments do not share 
 | SMTP | `hostname`, `software` | `mail01.localdomain`, `Postfix` | Greeting and EHLO identity |
 | SSH | `banner` | `SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6` | Protocol banner |
 | FTP | `banner` | `220 FTP Server ready.` | Greeting |
+| FTP | `passive_ports` | unset | Port range for passive data connections, as `START-END`, at most 100 ports |
+| FTP | `passive_address` | address the client connected to | IPv4 address announced in the `PASV` reply, for servers behind address translation |
+| FTP | `max_upload_bytes` | `1048576` | Largest upload that is read in full, capped at 16 MiB |
 | HTTP | `response_type` | `default` | Page and `Server` header (`default`, `apache`, `nginx`, `wordpress`) |
 | HTTP | `paths` | built-in decoys | Responses for specific request paths, described below |
 
@@ -212,6 +215,10 @@ The HTTP honeypot answers by path, the way the server it imitates would. The lan
 DNS MX and NS answers are derived from the queried zone. SSH host keys (RSA and ECDSA) are stored per asset under `runtime/` in the data directory, so the key fingerprint stays the same across restarts and is deleted with the asset.
 
 The Telnet honeypot presents a small Linux shell after login. It keeps a working directory and a per-session filesystem, so `cd /tmp && ls`, `touch`, `chmod`, redirection, command lists (`;`, `&&`, `||`), and simple pipelines behave as expected. `busybox` runs its applets and answers an unknown applet with `applet not found`, the reply that botnet loaders test for. `wget`, `curl`, `tftp`, and `ftpget` never open a connection: the requested address is recorded as a `telnet_download_attempt` event (high severity) and the output of a completed transfer is printed, so the session continues to the next step. A host name in such an address is not looked up and is reported as unresolvable.
+
+The FTP honeypot supports passive mode (`PASV` and `EPSV`), so clients can list directories and upload. Each data connection uses its own short-lived listener and is accepted only from the address of the control connection. An upload is read up to `max_upload_bytes`, and its size and SHA-256 hash are recorded in the `ftp_file_upload` event; the content is not written to disk, parsed, or executed, and it is not available through the API or the dashboard. Downloads are recorded and refused. Active mode (`PORT`, `EPRT`) is refused, so the honeypot never opens a connection to an address chosen by a client.
+
+Where the deployment publishes a bounded TCP range (`HONEYPOT_TCP_PORT_RANGE`, as Docker Compose does), set `passive_ports` to ports inside that range, for example `"passive_ports": "10005-10009"`; without it passive mode stays off, because a port chosen by the operating system would not be reachable. The API rejects a range that is not published or that overlaps another asset. Without a bounded range the operating system assigns the data port.
 
 The SMTP honeypot accepts `HELO`, `EHLO`, `AUTH PLAIN`, `AUTH LOGIN`, `MAIL`, `RCPT`, and `DATA`. It records submitted credentials as `smtp_auth_attempt` events and accepted messages as `smtp_message_received` events. Optional SMTP asset configuration: `hostname` (default `mail01.localdomain`), `software` (default `Postfix`), `accept_auth` (default `true`; `false` answers every AUTH with 535), and `max_message_bytes` (stored message content cap, default 65536, bounded to 1024 through 1048576). TLS is not offered.
 

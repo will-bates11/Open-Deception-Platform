@@ -9,6 +9,7 @@ Compose uses a bridge network and publishes a bounded set of listener ports from
 - TCP defaults: 2121, 2222, 2323, 2525, 3307, and 8080
 - UDP DNS: container port 5353 mapped from `HONEYPOT_DNS_HOST_PORT`, default 15353
 - TCP custom range: `HONEYPOT_TCP_PORT_RANGE`, default `10000-10009`
+  - FTP passive data connections also use this range. Give an FTP asset a `passive_ports` range inside it, for example `10005-10009`, and leave those ports unused by other assets.
 - UDP custom range: `HONEYPOT_UDP_PORT_RANGE`, default `10000-10009`
 
 Docker cannot add a published port to a running container. Change either range in `.env`, recreate the Compose stack, and then deploy assets inside the new range. The API rejects a custom port that Docker did not publish, so a successful deployment cannot silently create an unreachable listener.

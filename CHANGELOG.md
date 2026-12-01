@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
+- FTP passive mode (`PASV`, `EPSV`): clients can list directories and upload. Uploads are read up to a size limit and recorded with their size and SHA-256 hash without being stored. The asset settings `passive_ports`, `passive_address`, and `max_upload_bytes` control it, and the API checks the passive range against the published range and other assets. The honeypot also answers `FEAT`, `OPTS`, `NOOP`, `CDUP`, and `SIZE`, resolves relative paths, and no longer writes listings to the control connection or with one fixed date
 - The Telnet shell tracks a working directory and a per-session filesystem, supports command lists, pipelines, and redirection, emulates `busybox` and its applets, and records the address passed to `wget`, `curl`, `tftp`, or `ftpget` as a `telnet_download_attempt` event without making any outbound request. BusyBox applet probes such as `busybox MIRAI` are classified as suspicious
 - The alert queue receives new events over the `/alerts/stream` live stream, reconnects with exponential backoff, falls back to polling after repeated failures, and shows the connection state and the time of the last received event
 - `/alerts/stream` sends a `heartbeat` event when it opens and every 15 seconds while idle so that clients can detect a stalled connection

@@ -8,7 +8,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 import yaml
 
@@ -21,6 +21,7 @@ from core.event_bus import EventBus
 from core.monitoring import monitoring
 from core.plugin_manager import PluginManager
 from honeypots.factory import HoneypotFactory
+from honeypots.ftp_honeypot.app import parse_passive_ports
 
 
 class OrchestratorError(Exception):
@@ -244,6 +245,7 @@ class Orchestrator:
             protocol = self._get_asset_protocol(asset_type)
             self._validate_published_port(requested_port, protocol)
             self._check_port_conflict(requested_port, asset_id, protocol)
+            self._validate_additional_ports(asset_type, {**cfg, "port": requested_port}, asset_id)
 
             bind_host = os.getenv("HONEYPOT_BIND_HOST") or cfg.get("host", "0.0.0.0")
             self._check_socket_available(bind_host, requested_port, protocol)
@@ -270,6 +272,7 @@ class Orchestrator:
                     "port": cfg.get("port", self._get_default_port(asset_type)),
                     "host": bind_host,
                     "state_dir": self._state_dir(),
+                    "passive_requires_range": self._published_port_ranges["tcp"] is not None,
                 }
 
                 honeypot = self.honeypot_factory.create_honeypot(honeypot_config, event_callback=self.event_bus.publish)  # type: ignore[arg-type]
@@ -311,6 +314,9 @@ class Orchestrator:
             "port": cfg.get("port", self._get_default_port(asset_type)),
             "host": os.getenv("HONEYPOT_BIND_HOST") or cfg.get("host", "0.0.0.0"),
             "state_dir": self._state_dir(),
+            # Where only a bounded port range is published, a data port chosen
+            # by the operating system would not be reachable from outside.
+            "passive_requires_range": self._published_port_ranges["tcp"] is not None,
         }
 
     def _with_effective_listener(self, asset: Dict[str, Any]) -> Dict[str, Any]:
@@ -663,6 +669,7 @@ class Orchestrator:
         requested_port = merged_config.get("port", self._get_default_port(asset_type))
         self._validate_published_port(requested_port, protocol)
         self._check_port_conflict(requested_port, asset_id, protocol)
+        self._validate_additional_ports(asset_type, {**merged_config, "port": requested_port}, asset_id)
 
         bind_host = os.getenv("HONEYPOT_BIND_HOST") or merged_config.get("host", "0.0.0.0")
         old_port = getattr(old_honeypot, "port", old_asset.get("config", {}).get("port"))
@@ -680,6 +687,7 @@ class Orchestrator:
             "status": "pending",
             "config": effective_config,
             "state_dir": self._state_dir(),
+            "passive_requires_range": self._published_port_ranges["tcp"] is not None,
         }
         replacement = self.honeypot_factory.build_honeypot(runtime_config, self.event_bus.publish)
         if replacement is None:
@@ -733,6 +741,56 @@ class Orchestrator:
                 f"Asset configuration update failed ({cause}) and runtime rollback failed: {rollback_error}"
             ) from rollback_error
 
+    @staticmethod
+    def _additional_ports(asset_type: str, config: Dict[str, Any]) -> Set[tuple]:
+        """Return the (protocol, port) pairs an asset listens on besides its main port."""
+        if asset_type == "ftp":
+            passive = parse_passive_ports(config.get("passive_ports"))
+            if passive is not None:
+                return {("tcp", port) for port in range(passive[0], passive[1] + 1)}
+        return set()
+
+    def _claimed_ports(self, asset_type: str, config: Dict[str, Any]) -> Set[tuple]:
+        """Return every (protocol, port) pair an asset configuration occupies."""
+        main = (self._get_asset_protocol(asset_type), config.get("port", self._get_default_port(asset_type)))
+        try:
+            return {main} | self._additional_ports(asset_type, config)
+        except ValueError:
+            # A stored configuration that no longer validates claims its main port only.
+            return {main}
+
+    def _validate_additional_ports(self, asset_type: str, config: Dict[str, Any], asset_id: str) -> None:
+        """Apply the published range and conflict checks to an asset's secondary listeners."""
+        try:
+            additional = self._additional_ports(asset_type, config)
+        except ValueError as error:
+            raise DeploymentError(str(error)) from error
+        if not additional:
+            return
+        main = (self._get_asset_protocol(asset_type), config.get("port", self._get_default_port(asset_type)))
+        if main in additional:
+            raise DeploymentError(f"{main[0].upper()} port {main[1]} cannot also be one of the asset's data ports")
+        published_range = self._published_port_ranges["tcp"]
+        for protocol, port in sorted(additional):
+            # Data ports are reached directly by clients, so the default
+            # service ports that the deployment also publishes do not count.
+            if (
+                protocol == "tcp"
+                and published_range is not None
+                and not published_range[0] <= port <= published_range[1]
+            ):
+                raise DeploymentError(
+                    f"TCP port {port} is not published by this deployment; "
+                    f"use ports within {published_range[0]}-{published_range[1]}"
+                )
+        for other_id, other in self.asset_manager.assets.items():
+            if other_id == asset_id:
+                continue
+            taken = additional & self._claimed_ports(other.get("type", ""), other.get("config", {}))
+            if taken:
+                protocol, port = sorted(taken)[0]
+                raise DeploymentError(f"{protocol.upper()} port {port} is already in use by asset {other_id}")
+
     def _check_port_conflict(self, port: int, new_asset_id: str, protocol: str) -> None:
         """Check if the requested port is already used by another deployed asset.
 
@@ -750,9 +808,7 @@ class Orchestrator:
             asset_config = asset.get("config", {})
             asset_type = asset.get("type", "")
             # Check explicit port in config
-            asset_port = asset_config.get("port", self._get_default_port(asset_type))
-            asset_protocol = self._get_asset_protocol(asset_type)
-            if asset_port == port and asset_protocol == protocol:
+            if (protocol, port) in self._claimed_ports(asset_type, asset_config):
                 raise DeploymentError(f"{protocol.upper()} port {port} is already in use by asset {asset_id}")
 
     @staticmethod

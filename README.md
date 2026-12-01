@@ -398,14 +398,20 @@ Responses for roles without `credentials:read` (the viewer role) retain investig
 
 The React dashboard (served on port 3000 with Docker Compose) provides:
 
-- **Overview:** total assets, running assets, total connections, recent alerts
-- **Connections over time:** line chart grouped by honeypot type, selectable time ranges (1h, 6h, 24h, 7d, 30d)
-- **Attack type distribution:** pie chart of event types
-- **Top source IPs:** table of most active attacker IPs with protocol breakdown
-- **Top credentials:** table of most frequently attempted username/password pairs
+- **Overview:** asset coverage, event volume, high-severity activity, and distinct sources for a selectable time range (1h, 6h, 24h, 7d, 30d)
+- **Activity trend:** events over time with a text summary and a data table holding the same values
+- **Severity, protocol, and technique breakdowns:** where captured activity lands and how it is classified, each state labelled in text
+- **High-priority activity:** the newest high-severity events with a link into the investigation queue
+- **Attacker intelligence:** the most active source addresses and, for administrators, the most frequently attempted credentials
 - **Asset management:** deploy, inspect, filter, clone, export, start, stop, restart, and remove honeypots
 - **Alert investigation:** searchable and restorable views, severity and protocol filtering, pagination, correlation timelines, source/session/asset/protocol pivots, exact timestamps, and safe JSON evidence export
 - **Settings:** personal preferences (theme, density, time zone, refresh interval, own password) kept apart from the platform sections: platform health with a connection test and the state of each dependency, integrations with delivery status and a webhook test, and, for administrators, accounts and the session policy
+
+#### Keyboard and accessibility
+
+Every workflow can be completed with the keyboard. `Ctrl+K` (or `Cmd+K`) opens the command palette for navigation, the first Tab stop on each page is a link that skips to the main content, `Escape` closes dialogs, drawers, and menus and returns focus to the control that opened them, and the settings sections follow the arrow, Home, and End keys. The interface reflows down to 320 pixels wide, supports 200 percent zoom, honors the reduced motion and forced colors settings of the operating system, and never conveys a state by color alone.
+
+The dashboard targets WCAG 2.2 level AA. The automated checks that enforce it, and the manual keyboard and screen reader scripts, are described in [dashboard/ACCESSIBILITY.md](dashboard/ACCESSIBILITY.md).
 
 #### Live updates and refresh
 

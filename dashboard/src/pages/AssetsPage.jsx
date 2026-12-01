@@ -4,11 +4,13 @@ import useAssets from '../hooks/useAssets';
 import useAssetActivity from '../hooks/useAssetActivity';
 import useCapacity from '../hooks/useCapacity';
 import { getCollectionState } from '../utils/dataState';
+import { useRefreshSeconds } from '../utils/refreshPreference';
 
 const AssetsPage = ({ role }) => {
-  const { assets, loading, refreshing, error, lastUpdated, refetch } = useAssets(30000);
-  const { events, error: activityError, refetch: refetchActivity } = useAssetActivity(30000);
-  const { capacity, error: capacityError, refetch: refetchCapacity } = useCapacity(role === 'admin', 30000);
+  const refreshMs = useRefreshSeconds() * 1000;
+  const { assets, loading, refreshing, error, lastUpdated, refetch } = useAssets(refreshMs);
+  const { events, error: activityError, refetch: refetchActivity } = useAssetActivity(refreshMs);
+  const { capacity, error: capacityError, refetch: refetchCapacity } = useCapacity(role === 'admin', refreshMs);
   const dataState = getCollectionState({ loading, error, hasData: assets.length > 0 });
 
   useEffect(() => {

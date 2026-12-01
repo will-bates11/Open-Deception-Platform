@@ -11,6 +11,7 @@ import { getCollectionState } from '../utils/dataState';
 import Button from './ui/Button';
 import DataState from './ui/DataState';
 import './AlertList.css';
+import { alertRefreshMs, useRefreshSeconds } from '../utils/refreshPreference';
 
 const PAGE_SIZE = 25;
 const SAVED_VIEWS_KEY = 'odp-alert-saved-views';
@@ -65,6 +66,7 @@ export default function AlertList({ role = 'viewer' }) {
   const [paused, setPaused] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [savedViews, setSavedViews] = useState(readSavedViews);
+  const refreshSeconds = useRefreshSeconds();
   const [totals, setTotals] = useState(null);
   const [knownProtocols, setKnownProtocols] = useState([]);
 
@@ -146,9 +148,9 @@ export default function AlertList({ role = 'viewer' }) {
   useEffect(() => { fetchAssets(); }, [fetchAssets]);
   useEffect(() => {
     if (paused) return undefined;
-    const timer = window.setInterval(fetchAlerts, 10000);
+    const timer = window.setInterval(fetchAlerts, alertRefreshMs(refreshSeconds));
     return () => window.clearInterval(timer);
-  }, [fetchAlerts, paused]);
+  }, [fetchAlerts, paused, refreshSeconds]);
 
   // Keep every protocol seen so far selectable while one protocol is filtered.
   const protocols = useMemo(

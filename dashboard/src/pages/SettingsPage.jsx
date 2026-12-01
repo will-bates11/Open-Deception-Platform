@@ -2,15 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useTheme } from '../ThemeContext';
 import { API_BASE_URL } from '../utils/config';
 import './SettingsPage.css';
+import { getRefreshSeconds, setRefreshSeconds } from '../utils/refreshPreference';
 
 const API_BASE = API_BASE_URL;
 
 const SettingsPage = () => {
   const { theme, toggleTheme } = useTheme();
   const [connectionStatus, setConnectionStatus] = useState('checking');
-  const [refreshInterval, setRefreshInterval] = useState(() => {
-    return localStorage.getItem('refreshInterval') || '30';
-  });
+  const [refreshInterval, setRefreshInterval] = useState(() => String(getRefreshSeconds()));
 
   useEffect(() => {
     document.title = 'Settings | Open Deception Platform';
@@ -21,7 +20,8 @@ const SettingsPage = () => {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('refreshInterval', refreshInterval);
+    // Stores the preference and notifies every view that is polling.
+    setRefreshSeconds(refreshInterval);
   }, [refreshInterval]);
 
   const checkConnection = async () => {

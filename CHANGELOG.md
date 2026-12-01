@@ -54,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- The refresh interval chosen in Settings now controls dashboard, asset, capacity, and alert polling (the alert queue refreshes three times as often, at least every 5 seconds) and applies immediately in every open view
 - The dashboard overview no longer refetches source and credential analytics on every render while the activity summary is loading
 - The alert investigation page applies severity, protocol, search, and sort on the server, so filters cover the whole selected range instead of the newest 500 events; its summary tiles show totals for all matching events, and a notice states when more events match than are loaded
 - Analytics table columns can be sorted from the keyboard (Enter or Space); CSV exports are UTF-8 with a byte order mark and use ISO 8601 timestamps

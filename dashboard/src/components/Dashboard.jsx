@@ -28,6 +28,7 @@ import {
 import useDashboardActivity from '../hooks/useDashboardActivity';
 import useDashboardSummary from '../hooks/useDashboardSummary';
 import { getCollectionState } from '../utils/dataState';
+import { useRefreshSeconds } from '../utils/refreshPreference';
 import { TIME_RANGE_CONFIG, TIME_RANGE_LABELS, getTimeFromIso } from '../utils/timeSeries';
 import CredentialTable from './CredentialTable';
 import SourceIPTable from './SourceIPTable';
@@ -195,8 +196,9 @@ export default function Dashboard({ role }) {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [credentialsExpanded, setCredentialsExpanded] = useState(false);
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const summaryRequest = useDashboardSummary(30000);
-  const activityRequest = useDashboardActivity(timeRange, 30000);
+  const refreshSeconds = useRefreshSeconds();
+  const summaryRequest = useDashboardSummary(refreshSeconds * 1000);
+  const activityRequest = useDashboardActivity(timeRange, refreshSeconds * 1000);
   const activity = activityRequest.activity?.range === timeRange ? activityRequest.activity : null;
   const activityState = getCollectionState({ loading: activityRequest.loading, error: activityRequest.error, hasData: Boolean(activity) });
   const summary = summaryRequest.summary;
@@ -238,7 +240,7 @@ export default function Dashboard({ role }) {
       </section>
 
       <div className="dashboard-status-row" aria-live="polite">
-        <StatusIndicator status={activityRequest.error || summaryRequest.error ? 'warning' : 'online'} label={activityRequest.error || summaryRequest.error ? 'Refresh degraded' : 'Polling every 30 seconds'} />
+        <StatusIndicator status={activityRequest.error || summaryRequest.error ? 'warning' : 'online'} label={activityRequest.error || summaryRequest.error ? 'Refresh degraded' : `Polling every ${refreshSeconds} seconds`} />
         <span>{lastUpdated ? `Data generated ${formatTime(lastUpdated)}` : 'Waiting for platform data'}</span>
         <span>{selectedRange.rangeLabel}, {selectedRange.intervalLabel}</span>
       </div>

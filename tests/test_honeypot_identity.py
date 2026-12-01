@@ -1,0 +1,202 @@
+"""Default honeypot responses must not identify the platform and must be self-consistent."""
+
+from unittest.mock import MagicMock
+
+import paramiko
+import pytest
+from twisted.internet.testing import StringTransport
+from twisted.names import dns
+
+from honeypots.dns_honeypot.app import DNSHoneypot, _build_response
+from honeypots.ftp_honeypot.app import FTPHoneypot
+from honeypots.http_honeypot.app import HTTPHoneypot
+from honeypots.mysql_honeypot.app import MySQLHoneypot, _build_handshake_v10
+from honeypots.smtp_honeypot.app import SMTPHoneypot, SMTPSession
+from honeypots.ssh_honeypot.app import SSHHoneypot
+from honeypots.telnet_honeypot.app import CustomTelnetProtocol, TelnetHoneypot
+
+MARKERS = (b"honeypot", b"deception", b"odp")
+
+
+def _telnet(username="root", **config):
+    honeypot = TelnetHoneypot({"id": "t", "type": "telnet", "port": 1, **config})
+    protocol = CustomTelnetProtocol(honeypot)
+    protocol.username = username.encode()
+    return honeypot, protocol
+
+
+def _shell(protocol, command, username):
+    return protocol._generate_response(command, username)
+
+
+def _default_responses():
+    """Collect what each honeypot sends to a client in its default configuration."""
+    responses = []
+    responses.append(_build_handshake_v10(MySQLHoneypot({"id": "m", "type": "mysql", "port": 1}).server_version))
+    for query_type in (dns.A, dns.AAAA, dns.MX, dns.TXT, dns.NS, dns.SOA):
+        for name in (b"example.com", b"version.bind", b"deep.sub.corp.example.org"):
+            for record in _build_response(name, query_type):
+                responses.append(str(record.payload).encode())
+    _, protocol = _telnet("root")
+    for command in ("uname -a", "hostname", "id", "whoami", "pwd", "cat /etc/passwd", "ls -la", "ps aux", "w", "who"):
+        responses.append(_shell(protocol, command, "root").encode())
+    responses.append(protocol._prompt("root").encode())
+    smtp = SMTPSession(SMTPHoneypot({"id": "s", "type": "smtp", "port": 1}))
+    transport = StringTransport(peerAddress=MagicMock(host="192.0.2.1", port=1))
+    smtp.makeConnection(transport)
+    smtp.dataReceived(b"EHLO x\r\nHELP\r\n")
+    smtp.setTimeout(None)
+    responses.append(transport.value())
+    responses.append(FTPHoneypot({"id": "f", "type": "ftp", "port": 1}).banner.encode())
+    responses.append(SSHHoneypot({"id": "h", "type": "ssh", "port": 1}).banner.encode())
+    http = HTTPHoneypot({"id": "w", "type": "http", "port": 1})
+    responses.extend(response.encode() for response in http.responses.values())
+    return responses
+
+
+def test_no_default_response_contains_a_platform_marker():
+    for response in _default_responses():
+        lowered = response.lower()
+        for marker in MARKERS:
+            assert marker not in lowered, f"{marker!r} found in {response[:120]!r}"
+
+
+def test_mysql_announces_a_plausible_configurable_version():
+    default = _build_handshake_v10(MySQLHoneypot({"id": "m", "type": "mysql", "port": 1}).server_version)
+    custom = MySQLHoneypot({"id": "m", "type": "mysql", "port": 1, "server_version": "8.0.36"})
+
+    assert b"5.7.42-0ubuntu0.18.04.1\x00" in default
+    assert b"8.0.36\x00" in _build_handshake_v10(custom.server_version)
+
+
+@pytest.mark.parametrize("value", ["", "bad version\x00", "x" * 61, None, "5.7 honeypot"])
+def test_invalid_mysql_version_falls_back_to_default(value):
+    honeypot = MySQLHoneypot({"id": "m", "type": "mysql", "port": 1, "server_version": value})
+
+    assert honeypot.server_version == "5.7.42-0ubuntu0.18.04.1"
+
+
+def test_telnet_root_identity_is_consistent():
+    _, protocol = _telnet("root")
+
+    assert _shell(protocol, "id", "root") == "uid=0(root) gid=0(root) groups=0(root)\n"
+    assert _shell(protocol, "whoami", "root") == "root\n"
+    assert _shell(protocol, "pwd", "root") == "/root\n"
+    passwd = _shell(protocol, "cat /etc/passwd", "root")
+    assert [line.split(":")[0] for line in passwd.splitlines()].count("root") == 1
+    assert passwd.splitlines()[0] == "root:x:0:0:root:/root:/bin/bash"
+    assert protocol._prompt("root") == "root@ubuntu-srv01:~# "
+
+
+def test_telnet_unprivileged_identity_is_consistent():
+    _, protocol = _telnet("admin")
+
+    assert _shell(protocol, "id", "admin") == "uid=1000(admin) gid=1000(admin) groups=1000(admin)\n"
+    assert _shell(protocol, "pwd", "admin") == "/home/admin\n"
+    passwd = _shell(protocol, "cat /etc/passwd", "admin")
+    assert "admin:x:1000:1000:admin,,,:/home/admin:/bin/bash" in passwd
+    assert protocol._prompt("admin") == "admin@ubuntu-srv01:~$ "
+
+
+def test_telnet_hostname_is_configurable_and_used_everywhere():
+    honeypot, protocol = _telnet("root", hostname="db-prod-02")
+
+    assert honeypot.hostname == "db-prod-02"
+    assert _shell(protocol, "hostname", "root") == "db-prod-02\n"
+    assert _shell(protocol, "uname -a", "root").startswith("Linux db-prod-02 ")
+    assert protocol._prompt("root") == "root@db-prod-02:~# "
+
+
+@pytest.mark.parametrize("value", ["bad host", "-leading", "a" * 64, "evil\r\nname", "", None])
+def test_invalid_telnet_hostname_falls_back_to_default(value):
+    honeypot, _ = _telnet("root", hostname=value)
+
+    assert honeypot.hostname == "ubuntu-srv01"
+
+
+def test_dns_answers_are_derived_from_the_queried_zone():
+    mx = _build_response(b"www.corp.example.org", dns.MX)[0].payload
+    ns = _build_response(b"corp.example.org.", dns.NS)[0].payload
+    version = _build_response(b"version.bind", dns.TXT)[0].payload
+    spf = _build_response(b"example.org", dns.TXT)[0].payload
+
+    assert mx.name.name == b"mail.example.org"
+    assert ns.name.name == b"ns1.example.org"
+    assert version.data[0].startswith(b"9.")
+    assert spf.data[0] == b"v=spf1 mx -all"
+
+
+def test_dns_answer_addresses_are_configurable_and_not_loopback():
+    default = DNSHoneypot({"id": "d", "type": "dns", "port": 1})
+    custom = DNSHoneypot(
+        {"id": "d", "type": "dns", "port": 1, "answer_address": "203.0.113.9", "answer_address_v6": "2001:db8::9"}
+    )
+    invalid = DNSHoneypot({"id": "d", "type": "dns", "port": 1, "answer_address": "::1", "answer_address_v6": "x"})
+
+    assert default.answer_address == "10.20.30.40"
+    assert not default.answer_address.startswith("127.")
+    assert _build_response(b"a.example", dns.A, custom.answer_address)[0].payload.dottedQuad() == "203.0.113.9"
+    assert custom.answer_address_v6 == "2001:db8::9"
+    assert (invalid.answer_address, invalid.answer_address_v6) == ("10.20.30.40", "fd00:10:20:30::40")
+
+
+def _fingerprints(honeypot):
+    return [key.get_fingerprint() for key in honeypot._host_keys]
+
+
+def test_ssh_host_keys_are_stable_across_restarts_of_the_same_asset(tmp_path):
+    config = {"id": "asset-1", "type": "ssh", "port": 1, "state_dir": str(tmp_path)}
+
+    first = SSHHoneypot(config)
+    second = SSHHoneypot(config)
+    other = SSHHoneypot({**config, "id": "asset-2"})
+
+    assert _fingerprints(first) == _fingerprints(second)
+    assert _fingerprints(first) != _fingerprints(other)
+    assert {type(key) for key in first._host_keys} == {paramiko.RSAKey, paramiko.ECDSAKey}
+    for key_file in tmp_path.iterdir():
+        assert key_file.stat().st_mode & 0o077 == 0, f"{key_file} must be private"
+
+
+def test_ssh_without_state_directory_uses_ephemeral_keys():
+    config = {"id": "standalone", "type": "ssh", "port": 1}
+
+    assert _fingerprints(SSHHoneypot(config)) != _fingerprints(SSHHoneypot(config))
+
+
+def test_corrupt_ssh_host_key_is_replaced(tmp_path):
+    config = {"id": "asset-1", "type": "ssh", "port": 1, "state_dir": str(tmp_path)}
+    SSHHoneypot(config)
+    (tmp_path / "ssh_host_rsa_asset-1.key").write_text("not a key")
+
+    replaced = SSHHoneypot(config)
+
+    assert _fingerprints(SSHHoneypot(config)) == _fingerprints(replaced)
+
+
+def test_orchestrator_keeps_and_removes_host_keys_with_the_asset(tmp_path, monkeypatch):
+    import socket
+
+    from core.orchestrator import Orchestrator
+
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'odp.db'}")
+    for name in ("HONEYPOT_TCP_PORT_RANGE", "HONEYPOT_BIND_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    first = Orchestrator()
+    asset = first.deploy_asset("ssh", {"host": "127.0.0.1", "port": port})
+    before = _fingerprints(first.honeypot_factory.get_honeypot(asset["id"]))
+    first.shutdown()
+
+    second = Orchestrator()
+    try:
+        second.restore_assets()
+        assert _fingerprints(second.honeypot_factory.get_honeypot(asset["id"])) == before
+        assert "state_dir" not in second.get_asset_status(asset["id"])["config"]
+
+        second.remove_asset(asset["id"])
+        assert list((tmp_path / "runtime").glob(f"*_{asset['id']}.key")) == []
+    finally:
+        second.shutdown()

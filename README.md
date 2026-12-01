@@ -184,6 +184,21 @@ The complete architecture, firewall guidance, range configuration, collision beh
 
 Asset configuration updates use restart-based application for every field. No honeypot field currently supports in-place live reload. `PUT /assets/{asset_id}/config` validates the merged configuration, replaces the listener, and persists the effective configuration only after the replacement starts. If startup or persistence fails, the previous listener and stored record are restored.
 
+Each honeypot presents a configurable identity so that deployments do not share recognizable defaults. Set these fields in the asset configuration:
+
+| Type | Field | Default | Effect |
+|------|-------|---------|--------|
+| Telnet | `hostname` | `ubuntu-srv01` | Host name in the prompt, `hostname`, and `uname` |
+| MySQL | `server_version` | `5.7.42-0ubuntu0.18.04.1` | Version announced in the handshake |
+| DNS | `answer_address`, `answer_address_v6` | `10.20.30.40`, `fd00:10:20:30::40` | Addresses returned for A and AAAA queries |
+| DNS | `version_string` | `9.18.18-0ubuntu0.22.04.2-Ubuntu` | Answer to a `version.bind` TXT query |
+| SMTP | `hostname`, `software` | `mail01.localdomain`, `Postfix` | Greeting and EHLO identity |
+| SSH | `banner` | `SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6` | Protocol banner |
+| FTP | `banner` | `220 FTP Server ready.` | Greeting |
+| HTTP | `response_type` | `default` | Page and `Server` header (`default`, `apache`, `nginx`, `wordpress`) |
+
+DNS MX and NS answers are derived from the queried zone. SSH host keys (RSA and ECDSA) are stored per asset under `runtime/` in the data directory, so the key fingerprint stays the same across restarts and is deleted with the asset.
+
 The SMTP honeypot accepts `HELO`, `EHLO`, `AUTH PLAIN`, `AUTH LOGIN`, `MAIL`, `RCPT`, and `DATA`. It records submitted credentials as `smtp_auth_attempt` events and accepted messages as `smtp_message_received` events. Optional SMTP asset configuration: `hostname` (default `mail01.localdomain`), `software` (default `Postfix`), `accept_auth` (default `true`; `false` answers every AUTH with 535), and `max_message_bytes` (stored message content cap, default 65536, bounded to 1024 through 1048576). TLS is not offered.
 
 Honeypot listeners are restored when the API starts. Every persisted asset that was not stopped by an operator is started again from its stored configuration, and stopped assets stay stopped until they are started. An asset that cannot be restored (for example because its port is taken) is reported with status `error` and a `status_reason`. A periodic health check marks an asset `unhealthy` when its listener is expected to run but does not, and returns it to `running` when it recovers. Stopped assets are never counted as unhealthy.

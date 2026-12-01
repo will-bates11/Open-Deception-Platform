@@ -40,7 +40,11 @@ def _make_packet(payload: bytes, sequence: int) -> bytes:
     return header + payload
 
 
-def _build_handshake_v10() -> bytes:
+DEFAULT_SERVER_VERSION = "5.7.42-0ubuntu0.18.04.1"
+_VERSION_PATTERN = re.compile(r"^[A-Za-z0-9._+~-]{1,60}$")
+
+
+def _build_handshake_v10(server_version: str = DEFAULT_SERVER_VERSION) -> bytes:
     """Build a MySQL Initial Handshake Packet (protocol version 10)."""
     auth_data = os.urandom(20)  # 20 bytes total, split 8 + 12
     part1 = auth_data[:8]
@@ -48,7 +52,8 @@ def _build_handshake_v10() -> bytes:
 
     payload = (
         b"\x0a"  # protocol version 10
-        + b"5.7.37-honeypot\x00"  # server version, null-terminated
+        + server_version.encode("ascii")
+        + b"\x00"  # server version, null-terminated
         + struct.pack("<I", 1)  # connection id
         + part1  # auth-plugin-data part 1 (8 bytes)
         + b"\x00"  # filler
@@ -105,7 +110,7 @@ class MySQLProtocol(Protocol):
         self.session_id = self.client_info.get("session_id")
 
         # Send MySQL Initial Handshake Packet with proper wire-protocol framing
-        self.transport.write(_build_handshake_v10())
+        self.transport.write(_build_handshake_v10(self.honeypot.server_version))
 
     def dataReceived(self, data):
         """Handle received data."""
@@ -304,6 +309,11 @@ class MySQLHoneypot(BaseHoneypot):
     def __init__(self, config: Dict[str, Any], **kwargs):
         super().__init__(config, **kwargs)
         self.port = config.get("port", 3306)
+        configured_version = str(config.get("server_version") or "")
+        # Version string announced in the handshake.
+        self.server_version = (
+            configured_version if _VERSION_PATTERN.match(configured_version) else DEFAULT_SERVER_VERSION
+        )
         self.factory = None
         self._listening_port = None
 

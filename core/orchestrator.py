@@ -82,6 +82,8 @@ class Orchestrator:
         self.asset_manager = AssetManager(db_url=db_url)
         self.capacity_evaluator = capacity_evaluator or CapacityEvaluator(data_path=data_dir)
         self.plugin_manager = PluginManager(state_path=data_dir / "plugin_state.json")
+        # Per-asset runtime state that must survive restarts, such as SSH host keys.
+        self._runtime_state_dir = data_dir / "runtime"
 
         # Derive events db path from DATABASE_URL when it points to SQLite
         events_db_path = self._resolve_events_db_path(db_url)
@@ -267,6 +269,7 @@ class Orchestrator:
                     **asset_config,
                     "port": cfg.get("port", self._get_default_port(asset_type)),
                     "host": bind_host,
+                    "state_dir": self._state_dir(),
                 }
 
                 honeypot = self.honeypot_factory.create_honeypot(honeypot_config, event_callback=self.event_bus.publish)  # type: ignore[arg-type]
@@ -307,6 +310,7 @@ class Orchestrator:
             "config": cfg,
             "port": cfg.get("port", self._get_default_port(asset_type)),
             "host": os.getenv("HONEYPOT_BIND_HOST") or cfg.get("host", "0.0.0.0"),
+            "state_dir": self._state_dir(),
         }
 
     def _with_effective_listener(self, asset: Dict[str, Any]) -> Dict[str, Any]:
@@ -490,6 +494,7 @@ class Orchestrator:
 
                 # Remove from asset manager
                 self.asset_manager.remove_asset(asset_id)
+                self._remove_runtime_state(asset_id)
                 self.plugin_manager.notify_removal(asset)
 
                 self.logger.info(f"Successfully removed asset {asset_id}")
@@ -501,6 +506,22 @@ class Orchestrator:
         except Exception as e:
             self.logger.error(f"Error in remove_asset: {e}")
             raise
+
+    def _state_dir(self) -> Optional[str]:
+        """Return the runtime state directory handed to honeypots, if one is configured."""
+        directory = getattr(self, "_runtime_state_dir", None)
+        return str(directory) if directory else None
+
+    def _remove_runtime_state(self, asset_id: str) -> None:
+        """Delete persisted runtime state of a removed asset."""
+        directory = getattr(self, "_runtime_state_dir", None)
+        if not directory:
+            return
+        try:
+            for state_file in directory.glob(f"*_{asset_id}.key"):
+                state_file.unlink()
+        except OSError as error:
+            self.logger.warning(f"Could not remove runtime state of asset {asset_id}: {error}")
 
     def list_assets(self) -> Dict[str, Any]:
         """
@@ -658,6 +679,7 @@ class Orchestrator:
             "type": asset_type,
             "status": "pending",
             "config": effective_config,
+            "state_dir": self._state_dir(),
         }
         replacement = self.honeypot_factory.build_honeypot(runtime_config, self.event_bus.publish)
         if replacement is None:

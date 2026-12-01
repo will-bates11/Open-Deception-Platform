@@ -121,7 +121,7 @@ class TestTelnetShellPrompt:
         decoded = output.decode("utf-8", errors="replace")
 
         assert "Last login:" in decoded
-        assert "admin@honeypot:~$" in decoded
+        assert "admin@ubuntu-srv01:~$" in decoded
 
     def test_login_enters_shell_mode(self):
         proto = _make_protocol()
@@ -208,7 +208,7 @@ class TestTelnetCommandResponses:
 
     def test_uname_a_returns_kernel_info(self):
         output = self._run_command("uname -a")
-        assert "Linux honeypot 5.4.0-150-generic" in output
+        assert "Linux ubuntu-srv01 5.4.0-150-generic" in output
         assert "GNU/Linux" in output
 
     def test_cat_etc_passwd_returns_fake_passwd(self):
@@ -244,9 +244,9 @@ class TestTelnetCommandResponses:
         output = self._run_command("netstat")
         assert "LISTEN" in output
 
-    def test_hostname_returns_honeypot(self):
+    def test_hostname_returns_the_simulated_host_name(self):
         output = self._run_command("hostname")
-        assert "honeypot" in output
+        assert output.startswith("ubuntu-srv01\n")
 
     def test_uptime_returns_uptime_info(self):
         output = self._run_command("uptime")
@@ -277,7 +277,7 @@ class TestTelnetCommandResponses:
         proto.dataReceived(b"\r\n")
         output = _get_written_bytes(proto).decode("utf-8")
         # Should just get a prompt, no error
-        assert "admin@honeypot:~$" in output
+        assert "admin@ubuntu-srv01:~$" in output
         assert "command not found" not in output
 
     def test_cat_etc_shadow_permission_denied(self):

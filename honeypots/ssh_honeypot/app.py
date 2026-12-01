@@ -1,3 +1,4 @@
+import os
 import socket
 import sys
 import threading
@@ -69,8 +70,36 @@ class SSHHoneypot(BaseHoneypot):
 
         self.banner = config.get("banner", "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6")
 
-        # Generate an RSA host key at startup (not stored, ephemeral per run)
-        self._host_key = paramiko.RSAKey.generate(2048)
+        # A real server keeps its host keys. When the platform provides a state
+        # directory the keys are stored there and reused, so the fingerprint is
+        # stable across restarts. A standalone honeypot generates them per run.
+        state_dir = config.get("state_dir")
+        self._host_keys = [
+            self._load_or_create_key(state_dir, "rsa", paramiko.RSAKey, lambda: paramiko.RSAKey.generate(2048)),
+            self._load_or_create_key(state_dir, "ecdsa", paramiko.ECDSAKey, paramiko.ECDSAKey.generate),
+        ]
+        self._host_key = self._host_keys[0]
+
+    def _load_or_create_key(self, state_dir: Optional[str], kind: str, key_class: Any, generate: Any) -> Any:
+        """Load a persisted host key for this asset, or create and persist one."""
+        if not state_dir:
+            return generate()
+        key_path = Path(state_dir) / f"ssh_host_{kind}_{self.id}.key"
+        try:
+            return key_class.from_private_key_file(str(key_path))
+        except FileNotFoundError:
+            pass
+        except (OSError, paramiko.SSHException) as error:
+            self.logger.warning(f"Replacing unreadable SSH host key {key_path}: {error}")
+        key = generate()
+        try:
+            key_path.parent.mkdir(parents=True, exist_ok=True)
+            descriptor = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "w") as handle:
+                key.write_private_key(handle)
+        except OSError as error:
+            self.logger.warning(f"Could not persist SSH host key {key_path}: {error}")
+        return key
 
     def start(self) -> None:
         """Start the SSH honeypot server."""
@@ -167,7 +196,8 @@ class SSHHoneypot(BaseHoneypot):
 
             transport = paramiko.Transport(client_socket)
             transport.local_version = self.banner
-            transport.add_server_key(self._host_key)
+            for host_key in self._host_keys:
+                transport.add_server_key(host_key)
 
             server_interface = _ServerInterface(self, client_info)
 

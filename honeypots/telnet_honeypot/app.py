@@ -29,8 +29,12 @@ _FAKE_PASSWD = (
     "bin:x:2:2:bin:/bin:/usr/sbin/nologin\n"
     "sys:x:3:3:sys:/dev:/usr/sbin/nologin\n"
     "sshd:x:74:74:Privilege-separated SSH:/var/empty/sshd:/sbin/nologin\n"
-    "{user}:x:1000:1000:{user},,,:/home/{user}:/bin/bash\n"
+    "{extra_user}"
 )
+_PASSWD_USER_LINE = "{user}:x:1000:1000:{user},,,:/home/{user}:/bin/bash\n"
+
+DEFAULT_HOSTNAME = "ubuntu-srv01"
+_HOSTNAME_PATTERN = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 # Fake process listing
 _FAKE_PS_OUTPUT = (
@@ -192,7 +196,7 @@ class CustomTelnetProtocol(TelnetProtocol):
 
             # Enter shell mode: send welcome banner and prompt
             now = datetime.now(timezone.utc).strftime("%a %b %d %H:%M:%S %Y")
-            welcome = f"\nLast login: {now}\n{username_str}@honeypot:~$ "
+            welcome = f"\nLast login: {now}\n{self._prompt(username_str)}"
             self.transport.write(welcome.encode("utf-8"))
             self.shell_mode = True
         elif self.shell_mode:
@@ -274,8 +278,11 @@ class CustomTelnetProtocol(TelnetProtocol):
     def _send_prompt(self):
         """Send the shell prompt to the client."""
         username_str = self.username.decode("utf-8", errors="replace") if self.username else "user"
-        prompt = f"{username_str}@honeypot:~$ "
-        self.transport.write(prompt.encode("utf-8"))
+        self.transport.write(self._prompt(username_str).encode("utf-8"))
+
+    def _prompt(self, username: str) -> str:
+        """Return the shell prompt for the simulated host and user."""
+        return f"{username}@{self.honeypot.hostname}:~{'#' if username == 'root' else '$'} "
 
     def _generate_response(self, command_text: str, username: str) -> str:
         """Generate a fake response for a shell command."""
@@ -286,16 +293,21 @@ class CustomTelnetProtocol(TelnetProtocol):
         # Command dispatch
         if base_cmd == "ls":
             return _FAKE_LS_OUTPUT.format(user=username)
+        # The simulated identity must agree across commands: root is uid 0 with
+        # /root as home and appears once in /etc/passwd.
+        is_root = username == "root"
         if base_cmd == "pwd":
-            return f"/home/{username}\n"
+            return "/root\n" if is_root else f"/home/{username}\n"
         if base_cmd == "whoami":
             return f"{username}\n"
         if base_cmd == "id":
-            return f"uid=1000({username}) gid=1000({username}) groups=1000({username})\n"
+            numeric = 0 if is_root else 1000
+            return f"uid={numeric}({username}) gid={numeric}({username}) groups={numeric}({username})\n"
         if cmd_lower.startswith("uname"):
-            return "Linux honeypot 5.4.0-150-generic #167-Ubuntu SMP x86_64 GNU/Linux\n"
+            return f"Linux {self.honeypot.hostname} 5.4.0-150-generic #167-Ubuntu SMP x86_64 GNU/Linux\n"
         if cmd_lower.startswith("cat /etc/passwd"):
-            return _FAKE_PASSWD.format(user=username)
+            extra_user = "" if is_root else _PASSWD_USER_LINE.format(user=username)
+            return _FAKE_PASSWD.format(extra_user=extra_user)
         if base_cmd in ("ps",):
             return _FAKE_PS_OUTPUT.format(user=username)
         if base_cmd in ("ifconfig",) or cmd_lower.startswith("ip addr"):
@@ -303,7 +315,7 @@ class CustomTelnetProtocol(TelnetProtocol):
         if base_cmd == "netstat":
             return _FAKE_NETSTAT_OUTPUT
         if base_cmd == "hostname":
-            return "honeypot\n"
+            return f"{self.honeypot.hostname}\n"
         if base_cmd == "uptime":
             return _FAKE_UPTIME
         if base_cmd == "w" and len(cmd_parts) == 1:
@@ -352,6 +364,9 @@ class TelnetHoneypot(BaseHoneypot):
     def __init__(self, config: Dict[str, Any], **kwargs):
         super().__init__(config, **kwargs)
         self.port = config.get("port", 2323)
+        configured_hostname = str(config.get("hostname") or "")
+        # Host name of the simulated machine, shown in the prompt and by uname.
+        self.hostname = configured_hostname if _HOSTNAME_PATTERN.match(configured_hostname) else DEFAULT_HOSTNAME
         self.factory = None
         self._listening_port = None
 

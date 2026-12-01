@@ -1,3 +1,4 @@
+import ipaddress
 import math
 from collections import Counter
 from typing import Any, Dict
@@ -81,62 +82,51 @@ def _detect_tunneling(domain: str) -> list:
     return detections
 
 
-def _build_response(query_name, query_type_id):
+DEFAULT_ANSWER_ADDRESS = "10.20.30.40"
+DEFAULT_ANSWER_ADDRESS_V6 = "fd00:10:20:30::40"
+DEFAULT_VERSION_STRING = "9.18.18-0ubuntu0.22.04.2-Ubuntu"
+
+
+def _zone(query_name: bytes) -> bytes:
+    """Return the last two labels of a query name, used as the answering zone."""
+    labels = [label for label in query_name.rstrip(b".").split(b".") if label]
+    return b".".join(labels[-2:]) if labels else b"localdomain"
+
+
+def _build_response(
+    query_name,
+    query_type_id,
+    answer_address: str = DEFAULT_ANSWER_ADDRESS,
+    answer_address_v6: str = DEFAULT_ANSWER_ADDRESS_V6,
+    version_string: str = DEFAULT_VERSION_STRING,
+):
     """Build a DNS response based on the query type.
 
-    Returns a list containing one RRHeader for the given query type.
+    Returns a list containing one RRHeader for the given query type. Names in
+    MX and NS answers are derived from the queried zone, so answers look like
+    they come from that zone's own servers.
     """
+    zone = _zone(query_name)
     if query_type_id == dns.AAAA:
-        return [
-            dns.RRHeader(
-                name=query_name,
-                type=dns.AAAA,
-                cls=dns.IN,
-                ttl=60,
-                payload=dns.Record_AAAA(address="::1"),
-            )
-        ]
+        payload: Any = dns.Record_AAAA(address=answer_address_v6)
+        record_type = dns.AAAA
     elif query_type_id == dns.MX:
-        return [
-            dns.RRHeader(
-                name=query_name,
-                type=dns.MX,
-                cls=dns.IN,
-                ttl=60,
-                payload=dns.Record_MX(preference=10, name=b"mail.honeypot.local"),
-            )
-        ]
+        payload = dns.Record_MX(preference=10, name=b"mail." + zone)
+        record_type = dns.MX
     elif query_type_id == dns.TXT:
-        return [
-            dns.RRHeader(
-                name=query_name,
-                type=dns.TXT,
-                cls=dns.IN,
-                ttl=60,
-                payload=dns.Record_TXT(b"v=spf1 include:_spf.honeypot.local ~all"),
-            )
-        ]
+        if query_name.rstrip(b".").lower() == b"version.bind":
+            payload = dns.Record_TXT(version_string.encode("ascii", errors="replace"))
+        else:
+            payload = dns.Record_TXT(b"v=spf1 mx -all")
+        record_type = dns.TXT
     elif query_type_id == dns.NS:
-        return [
-            dns.RRHeader(
-                name=query_name,
-                type=dns.NS,
-                cls=dns.IN,
-                ttl=60,
-                payload=dns.Record_NS(name=b"ns1.honeypot.local"),
-            )
-        ]
+        payload = dns.Record_NS(name=b"ns1." + zone)
+        record_type = dns.NS
     else:
         # Default: A record (covers A, CNAME, SOA, PTR, SRV, ANY, and unknown)
-        return [
-            dns.RRHeader(
-                name=query_name,
-                type=dns.A,
-                cls=dns.IN,
-                ttl=60,
-                payload=dns.Record_A(address="127.0.0.1"),
-            )
-        ]
+        payload = dns.Record_A(address=answer_address)
+        record_type = dns.A
+    return [dns.RRHeader(name=query_name, type=record_type, cls=dns.IN, ttl=60, payload=payload)]
 
 
 class CustomDNSResolver(common.ResolverBase):
@@ -196,7 +186,13 @@ class CustomDNSResolver(common.ResolverBase):
             self.honeypot.log_event("dns_tunnel_suspected", tunnel_data)
 
         # Return a type-appropriate fake response wrapped in a Deferred
-        answers = _build_response(query.name.name, query_type_id)
+        answers = _build_response(
+            query.name.name,
+            query_type_id,
+            getattr(self.honeypot, "answer_address", DEFAULT_ANSWER_ADDRESS),
+            getattr(self.honeypot, "answer_address_v6", DEFAULT_ANSWER_ADDRESS_V6),
+            getattr(self.honeypot, "version_string", DEFAULT_VERSION_STRING),
+        )
         return defer.succeed((answers, [], []))
 
 
@@ -238,8 +234,20 @@ class DNSHoneypot(BaseHoneypot):
     def __init__(self, config: Dict[str, Any], **kwargs):
         super().__init__(config, **kwargs)
         self.port = config.get("port", 5353)
+        self.answer_address = self._address(config.get("answer_address"), 4, DEFAULT_ANSWER_ADDRESS)
+        self.answer_address_v6 = self._address(config.get("answer_address_v6"), 6, DEFAULT_ANSWER_ADDRESS_V6)
+        self.version_string = str(config.get("version_string") or DEFAULT_VERSION_STRING)[:100]
         self.factory = None
         self._udp_port = None
+
+    @staticmethod
+    def _address(value: Any, version: int, default: str) -> str:
+        """Return a configured answer address when it is a valid IP of the given version."""
+        try:
+            parsed = ipaddress.ip_address(str(value))
+        except ValueError:
+            return default
+        return str(parsed) if parsed.version == version else default
 
     def start(self) -> None:
         """Start the DNS honeypot."""

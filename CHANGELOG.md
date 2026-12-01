@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- Honeypot responses no longer contain the word "honeypot": the MySQL version, Telnet host name, and DNS answers have realistic, configurable defaults, and DNS MX and NS answers are derived from the queried zone
+- The Telnet shell presents a consistent identity (`root` is uid 0 with `/root` and a `#` prompt and appears once in `/etc/passwd`)
+- SSH honeypots keep their RSA and ECDSA host keys per asset across restarts
 - The dashboard reads the API address at container start (`API_URL`, set through `DASHBOARD_API_URL` in Compose) instead of only at build time; assets are gzip compressed and content-hashed files are cached as immutable
 - Alert rule `AssetDown` is renamed `APIDown` to match what it measures; new rules `UnhealthyAssets`, `SilentSensors`, `EventPersistenceFailing`, and `PluginDeliveryFailing`
 - `honeypot_assets` reports `unhealthy` assets under their own status label instead of `other`; the Grafana service has CPU and memory limits

@@ -107,3 +107,20 @@ def test_stream_payload_is_serializable_for_every_role():
 
     for role in ("admin", "viewer"):
         json.dumps(event_for_role(event, role))
+
+
+def test_unicode_event_data_round_trips_through_storage_and_the_api():
+    username = "pässwörd-密码-🔑-мир"
+    payload = {"username": username, "password": "naïve=+@-", "ip": "192.0.2.90"}
+
+    with TestClient(app) as client:
+        orchestrator.event_bus.publish(
+            {"honeypot_id": "unicode-check", "honeypot_type": "ssh", "event_type": "ssh_auth_attempt", "data": payload}
+        )
+        alerts = client.get("/alerts", params={"honeypot_id": "unicode-check"})
+        credentials = client.get("/analytics/credentials", params={"limit": 100})
+
+    assert alerts.headers["content-type"].startswith("application/json")
+    assert alerts.json()["data"]["alerts"][0]["data"]["username"] == username
+    assert alerts.json()["data"]["alerts"][0]["data"]["password"] == "naïve=+@-"
+    assert username in {entry["username"] for entry in credentials.json()["data"]["credentials"]}

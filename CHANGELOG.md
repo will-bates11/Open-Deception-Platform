@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DNS queries are recorded as `dns_query` events only and no longer emit `connection_started`
 
 ### Security
+- Dashboard CSV exports quote every field and neutralize values that start with a spreadsheet formula trigger (`=`, `+`, `-`, `@`, tab, carriage return), since exported usernames, passwords, and similar values are attacker-controlled
 - A password change, administrative reset, or deactivation ends every existing session of the account; new passwords must be at least 12 characters and not a known default
 - Production refuses to start while an active account still has a well-known default password
 - The dashboard container sends a Content-Security-Policy and other security headers, forbids framing, and no longer discloses the nginx version
@@ -52,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- Analytics table columns can be sorted from the keyboard (Enter or Space); CSV exports are UTF-8 with a byte order mark and use ISO 8601 timestamps
 - Dashboard analytics requests encode their time bound, so a timestamp with a `+00:00` offset is no longer corrupted in the query string
 - The CLI prints the API error message and exits with status 1 instead of a traceback, lists the listener of each asset, and no longer forces `host: 0.0.0.0` on deployments
 - The FTP honeypot parses its control connection line by line: pipelined and fragmented commands are handled correctly, credentials sent in one segment are recorded, overlong lines end the session, and control characters are no longer reflected into replies

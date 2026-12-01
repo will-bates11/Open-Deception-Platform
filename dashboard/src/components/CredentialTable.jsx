@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch, isUnauthorizedError } from '../utils/api';
+import { downloadCsv } from '../utils/csv';
 import { getCollectionState } from '../utils/dataState';
 import DataState from './ui/DataState';
 
@@ -62,6 +63,21 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
     }
   };
 
+  // Column headers sort on click and, outside the compact view, on Enter or
+  // Space, so the control is reachable without a pointer.
+  const sortProps = (col) => ({
+    onClick: () => handleSort(col),
+    ...(compact ? {} : {
+      tabIndex: 0,
+      onKeyDown: (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          handleSort(col);
+        }
+      },
+    }),
+  });
+
   const getAriaSort = (col) => {
     if (sortCol !== col) return 'none';
     return sortDir === 'asc' ? 'ascending' : 'descending';
@@ -106,21 +122,11 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
 
   const exportCSV = () => {
-    const header = ['Username', 'Password', 'Count', 'Protocols'];
-    const rows = sorted.map((c) => [
-      `"${(c.username || '').replace(/"/g, '""')}"`,
-      `"${(c.password || '').replace(/"/g, '""')}"`,
-      c.count || 0,
-      (c.protocols || []).join(';'),
-    ]);
-    const csv = [header, ...rows].map((r) => r.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'credentials.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      'credentials.csv',
+      ['Username', 'Password', 'Count', 'Protocols'],
+      sorted.map((c) => [c.username || '', c.password || '', c.count || 0, (c.protocols || []).join(';')]),
+    );
   };
 
   const dataState = getCollectionState({ loading, error, hasData: credentials.length > 0 });
@@ -178,7 +184,7 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
                 <tr>
                   <th
                     aria-sort={getAriaSort('username')}
-                    onClick={() => handleSort('username')}
+                    {...sortProps('username')}
                     className={compact ? '' : 'sortable'}
                   >
                     Username
@@ -186,7 +192,7 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
                   </th>
                   <th
                     aria-sort={getAriaSort('password')}
-                    onClick={() => handleSort('password')}
+                    {...sortProps('password')}
                     className={compact ? '' : 'sortable'}
                   >
                     Password
@@ -194,7 +200,7 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
                   </th>
                   <th
                     aria-sort={getAriaSort('count')}
-                    onClick={() => handleSort('count')}
+                    {...sortProps('count')}
                     className={compact ? '' : 'sortable'}
                   >
                     Count
@@ -202,7 +208,7 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
                   </th>
                   <th
                     aria-sort={getAriaSort('protocols')}
-                    onClick={() => handleSort('protocols')}
+                    {...sortProps('protocols')}
                     className={compact ? '' : 'sortable'}
                   >
                     Protocols

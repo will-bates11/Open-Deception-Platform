@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch, isUnauthorizedError } from '../utils/api';
+import { downloadCsv } from '../utils/csv';
 import { getCollectionState } from '../utils/dataState';
 import DataState from './ui/DataState';
 
@@ -62,6 +63,21 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
     }
   };
 
+  // Column headers sort on click and, outside the compact view, on Enter or
+  // Space, so the control is reachable without a pointer.
+  const sortProps = (col) => ({
+    onClick: () => handleSort(col),
+    ...(compact ? {} : {
+      tabIndex: 0,
+      onKeyDown: (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          handleSort(col);
+        }
+      },
+    }),
+  });
+
   const getAriaSort = (col) => {
     if (sortCol !== col) return 'none';
     return sortDir === 'asc' ? 'ascending' : 'descending';
@@ -104,21 +120,16 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
 
   const exportCSV = () => {
-    const header = ['IP Address', 'Events', 'Protocols', 'Last Seen'];
-    const rows = sorted.map((s) => [
-      s.ip || s.source_ip || '',
-      s.event_count || s.count || 0,
-      (s.protocols || []).join(';'),
-      s.last_seen ? new Date(s.last_seen).toLocaleString() : '',
-    ]);
-    const csv = [header, ...rows].map((r) => r.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'source-ips.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv(
+      'source-ips.csv',
+      ['IP Address', 'Events', 'Protocols', 'Last Seen'],
+      sorted.map((s) => [
+        s.ip || s.source_ip || '',
+        s.event_count || s.count || 0,
+        (s.protocols || []).join(';'),
+        s.last_seen || '',
+      ]),
+    );
   };
 
   const dataState = getCollectionState({ loading, error, hasData: sources.length > 0 });
@@ -176,7 +187,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
                 <tr>
                   <th
                     aria-sort={getAriaSort('ip')}
-                    onClick={() => handleSort('ip')}
+                    {...sortProps('ip')}
                     className={compact ? '' : 'sortable'}
                   >
                     IP Address
@@ -184,7 +195,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
                   </th>
                   <th
                     aria-sort={getAriaSort('event_count')}
-                    onClick={() => handleSort('event_count')}
+                    {...sortProps('event_count')}
                     className={compact ? '' : 'sortable'}
                   >
                     Events
@@ -192,7 +203,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
                   </th>
                   <th
                     aria-sort={getAriaSort('protocols')}
-                    onClick={() => handleSort('protocols')}
+                    {...sortProps('protocols')}
                     className={compact ? '' : 'sortable'}
                   >
                     Protocols
@@ -200,7 +211,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
                   </th>
                   <th
                     aria-sort={getAriaSort('last_seen')}
-                    onClick={() => handleSort('last_seen')}
+                    {...sortProps('last_seen')}
                     className={compact ? '' : 'sortable'}
                   >
                     Last Seen

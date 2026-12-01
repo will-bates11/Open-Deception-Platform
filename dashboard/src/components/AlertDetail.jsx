@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Clipboard, Download, Eye, EyeOff, Link2, LockKeyhole } from 'lucide-react';
 
+import { formatDateTime } from '../utils/formatters';
 import Button from './ui/Button';
 import Drawer from './ui/Drawer';
 import './AlertDetail.css';
@@ -8,10 +9,7 @@ import './AlertDetail.css';
 const text = (value) => value == null || value === '' ? 'Not recorded' : String(value);
 const label = (value) => String(value || 'unknown').replaceAll('_', ' ');
 const protocolFor = (event) => String(event?.protocol || event?.honeypot_type || 'unknown').toLowerCase();
-const timestamp = (value) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Timestamp unavailable' : date.toLocaleString();
-};
+const timestamp = (value) => formatDateTime(value, 'Timestamp unavailable');
 
 function downloadJson(event) {
   const blob = new Blob([JSON.stringify(event, null, 2)], { type: 'application/json' });

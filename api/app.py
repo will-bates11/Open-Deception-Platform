@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 # Add the parent directory to the path so we can import core modules
@@ -1016,7 +1017,14 @@ def list_plugins(request: Request, user: Dict = Depends(require_plugins_read)):
     try:
         plugins = orchestrator.plugin_manager.get_plugins()
         plugin_data = [
-            {"name": plugin.name, "version": plugin.version, "enabled": plugin.enabled} for plugin in plugins
+            {
+                "name": plugin.name,
+                "version": plugin.version,
+                "enabled": plugin.enabled,
+                "status": plugin.describe(),
+                "supports_test": plugin.supports_connection_test,
+            }
+            for plugin in plugins
         ]
         manager = orchestrator.plugin_manager
         delivery = {
@@ -1220,6 +1228,138 @@ async def alerts_stream(user: Dict = Depends(require_alerts_read)):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@app.post("/plugins/{plugin_name}/test", response_model=ApiResponse)
+@limiter.limit("6/minute")
+def test_plugin_connection(request: Request, plugin_name: str, user: Dict = Depends(require_plugins_manage)):
+    """Ask a plugin to check the external system it delivers to.
+
+    The destination is the one configured for the deployment; the request
+    cannot supply an address.
+    """
+    plugin = orchestrator.plugin_manager.get_plugin(plugin_name)
+    if plugin is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "plugin_not_found", "message": f"Plugin {plugin_name} was not found"},
+        )
+    if not plugin.supports_connection_test:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "test_not_supported", "message": f"Plugin {plugin_name} has no connection to test"},
+        )
+    try:
+        result = plugin.test_connection()
+    except Exception as e:
+        raise _internal_error(e, "Error testing plugin connection")
+    _audit_admin_success(request, user, "plugin_connection_test", plugin_name)
+    return ApiResponse(success=True, message="Connection test completed", data=result)
+
+
+# When this process started serving, for the uptime shown to operators.
+API_STARTED_AT = datetime.now(timezone.utc)
+
+
+def _dependency(name: str, state: str, detail: str) -> Dict[str, str]:
+    return {"name": name, "status": state, "detail": detail, "checked_at": datetime.now(timezone.utc).isoformat()}
+
+
+@app.get("/system/status", response_model=ApiResponse)
+@limiter.limit("120/minute")
+def system_status(request: Request, user: Dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Report the version, the state of each dependency, and the effective platform policy.
+
+    Nothing here is a credential. Each dependency is ``healthy``, ``degraded``
+    (working with a limitation the operator should know about), or
+    ``unavailable``.
+    """
+    dependencies = []
+
+    try:
+        db.execute(text("SELECT 1"))
+        dependencies.append(_dependency("database", "healthy", "Accounts and assets can be read and written"))
+    except Exception as error:
+        logger.error("System status: database check failed: %s", error)
+        dependencies.append(_dependency("database", "unavailable", "The database did not answer"))
+
+    bus = orchestrator.event_bus
+    storage: Dict[str, Any] = {"persistent": bus.has_persistent_storage}
+    if not bus.has_persistent_storage:
+        dependencies.append(
+            _dependency("event_store", "degraded", "Events are kept in memory only and are lost on restart")
+        )
+        storage.update({"event_rows": bus.event_count, "event_bytes": 0})
+    else:
+        try:
+            stats = bus.storage_stats()
+            storage.update({"event_rows": stats["rows"], "event_bytes": stats["bytes"]})
+            failures = int(monitoring.persist_failures._value.get())
+            if failures:
+                dependencies.append(
+                    _dependency(
+                        "event_store", "degraded", f"{failures} events could not be stored since the API started"
+                    )
+                )
+            else:
+                dependencies.append(_dependency("event_store", "healthy", "Events are being stored"))
+        except Exception as error:
+            logger.error("System status: event store check failed: %s", error)
+            dependencies.append(_dependency("event_store", "unavailable", "The event store did not answer"))
+    storage["retention_days"] = orchestrator.event_retention_days
+    storage["max_rows"] = orchestrator.event_max_rows
+
+    assets = list(orchestrator.asset_manager.assets.values())
+    failing = [asset for asset in assets if asset.get("status") in ("error", "unhealthy")]
+    if failing:
+        dependencies.append(
+            _dependency("honeypots", "degraded", f"{len(failing)} of {len(assets)} assets need attention")
+        )
+    else:
+        dependencies.append(_dependency("honeypots", "healthy", f"{len(assets)} assets, none failing"))
+
+    manager = orchestrator.plugin_manager
+    warnings = manager.configuration_warnings()
+    if warnings:
+        dependencies.append(_dependency("integrations", "degraded", warnings[0]))
+    elif manager.failed or manager.dropped:
+        dependencies.append(
+            _dependency(
+                "integrations",
+                "degraded",
+                f"{manager.failed} deliveries failed and {manager.dropped} were dropped since the API started",
+            )
+        )
+    else:
+        dependencies.append(_dependency("integrations", "healthy", f"{len(manager.get_plugins())} plugins loaded"))
+
+    if settings.ENABLE_METRICS:
+        dependencies.append(_dependency("metrics", "healthy", "The metrics endpoint is enabled"))
+    else:
+        dependencies.append(_dependency("metrics", "unavailable", "The metrics endpoint is disabled"))
+
+    now = datetime.now(timezone.utc)
+    data = {
+        "version": settings.API_VERSION,
+        "environment": settings.API_ENVIRONMENT.value,
+        "started_at": API_STARTED_AT.isoformat(),
+        "uptime_seconds": int((now - API_STARTED_AT).total_seconds()),
+        "generated_at": now.isoformat(),
+        "dependencies": dependencies,
+        "storage": storage,
+        "database": "postgresql" if settings.DATABASE_URL.startswith("postgres") else "sqlite",
+        "session_policy": {
+            "access_token_minutes": settings.ACCESS_TOKEN_EXPIRE_MINUTES,
+            "cookie_same_site": settings.AUTH_COOKIE_SAMESITE,
+            "cookie_secure": settings.is_production,
+        },
+        "monitoring": {
+            "metrics_enabled": settings.ENABLE_METRICS,
+            "metrics_token_required": bool(settings.METRICS_TOKEN),
+        },
+        "api_docs_enabled": settings.docs_enabled,
+    }
+    return ApiResponse(success=True, message="System status retrieved successfully", data=data)
 
 
 # ---- Analytics endpoints (auth required, rate limited) ----

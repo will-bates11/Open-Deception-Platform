@@ -12,6 +12,7 @@ import { getCollectionState } from '../utils/dataState';
 import Button from './ui/Button';
 import DataState from './ui/DataState';
 import './AlertList.css';
+import { formatDateTime } from '../utils/formatters';
 import { alertRefreshMs, useRefreshSeconds } from '../utils/refreshPreference';
 
 const PAGE_SIZE = 25;
@@ -26,10 +27,7 @@ const RANGES = {
 
 const label = (value) => String(value || 'unknown').replaceAll('_', ' ');
 const protocolFor = (event) => String(event.protocol || event.honeypot_type || 'unknown').toLowerCase();
-const exactTime = (value) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Timestamp unavailable' : date.toLocaleString();
-};
+const exactTime = (value) => formatDateTime(value, 'Timestamp unavailable');
 const relativeTime = (value) => {
   const milliseconds = Date.now() - new Date(value).getTime();
   if (!Number.isFinite(milliseconds)) return 'Unknown time';

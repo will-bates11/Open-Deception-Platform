@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { apiFetch, getApiErrorMessage } from '../utils/api';
 import { useAssetRecentEvents } from '../hooks/useAssetActivity';
-import { relativeTime } from '../utils/formatters';
+import { formatDateTime, relativeTime } from '../utils/formatters';
 import Button from './ui/Button';
 import DataState from './ui/DataState';
 import Drawer from './ui/Drawer';
@@ -22,7 +22,7 @@ const ASSET_TYPES = [
 const initialForm = { type: 'http', port: '8080', host: '0.0.0.0', response_type: 'apache', advanced: false };
 const statusLabel = (status) => status === 'error' || status === 'unhealthy' ? 'Needs attention' : status || 'unknown';
 const assetType = (value) => ASSET_TYPES.find((item) => item.value === value) || ASSET_TYPES[0];
-const formatTimestamp = (value) => value ? new Date(value).toLocaleString() : 'Not recorded';
+const formatTimestamp = (value) => formatDateTime(value);
 
 const downloadJson = (name, payload) => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));

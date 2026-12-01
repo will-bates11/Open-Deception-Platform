@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { apiFetch, isUnauthorizedError } from '../utils/api';
 import { downloadCsv } from '../utils/csv';
+import { formatDateTime } from '../utils/formatters';
 import { getCollectionState } from '../utils/dataState';
 import DataState from './ui/DataState';
 // This table is built from the shared card, button, and table classes, so it
@@ -239,9 +240,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
                       <td className={isBruteForce ? 'count-warning' : ''}>{eventCount}</td>
                       <td>{source.protocols ? source.protocols.join(', ') : '-'}</td>
                       <td className="time-cell">
-                        {source.last_seen
-                          ? new Date(source.last_seen).toLocaleString()
-                          : '-'}
+                        {formatDateTime(source.last_seen, '-')}
                       </td>
                     </tr>
                   );

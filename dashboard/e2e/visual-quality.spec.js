@@ -27,7 +27,7 @@ const waitForPopulatedRoute = async (page, path) => {
   if (path === '/assets') await expect(page.locator('.asset-card')).toHaveCount(7);
   if (path === '/alerts') await expect(page.locator('.event-table tbody tr')).toHaveCount(3);
   if (path === '/settings') {
-    await expect(page.locator('.setting-value').filter({ hasText: 'Connected' })).toContainText('Connected');
+    await expect(page.getByRole('combobox', { name: 'Refresh interval' })).toBeVisible();
   }
 };
 
@@ -243,6 +243,79 @@ test.describe('component and data-state baselines', () => {
     await expect(page.getByText('captured-secret', { exact: false })).toHaveCount(0);
     await page.getByRole('button', { name: 'summary', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Investigation detail' })).toHaveScreenshot('component-alerts-investigation-viewer.png');
+  });
+});
+
+test.describe('administration workspace baselines', () => {
+  const sections = {
+    health: 'Platform health',
+    integrations: 'Integrations',
+    accounts: 'Accounts',
+  };
+
+  for (const [section, heading] of Object.entries(sections)) {
+    test(`settings ${section} section`, async ({ page }) => {
+      await installQualityFixture(page);
+      await page.goto(`/settings?section=${section}`);
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      if (section === 'health') {
+        await expect(page.locator('.setting-value').filter({ hasText: 'Connected' })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Deployment capacity' })).toContainText('of 100');
+      }
+      if (section === 'integrations') await expect(page.getByRole('region', { name: 'SIEM webhook' })).toBeVisible();
+      if (section === 'accounts') {
+        await expect(page.getByRole('table')).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Session policy' })).toBeVisible();
+      }
+      // The measured response time and the time of the test differ between runs.
+      await expect(page).toHaveScreenshot(`component-settings-${section}.png`, {
+        fullPage: true,
+        mask: [page.locator('[data-volatile]')],
+      });
+    });
+  }
+
+  test('settings health keeps the last status and marks it stale after a failed refresh', async ({ page }) => {
+    await installQualityFixture(page, { scenario: 'stale' });
+    await page.goto('/settings?section=health');
+    const dependencies = page.getByRole('region', { name: 'Dependencies' });
+    await expect(dependencies.getByRole('listitem')).toHaveCount(5);
+    await page.getByRole('button', { name: 'Refresh status' }).click();
+    await expect(dependencies.getByText('Showing saved status')).toBeVisible();
+    await expect(dependencies.getByText('Stale')).toHaveCount(5);
+    await expect(dependencies).toHaveScreenshot('component-settings-health-stale.png');
+  });
+
+  test('viewer sees integrations read-only and has no accounts section', async ({ page }) => {
+    await installQualityFixture(page, { role: 'viewer' });
+    await page.goto('/settings?section=accounts');
+    await expect(page.getByRole('tab', { name: 'Accounts' })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Preferences' })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: 'Integrations' }).click();
+    await expect(page.getByRole('region', { name: 'SIEM webhook' })).toBeVisible();
+    await expect(page.getByRole('switch')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send test event' })).toHaveCount(0);
+    await expect(page).toHaveScreenshot('component-settings-integrations-viewer.png', { fullPage: true });
+  });
+
+  test('compact density tightens spacing without changing text size', async ({ page }) => {
+    await installQualityFixture(page);
+    await page.goto('/settings');
+    const card = page.locator('.admin-card').first();
+    const comfortable = await card.evaluate((element) => ({
+      padding: getComputedStyle(element).paddingTop,
+      font: getComputedStyle(element.querySelector('h3')).fontSize,
+    }));
+    await page.getByRole('combobox', { name: 'Density' }).selectOption('compact');
+    await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
+    const compact = await card.evaluate((element) => ({
+      padding: getComputedStyle(element).paddingTop,
+      font: getComputedStyle(element.querySelector('h3')).fontSize,
+    }));
+    expect(Number.parseFloat(compact.padding)).toBeLessThan(Number.parseFloat(comfortable.padding));
+    expect(compact.font).toBe(comfortable.font);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   });
 });
 

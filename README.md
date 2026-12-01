@@ -366,6 +366,9 @@ curl http://localhost:5000/assets \
 | GET | `/analytics/sources` | Top source IPs by event count |
 | GET | `/analytics/assets` | Event count and latest event time for each asset |
 | GET | `/analytics/sessions` | Session summaries |
+| GET | `/system/status` | Version, uptime, state of each dependency, storage, session policy, and monitoring settings |
+| GET | `/plugins` | Loaded plugins with their status and delivery counters |
+| POST | `/plugins/{plugin_name}/test` | Ask a plugin to test the external system it delivers to (administrators) |
 | GET | `/metrics` | Prometheus metrics |
 | GET | `/health` | Health check |
 
@@ -402,6 +405,7 @@ The React dashboard (served on port 3000 with Docker Compose) provides:
 - **Top credentials:** table of most frequently attempted username/password pairs
 - **Asset management:** deploy, inspect, filter, clone, export, start, stop, restart, and remove honeypots
 - **Alert investigation:** searchable and restorable views, severity and protocol filtering, pagination, correlation timelines, source/session/asset/protocol pivots, exact timestamps, and safe JSON evidence export
+- **Settings:** personal preferences (theme, density, time zone, refresh interval, own password) kept apart from the platform sections: platform health with a connection test and the state of each dependency, integrations with delivery status and a webhook test, and, for administrators, accounts and the session policy
 
 #### Live updates and refresh
 
@@ -464,7 +468,7 @@ groups:
 
 ## Plugins
 
-Plugins live in the `plugins/` directory and are loaded automatically at startup. Each plugin must implement the `BasePlugin` interface.
+Plugins live in the `plugins/` directory and are loaded automatically at startup. Each plugin extends `core.plugin_manager.Plugin`. Two optional methods feed the Integrations section of the dashboard: `describe()` returns the plugin's status (never a credential), and `test_connection()` checks the external system it delivers to and returns `target`, `ok`, `detail`, and `tested_at`.
 
 The bundled `siem_integration` plugin forwards events to a webhook endpoint (Splunk HEC, Elastic, or any HTTP receiver). Configure it via environment variables:
 
@@ -472,6 +476,8 @@ The bundled `siem_integration` plugin forwards events to a webhook endpoint (Spl
 SIEM_WEBHOOK_URL=https://your-siem/collector
 SIEM_WEBHOOK_SECRET=your-shared-secret
 ```
+
+The plugin reports its destination as scheme, host, and port only, because webhook addresses often carry a token in the path or query string. `POST /plugins/siem_connector/test` sends one marked test event to the configured webhook and returns the outcome; the request cannot name a different destination.
 
 Enable or disable plugins via the API:
 

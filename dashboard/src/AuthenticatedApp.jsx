@@ -23,7 +23,7 @@ export default function AuthenticatedApp({ onLogout, session }) {
           <Route path="/" element={<DashboardPage role={session.role} />} />
           <Route path="/assets" element={<AssetsPage role={session.role} />} />
           <Route path="/alerts" element={<AlertsPage role={session.role} />} />
-          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings" element={<SettingsPage role={session.role} username={session.username} />} />
           <Route path="/design-system" element={<DesignSystemPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

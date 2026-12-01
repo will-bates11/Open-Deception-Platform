@@ -5,6 +5,7 @@ import os
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
 import requests
 
@@ -32,6 +33,10 @@ class SIEMConnector(Plugin):
 
         # One pooled session: every delivery reuses the connection to the SIEM.
         self._session = requests.Session()
+        # Outcome of the most recent deliveries, for the status shown to operators.
+        self._last_success_at: Optional[str] = None
+        self._last_failure_at: Optional[str] = None
+        self._last_error: Optional[str] = None
         if not self._webhook_url:
             logger.warning(
                 "SIEM_WEBHOOK_URL not configured. SIEM plugin will log events locally but will not forward them."
@@ -122,6 +127,7 @@ class SIEMConnector(Plugin):
                     attempt,
                     payload.get("event_type", "unknown"),
                 )
+                self._last_success_at = datetime.now(timezone.utc).isoformat()
                 return
             except requests.RequestException as exc:
                 if attempt <= self.MAX_RETRIES:
@@ -139,6 +145,82 @@ class SIEMConnector(Plugin):
                         attempt,
                         exc,
                     )
+                    self._last_failure_at = datetime.now(timezone.utc).isoformat()
+                    self._last_error = self._failure_summary(exc)
+
+    def _target(self) -> Optional[str]:
+        """Return the webhook destination without anything that could be a credential.
+
+        Webhook addresses often carry a token in the path, the query string, or
+        the user information, so only the scheme, host, and port are shown.
+        """
+        if not self._webhook_url:
+            return None
+        parts = urlsplit(self._webhook_url)
+        host = parts.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        return f"{parts.scheme}://{host}{f':{parts.port}' if parts.port else ''}"
+
+    @staticmethod
+    def _failure_summary(error: Exception) -> str:
+        """Describe a delivery failure without repeating the webhook address."""
+        response = getattr(error, "response", None)
+        if response is not None:
+            return f"The destination answered with HTTP {response.status_code}"
+        if isinstance(error, requests.Timeout):
+            return "The destination did not answer in time"
+        if isinstance(error, requests.exceptions.SSLError):
+            return "The TLS connection to the destination could not be established"
+        if isinstance(error, requests.ConnectionError):
+            return "The destination could not be reached"
+        return "The request could not be sent"
+
+    def describe(self) -> Dict[str, Any]:
+        return {
+            "configured": bool(self._webhook_url),
+            "target": self._target(),
+            "secret_configured": bool(self._webhook_secret),
+            "last_success_at": self._last_success_at,
+            "last_failure_at": self._last_failure_at,
+            "last_error": self._last_error,
+        }
+
+    def test_connection(self) -> Dict[str, Any]:
+        """Send one marked test event to the webhook and report what happened."""
+        tested_at = datetime.now(timezone.utc).isoformat()
+        if not self._webhook_url:
+            return {
+                "target": None,
+                "ok": False,
+                "detail": "No webhook address is configured (SIEM_WEBHOOK_URL)",
+                "status_code": None,
+                "duration_ms": None,
+                "tested_at": tested_at,
+            }
+        headers: Dict[str, str] = {"Content-Type": "application/json"}
+        if self._webhook_secret:
+            headers["X-Webhook-Secret"] = self._webhook_secret
+        payload = {"source": "open-deception-platform", "event_type": "connection_test", "timestamp": tested_at}
+        started = time.perf_counter()
+        status_code: Optional[int] = None
+        try:
+            response = self._session.post(
+                self._webhook_url, json=payload, headers=headers, timeout=self.REQUEST_TIMEOUT_SECONDS
+            )
+            status_code = response.status_code
+            response.raise_for_status()
+            ok, detail = True, f"The destination accepted the test event with HTTP {status_code}"
+        except requests.RequestException as error:
+            ok, detail = False, self._failure_summary(error)
+        return {
+            "target": self._target(),
+            "ok": ok,
+            "detail": detail,
+            "status_code": status_code,
+            "duration_ms": round((time.perf_counter() - started) * 1000),
+            "tested_at": tested_at,
+        }
 
 
 def register():

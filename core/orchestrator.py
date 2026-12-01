@@ -837,6 +837,16 @@ class Orchestrator:
         finally:
             test_socket.close()
 
+    @property
+    def event_retention_days(self) -> int:
+        """Configured age limit of stored events in days; 0 keeps every event."""
+        return self._event_retention_days
+
+    @property
+    def event_max_rows(self) -> int:
+        """Configured row limit of the event store; 0 keeps every event."""
+        return self._event_max_rows
+
     PRUNE_INTERVAL_SECONDS = 3600
 
     def _non_negative_int(self, variable_name: str) -> int:

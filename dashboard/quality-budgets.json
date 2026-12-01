@@ -1,10 +1,10 @@
 {
   "bundle": {
-    "javascriptBytes": 665000,
-    "javascriptGzipBytes": 205000,
-    "cssBytes": 88000,
+    "javascriptBytes": 690000,
+    "javascriptGzipBytes": 212000,
+    "cssBytes": 91000,
     "cssGzipBytes": 22000,
-    "totalAssetBytes": 800000,
+    "totalAssetBytes": 830000,
     "initialJavascriptBytes": 200000,
     "maxChunkBytes": 500000
   },

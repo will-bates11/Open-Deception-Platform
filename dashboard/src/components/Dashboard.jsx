@@ -28,6 +28,7 @@ import {
 import useDashboardActivity from '../hooks/useDashboardActivity';
 import useDashboardSummary from '../hooks/useDashboardSummary';
 import { getCollectionState } from '../utils/dataState';
+import { formatDateTime } from '../utils/formatters';
 import { useRefreshSeconds } from '../utils/refreshPreference';
 import { TIME_RANGE_CONFIG, TIME_RANGE_LABELS, getTimeFromIso } from '../utils/timeSeries';
 import CredentialTable from './CredentialTable';
@@ -43,12 +44,9 @@ const numberFormatter = new Intl.NumberFormat();
 
 const formatNumber = (value) => (Number.isInteger(value) ? numberFormatter.format(value) : 'Unavailable');
 const formatLabel = (value) => String(value || 'unknown').replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-const formatTime = (value) => {
-  const timestamp = new Date(value);
-  return Number.isFinite(timestamp.getTime())
-    ? timestamp.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-    : 'Time unavailable';
-};
+const formatTime = (value) => formatDateTime(value, 'Time unavailable', {
+  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+});
 
 const trendDetails = (current, previous) => {
   const change = current - previous;

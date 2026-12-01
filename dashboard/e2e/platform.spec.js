@@ -81,13 +81,25 @@ test.describe('real platform smoke coverage', () => {
     await page.keyboard.press('Control+k');
     await expect(page.getByRole('textbox', { name: 'Search routes' })).toBeFocused();
     await page.getByRole('textbox', { name: 'Search routes' }).fill('settings');
-    await page.getByRole('option', { name: /Settings Manage platform connectivity/ }).click();
-    await expect(page.getByText('Connected')).toBeVisible();
+    await page.getByRole('option', { name: /Settings Personal preferences/ }).click();
     await page.getByRole('combobox', { name: 'Refresh interval' }).selectOption('60');
-    await page.locator('label.toggle-switch').click();
+    await expect(page.getByText('Refresh interval saved.')).toBeVisible();
+    // The control is toggled the way a pointer user does it, through its label.
+    await page.locator('label.switch', { hasText: 'Dark mode' }).click();
+    await expect(page.getByText('Theme saved.')).toBeVisible();
     await page.reload();
     await expect(page.getByRole('combobox', { name: 'Refresh interval' })).toHaveValue('60');
-    await expect(page.getByRole('checkbox', { name: 'Dark mode' })).toBeChecked();
+    await expect(page.getByRole('switch', { name: /Dark mode/ })).toBeChecked();
+
+    // Platform health reports the API connection and each dependency.
+    await page.getByRole('tab', { name: 'Platform health' }).click();
+    await expect(page.locator('.setting-value').filter({ hasText: 'Connected' })).toBeVisible();
+    const dependencies = page.getByRole('region', { name: 'Dependencies' });
+    for (const name of ['Database', 'Event store', 'Honeypot assets', 'Integrations', 'Metrics endpoint']) {
+      await expect(dependencies.getByText(name, { exact: true })).toBeVisible();
+    }
+    await expect(dependencies.getByText('Unavailable')).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Deployment capacity' })).toContainText('Accepted');
 
     const applicationErrors = consoleErrors.filter(
       (message) => !message.startsWith('Failed to load resource:'),
@@ -283,6 +295,66 @@ test.describe('real platform smoke coverage', () => {
       await page.unroute(`${API_URL}/alerts/stream`).catch(() => {});
       await removeAssetsOnPort(page, STREAM_PORT);
     }
+  });
+
+  test('administrator manages accounts and a viewer cannot', async ({ page }) => {
+    test.setTimeout(90_000);
+    const account = `e2e${Date.now()}`;
+    const password = `Pw-${Date.now()}-smoke-test`;
+    const signIn = async (username, secret) => {
+      await page.goto('/login');
+      await page.getByLabel('Username').fill(username);
+      await page.getByLabel('Password', { exact: true }).fill(secret);
+      await page.getByRole('button', { name: 'Sign in securely' }).click();
+    };
+    const signOut = async (role) => {
+      await page.getByRole('button', { name: `Open ${role} session menu` }).click();
+      await page.getByRole('menuitem', { name: 'Log out' }).click();
+      await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
+    };
+
+    await login(page);
+    await page.goto('/settings?section=accounts');
+    const form = page.locator('form', { has: page.getByRole('heading', { name: 'Add an account' }) });
+    await form.getByLabel(/^Username/).fill(account);
+    await form.getByLabel(/^Password/).fill(password);
+    await form.getByLabel(/^Confirm password/).fill(password);
+    await form.getByRole('button', { name: 'Create account' }).click();
+    await expect(page.getByText(`Account ${account} was created.`)).toBeVisible();
+    const row = page.getByRole('row', { name: new RegExp(account) });
+    await expect(row).toContainText('Viewer');
+    await expect(row).toContainText('Active');
+    // The password is not kept in the form or shown anywhere on the page.
+    await expect(form.getByLabel(/^Password/)).toHaveValue('');
+    await expect(page.getByText(password)).toHaveCount(0);
+    await signOut('administrator');
+
+    // The new viewer can sign in and sees neither accounts nor mutation controls.
+    await signIn(account, password);
+    await expect(page.getByRole('button', { name: 'Open viewer session menu' })).toBeVisible();
+    await page.goto('/settings?section=accounts');
+    await expect(page.getByRole('tab', { name: 'Accounts' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Add an account' })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Integrations' }).click();
+    await expect(page.getByRole('heading', { name: 'Integrations', exact: true })).toBeVisible();
+    await expect(page.getByRole('switch')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Send test event' })).toHaveCount(0);
+    const refused = await page.request.get(`${API_URL}/users`);
+    expect(refused.status()).toBe(403);
+    await signOut('viewer');
+
+    // Deactivating the account takes effect immediately. Signing in returns
+    // to the page that was open last, so the shell is awaited, not a route.
+    await signIn('admin', ADMIN_PASSWORD);
+    await expect(page.getByRole('button', { name: 'Open administrator session menu' })).toBeVisible();
+    await page.goto('/settings?section=accounts');
+    await page.getByRole('button', { name: `Deactivate ${account}` }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Deactivate account' }).click();
+    await expect(page.getByText(`Account ${account} was deactivated`)).toBeVisible();
+    await expect(page.getByRole('row', { name: new RegExp(account) })).toContainText('Deactivated');
+    await signOut('administrator');
+    await signIn(account, password);
+    await expect(page.getByText('The username or password is incorrect.')).toBeVisible();
   });
 
   test('missing session cookie redirects with expiry context', async ({ page, context }) => {

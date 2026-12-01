@@ -57,9 +57,9 @@ const ROUTES = [
     path: '/settings',
     label: 'Settings',
     title: 'Settings',
-    description: 'Manage platform connectivity, appearance, and operator preferences.',
+    description: 'Personal preferences, platform health, integrations, and accounts.',
     icon: Settings,
-    keywords: 'administration health preferences theme',
+    keywords: 'administration health preferences theme users accounts plugins integrations siem password',
   },
   {
     path: '/design-system',

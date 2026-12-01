@@ -57,6 +57,26 @@ class Plugin:
         """Called when a honeypot event is received."""
         pass
 
+    def describe(self) -> Dict[str, Any]:
+        """Return the plugin's own status for display to operators.
+
+        The result must never contain a credential. A plugin with nothing to
+        report returns an empty dict.
+        """
+        return {}
+
+    def test_connection(self) -> Dict[str, Any]:
+        """Check the external system the plugin delivers to, if it has one.
+
+        Returns a dict with ``target``, ``ok``, and ``detail``. Plugins without
+        an external system keep this default.
+        """
+        raise NotImplementedError
+
+    @property
+    def supports_connection_test(self) -> bool:
+        return type(self).test_connection is not Plugin.test_connection
+
 
 class PluginNotFoundError(PluginError):
     """Raised when an operation names a plugin that is not loaded."""

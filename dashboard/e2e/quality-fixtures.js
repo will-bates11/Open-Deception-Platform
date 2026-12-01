@@ -115,6 +115,53 @@ const buildAlerts = (count) => Array.from({ length: count }, (_, index) => ({
   source_ip: `198.51.100.${(index % 200) + 1}`,
 }));
 
+const systemStatus = {
+  version: '1.0.0',
+  environment: 'testing',
+  started_at: '2026-07-13T13:27:00.000Z',
+  uptime_seconds: 189180,
+  generated_at: '2026-07-15T17:59:00.000Z',
+  database: 'sqlite',
+  dependencies: [
+    { name: 'database', status: 'healthy', detail: 'Accounts and assets can be read and written', checked_at: '2026-07-15T17:59:00.000Z' },
+    { name: 'event_store', status: 'healthy', detail: 'Events are being stored', checked_at: '2026-07-15T17:59:00.000Z' },
+    { name: 'honeypots', status: 'degraded', detail: '1 of 7 assets need attention', checked_at: '2026-07-15T17:59:00.000Z' },
+    { name: 'integrations', status: 'degraded', detail: '2 deliveries failed and 0 were dropped since the API started', checked_at: '2026-07-15T17:59:00.000Z' },
+    { name: 'metrics', status: 'healthy', detail: 'The metrics endpoint is enabled', checked_at: '2026-07-15T17:59:00.000Z' },
+  ],
+  storage: { persistent: true, event_rows: 48211, event_bytes: 38797312, retention_days: 30, max_rows: 0 },
+  session_policy: { access_token_minutes: 30, cookie_same_site: 'lax', cookie_secure: false },
+  monitoring: { metrics_enabled: true, metrics_token_required: true },
+  api_docs_enabled: true,
+};
+
+const pluginList = {
+  plugins: [
+    {
+      name: 'siem_connector',
+      version: '2.0.0',
+      enabled: true,
+      supports_test: true,
+      status: {
+        configured: true,
+        target: 'https://siem.example.net',
+        secret_configured: true,
+        last_success_at: '2026-07-15T17:57:30.000Z',
+        last_failure_at: '2026-07-15T16:12:00.000Z',
+        last_error: 'The destination answered with HTTP 503',
+      },
+    },
+  ],
+  delivery: { queued: 0, delivered: 48209, failed: 2, dropped: 0 },
+  warnings: [],
+};
+
+const accounts = [
+  { username: 'admin', role: 'admin', is_active: true, created_at: '2026-06-01T09:00:00.000Z' },
+  { username: 'analyst', role: 'viewer', is_active: true, created_at: '2026-06-12T14:30:00.000Z' },
+  { username: 'contractor', role: 'viewer', is_active: false, created_at: '2026-05-20T08:15:00.000Z' },
+];
+
 const corsHeaders = {
   'access-control-allow-credentials': 'true',
   'access-control-allow-headers': 'Content-Type, Authorization',
@@ -191,7 +238,7 @@ export const installQualityFixture = async (
     }
     if (
       scenario === 'stale'
-      && ['/assets', '/alerts', '/analytics/assets', '/capacity', '/dashboard/summary', '/dashboard/activity'].includes(path)
+      && ['/assets', '/alerts', '/analytics/assets', '/capacity', '/dashboard/summary', '/dashboard/activity', '/system/status', '/plugins', '/users'].includes(path)
       && calls.get(path) > 1
     ) {
       await respond(route, 503, { detail: 'Fixture refresh failed' });
@@ -245,6 +292,12 @@ export const installQualityFixture = async (
           total: alerts.length,
         },
       });
+    } else if (path === '/system/status') {
+      await respond(route, 200, { success: true, data: systemStatus });
+    } else if (path === '/plugins') {
+      await respond(route, 200, { success: true, data: scenario === 'empty' ? { plugins: [], delivery: null, warnings: [] } : pluginList });
+    } else if (path === '/users') {
+      await respond(route, role === 'admin' ? 200 : 403, role === 'admin' ? { success: true, data: { users: accounts } } : { detail: 'Insufficient permissions' });
     } else if (path === '/analytics/sources') {
       await respond(route, 200, { success: true, data: { sources: scenario === 'empty' ? [] : sources } });
     } else if (path === '/analytics/credentials') {

@@ -4,7 +4,7 @@ Thank you for your interest in contributing to the Open Deception Platform! This
 
 ## Code of Conduct
 
-Please be respectful and considerate in all interactions. We aim to maintain a welcoming and inclusive community.
+This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md). By participating, you agree to uphold it.
 
 ## Getting Started
 
@@ -165,25 +165,7 @@ def test_deploy_valid_asset(self):
 
 ### Pull Request Template
 
-```markdown
-## Description
-Brief description of the changes
-
-## Type of Change
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Breaking change
-- [ ] Documentation update
-
-## Testing
-Describe the tests you've added or updated
-
-## Checklist
-- [ ] Tests pass locally
-- [ ] Code follows style guidelines
-- [ ] Documentation updated
-- [ ] No security vulnerabilities introduced
-```
+New pull requests are prefilled from `.github/PULL_REQUEST_TEMPLATE.md`. Complete every section and the checklist before requesting review.
 
 ## Adding New Features
 

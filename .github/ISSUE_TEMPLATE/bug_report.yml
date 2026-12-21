@@ -1,0 +1,80 @@
+name: Bug report
+description: Report behavior that does not match the documentation or that fails unexpectedly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. Follow the security policy instead.
+        Remove credentials, tokens, and real attacker or network data from anything you paste.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected component
+      options:
+        - API
+        - Dashboard
+        - Honeypot (HTTP)
+        - Honeypot (FTP)
+        - Honeypot (SSH)
+        - Honeypot (Telnet)
+        - Honeypot (SMTP)
+        - Honeypot (MySQL)
+        - Honeypot (DNS)
+        - CLI
+        - Plugins
+        - Monitoring (Prometheus or Grafana)
+        - Docker Compose deployment
+        - Kubernetes deployment
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem description
+      description: What happened, and what did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands, requests, or actions that trigger the problem.
+      placeholder: |
+        1. Start the stack with `docker compose up -d`
+        2. Deploy an asset with ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or output
+      description: Paste error messages or log excerpts with secrets removed.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The release tag or the output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment method
+      options:
+        - Local Python
+        - Docker Compose
+        - Kubernetes
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, plus Python, Node.js, Docker, or Kubernetes versions as relevant.
+      placeholder: Ubuntu 24.04, Python 3.12, Docker 29

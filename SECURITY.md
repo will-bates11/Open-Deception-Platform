@@ -104,7 +104,7 @@ Production and development Python environments are resolved into hashed lockfile
 
 - `pip-audit --strict` must report no known vulnerability in the production Python lock or in the development lock.
 - `npm audit --omit=dev --audit-level=high` must report no high or critical runtime vulnerability, and `npm audit --audit-level=high` none in the development packages.
-- Regenerate `dashboard/package-lock.json` with npm 11 or newer (`npx npm@11 install`). npm 10, which ships with Node.js 22, stops with `Cannot read properties of null (reading 'edgesOut')` while resolving the optional peer dependencies of vitest. Installing from the committed lockfile with `npm ci` works on both.
+- Regenerate `dashboard/package-lock.json` with npm 12 (`npx npm@12 install`), which needs Node.js 22.22.2 or newer, 24.15.0 or newer, or 26. npm 10, which ships with Node.js 22, stops with `Cannot read properties of null (reading 'edgesOut')` while resolving the optional peer dependencies of vitest. Installing from the committed lockfile with `npm ci` works on both.
 - The dashboard production build must complete from `npm ci`.
 - Changes to Python dependency declarations must regenerate `requirements.lock` and `dev-requirements.lock` with Python 3.11 and `pip-compile --generate-hashes`.
 

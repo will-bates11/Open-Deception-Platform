@@ -317,12 +317,13 @@ test.describe('administration workspace baselines', () => {
     }));
     await page.getByRole('combobox', { name: 'Density' }).selectOption('compact');
     await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
-    const compact = await card.evaluate((element) => ({
-      padding: getComputedStyle(element).paddingTop,
-      font: getComputedStyle(element.querySelector('h3')).fontSize,
-    }));
-    expect(Number.parseFloat(compact.padding)).toBeLessThan(Number.parseFloat(comfortable.padding));
-    expect(compact.font).toBe(comfortable.font);
+    // The padding change is a transition, shortened but not removed under reduced
+    // motion, so the computed value is polled until it has settled.
+    await expect
+      .poll(() => card.evaluate((element) => Number.parseFloat(getComputedStyle(element).paddingTop)))
+      .toBeLessThan(Number.parseFloat(comfortable.padding));
+    const compactFont = await card.evaluate((element) => getComputedStyle(element.querySelector('h3')).fontSize);
+    expect(compactFont).toBe(comfortable.font);
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   });

@@ -13,6 +13,8 @@ const IMAGE =
   `mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble` +
   '@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199';
 
+const NODE_MODULES_VOLUME = 'odp-dashboard-visual-node-modules';
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function installedPlaywrightVersion() {
@@ -46,7 +48,19 @@ if (typeof process.getuid === 'function') {
 if (process.env.CI) {
   args.push('--env', `CI=${process.env.CI}`);
 }
-args.push(IMAGE, 'npx', 'playwright', 'test', '--config', 'playwright.visual.config.js', ...process.argv.slice(2));
+const playwright = ['npx', 'playwright', 'test', '--config', 'playwright.visual.config.js'];
+if (process.platform === 'linux') {
+  args.push(IMAGE, ...playwright, ...process.argv.slice(2));
+} else {
+  // The host's node_modules holds native packages built for the host, which the
+  // Linux container cannot load. A named volume takes its place there and is
+  // installed from the lockfile, again whenever the lockfile changes.
+  const install =
+    'cmp -s package-lock.json node_modules/.visual-suite-lock || ' +
+    '{ npm ci --no-audit --no-fund && cp package-lock.json node_modules/.visual-suite-lock; }';
+  args.push('--volume', `${NODE_MODULES_VOLUME}:/work/node_modules`);
+  args.push(IMAGE, 'sh', '-c', `${install} && exec ${playwright.join(' ')} "$@"`, 'sh', ...process.argv.slice(2));
+}
 
 const result = spawnSync('docker', args, { stdio: 'inherit' });
 if (result.error) {

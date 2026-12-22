@@ -108,7 +108,7 @@ test.describe('real platform smoke coverage', () => {
     const actionableRequestFailures = failedRequests.filter((message) => !message.includes('net::ERR_ABORTED'));
     expect(actionableRequestFailures).toEqual([]);
 
-    await page.getByRole('button', { name: 'Open administrator session menu' }).click();
+    await page.getByRole('button', { name: /Administrator .*session menu/ }).click();
     await page.getByRole('menuitem', { name: 'Log out' }).click();
     await expect(page.getByRole('button', { name: 'Sign in securely' })).toBeVisible();
     await expect.poll(async () => (await page.request.get(`${API_URL}/auth/session`)).status()).toBe(401);
@@ -308,7 +308,7 @@ test.describe('real platform smoke coverage', () => {
       await page.getByRole('button', { name: 'Sign in securely' }).click();
     };
     const signOut = async (role) => {
-      await page.getByRole('button', { name: `Open ${role} session menu` }).click();
+      await page.getByRole('button', { name: new RegExp(`${role} .*session menu`, 'i') }).click();
       await page.getByRole('menuitem', { name: 'Log out' }).click();
       await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
     };
@@ -331,7 +331,7 @@ test.describe('real platform smoke coverage', () => {
 
     // The new viewer can sign in and sees neither accounts nor mutation controls.
     await signIn(account, password);
-    await expect(page.getByRole('button', { name: 'Open viewer session menu' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Viewer .*session menu/ })).toBeVisible();
     await page.goto('/settings?section=accounts');
     await expect(page.getByRole('tab', { name: 'Accounts' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Add an account' })).toHaveCount(0);
@@ -346,7 +346,7 @@ test.describe('real platform smoke coverage', () => {
     // Deactivating the account takes effect immediately. Signing in returns
     // to the page that was open last, so the shell is awaited, not a route.
     await signIn('admin', ADMIN_PASSWORD);
-    await expect(page.getByRole('button', { name: 'Open administrator session menu' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Administrator .*session menu/ })).toBeVisible();
     await page.goto('/settings?section=accounts');
     await page.getByRole('button', { name: `Deactivate ${account}` }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Deactivate account' }).click();

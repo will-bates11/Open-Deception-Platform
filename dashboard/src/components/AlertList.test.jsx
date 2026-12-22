@@ -91,8 +91,8 @@ describe('AlertList investigation workflows', () => {
     const user = userEvent.setup();
     renderList({ entry: '/alerts?severity=high' });
 
-    expect(await screen.findByRole('button', { name: 'Open authentication failed details' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Open http request details' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^authentication failed/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^http request/ })).not.toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Search events' }), '203.0.113.10');
     expect(screen.getByTestId('location-state')).toHaveTextContent('severity=high');
     expect(screen.getByTestId('location-state')).toHaveTextContent('q=203.0.113.10');
@@ -100,7 +100,7 @@ describe('AlertList investigation workflows', () => {
 
   it('applies filters, ordering, and paging on the server', async () => {
     renderList({ entry: '/alerts?severity=high&protocol=ssh&sort=severity&q=session-7&page=1' });
-    await screen.findByRole('button', { name: 'Open authentication failed details' });
+    await screen.findByRole('button', { name: /^authentication failed/ });
 
     const params = listRequests().at(-1);
     expect(params.get('severity')).toBe('high');
@@ -114,7 +114,7 @@ describe('AlertList investigation workflows', () => {
 
   it('omits default filters from the request and ignores unknown filter values', async () => {
     renderList({ entry: '/alerts?severity=critical&protocol=gopher&sort=random&status=resolved' });
-    await screen.findByRole('button', { name: 'Open authentication failed details' });
+    await screen.findByRole('button', { name: /^authentication failed/ });
 
     const params = listRequests()[0];
     for (const name of ['severity', 'protocol', 'sort', 'q', 'status']) expect(params.has(name)).toBe(false);
@@ -171,7 +171,7 @@ describe('AlertList investigation workflows', () => {
 
   it('offers only controls that change the result', async () => {
     renderList();
-    await screen.findByRole('button', { name: 'Open authentication failed details' });
+    await screen.findByRole('button', { name: /^authentication failed/ });
 
     expect(screen.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Critical' })).not.toBeInTheDocument();
@@ -187,7 +187,7 @@ describe('AlertList investigation workflows', () => {
 
     expect(await screen.findByRole('heading', { name: 'No events match this view' })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(await screen.findByRole('button', { name: 'Open authentication failed details' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^authentication failed/ })).toBeVisible();
 
     mockApi([]);
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -241,7 +241,7 @@ describe('AlertList investigation workflows', () => {
   it('saves the current filter view', async () => {
     const user = userEvent.setup();
     renderList({ entry: '/alerts?severity=high' });
-    await screen.findByRole('button', { name: 'Open authentication failed details' });
+    await screen.findByRole('button', { name: /^authentication failed/ });
     await user.click(screen.getByRole('button', { name: 'Save view' }));
     expect(screen.getByRole('button', { name: 'View 1' })).toBeVisible();
     expect(JSON.parse(localStorage.getItem('odp-alert-saved-views'))).toEqual([
@@ -283,10 +283,10 @@ describe('AlertList investigation workflows', () => {
       return Promise.resolve({ data: { assets: [] } });
     });
     renderList();
-    expect(await screen.findByRole('button', { name: 'Open authentication failed details' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^authentication failed/ })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(await screen.findByText('Showing saved data')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Open authentication failed details' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^authentication failed/ })).toBeVisible();
   });
   describe('live stream', () => {
     class FakeEventSource {
@@ -314,7 +314,7 @@ describe('AlertList investigation workflows', () => {
       vi.stubGlobal('EventSource', undefined);
       localStorage.setItem('refreshInterval', '60');
       renderList();
-      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      await screen.findByRole('button', { name: /^authentication failed/ });
 
       expect(screen.getByTestId('stream-state')).toHaveTextContent('Polling every 20s');
       expect(screen.getByTestId('stream-detail')).toHaveTextContent('The live stream is unavailable');
@@ -322,7 +322,7 @@ describe('AlertList investigation workflows', () => {
 
     it('shows the live state and reloads once for a burst of streamed events', async () => {
       renderList();
-      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      await screen.findByRole('button', { name: /^authentication failed/ });
       expect(screen.getByTestId('stream-state')).toHaveTextContent('Connecting');
 
       act(() => stream().onopen());
@@ -344,7 +344,7 @@ describe('AlertList investigation workflows', () => {
 
     it('does not reload when the stream first connects', async () => {
       renderList();
-      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      await screen.findByRole('button', { name: /^authentication failed/ });
       const before = listRequests().length;
 
       act(() => stream().onopen());
@@ -355,7 +355,7 @@ describe('AlertList investigation workflows', () => {
 
     it('reloads once when the stream returns after an interruption', async () => {
       renderList();
-      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      await screen.findByRole('button', { name: /^authentication failed/ });
       act(() => stream().onopen());
       const before = listRequests().length;
 
@@ -371,7 +371,7 @@ describe('AlertList investigation workflows', () => {
     it('closes the stream while the queue is paused', async () => {
       const user = userEvent.setup();
       renderList();
-      await screen.findByRole('button', { name: 'Open authentication failed details' });
+      await screen.findByRole('button', { name: /^authentication failed/ });
       act(() => stream().onopen());
 
       await user.click(screen.getByRole('button', { name: 'Pause' }));

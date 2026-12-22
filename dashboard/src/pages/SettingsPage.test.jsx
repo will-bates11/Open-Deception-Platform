@@ -495,7 +495,7 @@ describe('SettingsPage administration workspace', () => {
       const user = userEvent.setup();
       renderPage({ entry: '/settings?section=accounts' });
 
-      await user.click(await screen.findByRole('button', { name: 'Set a new password for analyst' }));
+      await user.click(await screen.findByRole('button', { name: 'Set password for analyst' }));
       const dialog = screen.getByRole('dialog', { name: 'Set a new password for analyst' });
       await user.type(within(dialog).getByLabelText(/^Password/), 'short');
       await user.type(within(dialog).getByLabelText(/^Confirm password/), 'short');

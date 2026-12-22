@@ -209,7 +209,7 @@ export default function UsersSection({ currentUsername }) {
                         <td>{account.is_active ? 'Active' : 'Deactivated'}</td>
                         <td>{formatDateTime(account.created_at)}</td>
                         <td className="admin-table__actions">
-                          <Button variant="ghost" size="sm" leadingIcon={<KeyRound />} onClick={() => setResetFor(account)} aria-label={`Set a new password for ${account.username}`}>Set password</Button>
+                          <Button variant="ghost" size="sm" leadingIcon={<KeyRound />} onClick={() => setResetFor(account)} aria-label={`Set password for ${account.username}`}>Set password</Button>
                           {account.is_active ? (
                             <Button
                               variant="ghost"

@@ -143,7 +143,7 @@ test.describe('dialogs, drawers, and menus', () => {
     await expect(page.getByRole('textbox', { name: 'Search routes' })).toBeFocused();
     expect(await scan(page)).toEqual([]);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Open administrator session menu' }).click();
+    await page.getByRole('button', { name: /Administrator .*session menu/ }).click();
     await expect(page.getByRole('menuitem', { name: 'Log out' })).toBeVisible();
     expect(await scan(page)).toEqual([]);
   });
@@ -159,7 +159,7 @@ test.describe('dialogs, drawers, and menus', () => {
     await expect(page.getByRole('dialog', { name: 'Deactivate analyst?' })).toBeVisible();
     expect(await scan(page)).toEqual([]);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Set a new password for analyst' }).click();
+    await page.getByRole('button', { name: 'Set password for analyst' }).click();
     const dialog = page.getByRole('dialog', { name: 'Set a new password for analyst' });
     await dialog.getByRole('button', { name: 'Set password' }).click();
     await expect(dialog.getByText('Use at least 12 characters.')).toBeVisible();
@@ -318,9 +318,14 @@ test.describe('keyboard operation', () => {
     const seen = new Set();
     for (let step = 0; step < 60; step += 1) {
       await page.keyboard.press('Tab');
-      const focused = await page.evaluate(() => {
+      const focused = await page.evaluate(async () => {
         const element = document.activeElement;
         if (!element || element === document.body) return null;
+        // Reduced motion shortens transitions to 0.01ms instead of removing them, so a
+        // focus style such as the skip link sliding in is still in flight right after
+        // the key press. Measure once the element's transitions have finished.
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
         const box = element.getBoundingClientRect();
         const style = getComputedStyle(element);
         const x = Math.min(Math.max(box.left + box.width / 2, 0), window.innerWidth - 1);

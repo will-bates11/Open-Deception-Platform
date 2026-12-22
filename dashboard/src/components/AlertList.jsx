@@ -338,7 +338,7 @@ export default function AlertList({ role = 'viewer' }) {
               <tbody>{alerts.map((event) => (
                 <tr key={`${event.id}-${event.timestamp}`}>
                   <td data-label="Priority"><span className={`severity-mark severity-mark--${event.severity || 'unknown'}`}><span aria-hidden="true" />{event.severity || 'unknown'}</span></td>
-                  <td data-label="Event"><button type="button" className="event-link" aria-label={`Open ${label(event.event_type)} details`} onClick={() => updateParams({ event: event.id }, true)}><strong>{label(event.event_type)}</strong><small>{eventMessage(event)}</small></button></td>
+                  <td data-label="Event"><button type="button" className="event-link" onClick={() => updateParams({ event: event.id }, true)}><strong>{label(event.event_type)}</strong>{' '}<small>{eventMessage(event)}</small></button></td>
                   <td data-label="Source"><code>{event.source_ip || 'Unknown'}</code>{event.source_port && <small>:{event.source_port}</small>}</td>
                   <td data-label="Protocol"><span className={`protocol-chip protocol-chip--${protocolFor(event)}`}>{protocolFor(event)}</span></td>
                   <td data-label="Asset"><code title={event.honeypot_id}>{event.honeypot_id || 'Unassigned'}</code></td>

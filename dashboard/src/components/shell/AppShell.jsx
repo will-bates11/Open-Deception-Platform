@@ -280,7 +280,7 @@ function Shell({ children, onLogout, role, session }) {
           </ol>
         </nav>
         <div className="shell-topbar__actions">
-          <button type="button" className="shell-command-trigger" onClick={() => setCommandOpen(true)} aria-label="Search or jump to">
+          <button type="button" className="shell-command-trigger" onClick={() => setCommandOpen(true)} aria-keyshortcuts="Control+K">
             <Search aria-hidden="true" />
             <span>Search or jump to</span>
             <kbd>Ctrl K</kbd>
@@ -299,10 +299,10 @@ function Shell({ children, onLogout, role, session }) {
               onClick={() => setUserOpen((value) => !value)}
               aria-expanded={userOpen}
               aria-haspopup="menu"
-              aria-label={`Open ${role === 'admin' ? 'administrator' : 'viewer'} session menu`}
             >
               <span className="shell-user__avatar" aria-hidden="true">{role === 'admin' ? 'AD' : 'VW'}</span>
-              <span className="shell-user__copy"><strong>{role === 'admin' ? 'Administrator' : 'Viewer'}</strong><span>{session?.username || 'Active session'}</span></span>
+              <span className="shell-user__copy"><strong>{role === 'admin' ? 'Administrator' : 'Viewer'}</strong>{' '}<span>{session?.username || 'Active session'}</span></span>
+              <span className="sr-only">session menu</span>
               <ChevronDown aria-hidden="true" />
             </button>
             {userOpen && (

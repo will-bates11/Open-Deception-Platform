@@ -228,7 +228,9 @@
     width: .75rem;
     margin: 0;
   }
-  .shell-command-trigger span, .shell-status span, .shell-user__copy { display: none; }
+  .shell-status span { display: none; }
+  /* Clipped rather than removed: these labels are the buttons' accessible names. */
+  .shell-command-trigger span, .shell-user__copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .shell-user__trigger { min-width: 2.75rem; }
 }
 

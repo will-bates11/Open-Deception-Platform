@@ -8,12 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Compose maps each built-in TCP listener from a configurable host port: `HONEYPOT_FTP_HOST_PORT`, `HONEYPOT_SSH_HOST_PORT`, `HONEYPOT_TELNET_HOST_PORT`, `HONEYPOT_SMTP_HOST_PORT`, `HONEYPOT_MYSQL_HOST_PORT`, and `HONEYPOT_HTTP_HOST_PORT`. The defaults are unchanged. Setting them to 21, 22, 23, 25, 3306, and 80 receives traffic on the standard ports, as `docs/networking.md` describes.
 - `GET /system/status` and the platform health section report a `client_addresses` dependency. It is degraded when every event of the past 24 hours came from the default gateway of the API container, which is what a host that replaces client addresses, such as Docker Desktop, produces.
 - `docs/networking.md` states for each host platform whether client addresses reach the listeners, which of those results were verified, and how to check a deployment. The README and `SETUP.md` say that Docker Desktop is for evaluation.
 - `GET /capacity` reports the listener ports the deployment accepts in `published_ports`: for each of `tcp` and `udp`, the default service ports and the published range, or `null` when the transport is unrestricted.
 - Release images for `linux/amd64` are published to the GitHub Container Registry as `ghcr.io/will-bates11/open-deception-api` and `ghcr.io/will-bates11/open-deception-dashboard`. The example Kubernetes overlay references the 1.0.0 images by digest, so a cluster deployment no longer has to build them first.
 
 ### Fixed
+- The container reachability test signs in with the generated `ADMIN_PASSWORD`. It still used a default password that no longer exists, so the documented command failed with 401.
 - Typing in a field of a dialog or drawer no longer moves focus to the close button after the first keystroke. A port could only be entered by pasting it or using the arrow keys, because every keystroke re-ran the focus logic of the dialog.
 - The deployment dialog rejects a port the deployment does not publish in its network step, where it used to report that preflight passed and leave the refusal of the platform on the page behind the dialog. A refusal from the platform now replaces the preflight result inside the dialog.
 - The edit dialog flags a port that another asset uses or that the deployment does not publish before saving, and shows a refusal from the platform inside the dialog.

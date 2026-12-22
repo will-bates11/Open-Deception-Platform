@@ -34,6 +34,12 @@ Configuration status has these meanings:
 | `HONEYPOT_BIND_HOST` | Implemented | Overrides the bind address used for deployed honeypot listeners. |
 | `HONEYPOT_TCP_PORT_RANGE` | Implemented and Compose | Enforces and publishes the bounded custom TCP range. |
 | `HONEYPOT_UDP_PORT_RANGE` | Implemented and Compose | Enforces and publishes the bounded custom UDP range. |
+| `HONEYPOT_FTP_HOST_PORT` | Compose | Maps a host TCP port to the FTP listener on container port 2121. |
+| `HONEYPOT_SSH_HOST_PORT` | Compose | Maps a host TCP port to the SSH listener on container port 2222. |
+| `HONEYPOT_TELNET_HOST_PORT` | Compose | Maps a host TCP port to the Telnet listener on container port 2323. |
+| `HONEYPOT_SMTP_HOST_PORT` | Compose | Maps a host TCP port to the SMTP listener on container port 2525. |
+| `HONEYPOT_MYSQL_HOST_PORT` | Compose | Maps a host TCP port to the MySQL listener on container port 3307. |
+| `HONEYPOT_HTTP_HOST_PORT` | Compose | Maps a host TCP port to the HTTP listener on container port 8080. |
 | `HONEYPOT_DNS_HOST_PORT` | Compose | Maps a host UDP port to container port 5353. |
 | `MAX_ASSETS_GLOBAL` | Implemented | Sets the platform-wide asset ceiling. Must be at least 1. |
 | `MAX_ASSETS_ADMIN` | Implemented | Sets the combined asset ceiling for administrator-owned assets. |

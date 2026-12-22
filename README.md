@@ -186,6 +186,7 @@ Runtime settings use environment variables, plus one supported YAML logging key.
 | `CONFIG_PATH` | `config/config.yaml` | Path to YAML configuration. Only the root `log_level` key is consumed. |
 | `HONEYPOT_TCP_PORT_RANGE` | `10000-10009` | Custom TCP listener range published by Compose and enforced by the API. |
 | `HONEYPOT_UDP_PORT_RANGE` | `10000-10009` | Custom UDP listener range published by Compose and enforced by the API. |
+| `HONEYPOT_FTP_HOST_PORT`, `HONEYPOT_SSH_HOST_PORT`, `HONEYPOT_TELNET_HOST_PORT`, `HONEYPOT_SMTP_HOST_PORT`, `HONEYPOT_MYSQL_HOST_PORT`, `HONEYPOT_HTTP_HOST_PORT` | `2121`, `2222`, `2323`, `2525`, `3307`, `8080` | Host TCP ports that Compose maps to the built-in listeners. Set one to the standard port of its service to receive traffic there; see [Standard service ports](docs/networking.md#standard-service-ports). |
 | `HONEYPOT_DNS_HOST_PORT` | `15353` | Host UDP port mapped to DNS port 5353, avoiding common mDNS conflicts. |
 | `HONEYPOT_BIND_HOST` | `0.0.0.0` in containers | Listener bind address forced by the container deployment. |
 | `EVENT_TRUSTED_PROXY_CIDRS` | empty | Comma-separated proxy addresses allowed to provide the canonical client address through `Forwarded` or `X-Forwarded-For`. |

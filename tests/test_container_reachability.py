@@ -111,7 +111,8 @@ def test_every_supported_protocol_is_reachable_from_the_host():
         "/auth/login",
         {
             "username": os.getenv("CONTAINER_TEST_ADMIN_USER", "admin"),
-            "password": os.getenv("CONTAINER_TEST_ADMIN_PASSWORD", "admin123"),
+            # The stack has no default password: it is generated into .env.
+            "password": os.getenv("CONTAINER_TEST_ADMIN_PASSWORD") or os.getenv("ADMIN_PASSWORD", ""),
         },
     )
     assert status == 200

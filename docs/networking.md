@@ -6,7 +6,7 @@ Open Deception Platform separates the management plane from deception listeners.
 
 Compose uses a bridge network and publishes a bounded set of listener ports from the API container to the host:
 
-- TCP defaults: 2121, 2222, 2323, 2525, 3307, and 8080
+- TCP defaults: 2121, 2222, 2323, 2525, 3307, and 8080. The host port of each can be changed; see [Standard service ports](#standard-service-ports)
 - UDP DNS: container port 5353 mapped from `HONEYPOT_DNS_HOST_PORT`, default 15353
 - TCP custom range: `HONEYPOT_TCP_PORT_RANGE`, default `10000-10009`
   - FTP passive data connections also use this range. Give an FTP asset a `passive_ports` range inside it, for example `10005-10009`, and leave those ports unused by other assets.
@@ -20,10 +20,45 @@ The management API, dashboard, Prometheus, and Grafana mappings bind to `127.0.0
 
 Example host firewall policy:
 
-- allow untrusted inbound TCP only to the six default TCP ports and the configured TCP custom range
+- allow untrusted inbound TCP only to the six built-in TCP host ports, as configured, and the configured TCP custom range
 - allow untrusted inbound UDP only to the configured DNS host port and UDP custom range
 - allow TCP 5000, 3000, 3001, and 9090 only from administrator or monitoring networks
 - deny lateral traffic from the deception host to internal application networks unless explicitly required for log export
+
+## Standard service ports
+
+Most unsolicited traffic goes to the standard port of a service: 22 for SSH, 80 for HTTP, and so on. The built-in listeners use unprivileged ports inside the container, and by default Compose publishes those same numbers on the host, so a default deployment sees only the scanners that try alternative ports. To receive traffic on the standard ports, change the host side of each mapping in `.env` and recreate the stack:
+
+```text
+HONEYPOT_FTP_HOST_PORT=21
+HONEYPOT_SSH_HOST_PORT=22
+HONEYPOT_TELNET_HOST_PORT=23
+HONEYPOT_SMTP_HOST_PORT=25
+HONEYPOT_MYSQL_HOST_PORT=3306
+HONEYPOT_HTTP_HOST_PORT=80
+HONEYPOT_DNS_HOST_PORT=53
+```
+
+```bash
+docker compose up -d
+docker compose port api 2222
+```
+
+The second command prints the host address and port that now reach the SSH listener. Set only the variables you need; the others keep their defaults.
+
+This was verified on Docker Engine 29 for Linux with all seven variables set as above: each service answered on its standard port, and the events carried the address of the client.
+
+What stays the same:
+
+- Only the host port changes. The listener still binds its own port inside the container, so the dashboard and the API keep showing 2222 for SSH, and an asset is still deployed on 2222.
+- The custom ranges and FTP passive ports are separate mappings and are not affected.
+
+Before you change a port:
+
+- **Free the port on the host.** Docker cannot publish a port that another process holds, and the stack will fail to start. This matters most for port 22: move the SSH service of the host to another port, confirm that you can sign in on the new port in a second session, restrict the new port in the host firewall to administrator networks, and only then publish 22.
+- **Port 53** is often held by a local resolver on Linux distributions that run one on the loopback interface. Disable its listener or leave DNS on another host port. This case was not part of the verification.
+- **Ports below 1024** need a Docker installation that may publish them. The default rootful Docker Engine can. Rootless Docker cannot without extra host configuration.
+- **Docker Desktop** publishes the standard ports as well, but it does not pass client addresses through; see the next section.
 
 ## Client addresses
 
@@ -84,8 +119,9 @@ Start the production Compose build, then run the opt-in host-side test:
 
 ```bash
 docker compose up -d --build
+set -a; . ./.env; set +a
 RUN_CONTAINER_TESTS=1 pytest tests/test_container_reachability.py -v
 docker compose down -v
 ```
 
-The test authenticates to the API, deploys all seven default protocols, then deploys TCP and UDP listeners on the same numeric custom-range port. It connects from outside the API container, validates protocol data for TCP services and DNS responses over UDP, and removes every test asset.
+The second line loads the generated administrator password, which the test reads from `ADMIN_PASSWORD`. The test uses the default host ports; set `CONTAINER_TEST_DNS_PORT` when the DNS host port was changed. The test authenticates to the API, deploys all seven default protocols, then deploys TCP and UDP listeners on the same numeric custom-range port. It connects from outside the API container, validates protocol data for TCP services and DNS responses over UDP, and removes every test asset.

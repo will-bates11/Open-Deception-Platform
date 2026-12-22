@@ -25,6 +25,31 @@ Example host firewall policy:
 - allow TCP 5000, 3000, 3001, and 9090 only from administrator or monitoring networks
 - deny lateral traffic from the deception host to internal application networks unless explicitly required for log export
 
+## Client addresses
+
+An event is only as useful as its source address, and whether Docker passes the address of the client through to the listener depends on the host platform. Docker Compose publishes ports the same way everywhere, but the platforms forward them differently.
+
+| Host platform | Address recorded for a remote client | Verified |
+| --- | --- | --- |
+| Docker Engine on Linux | The address of the client, for TCP and UDP | Yes, Docker Engine 29 |
+| Docker Desktop for Windows (WSL 2) | The gateway of the Compose network, for every client | Yes, Docker Desktop with Docker Engine 29 |
+| Docker Desktop for macOS | Expected to be the gateway, as on Windows: both run the engine in a virtual machine and relay published ports into it | No |
+| Rootless Docker | Depends on its port driver; the default one is documented to replace the address | No |
+
+On Docker Engine for Linux, a connection that the host makes to its own published port, for example `curl localhost:8080` on the Docker host, is also recorded from the gateway. That is correct: the client is the host.
+
+Use Docker Desktop to evaluate the platform. To capture real traffic, run the stack on Docker Engine for Linux, or on Kubernetes with one of the topologies below.
+
+**How to check.** Connect to a listener from a second machine and compare the recorded source with the address of that machine:
+
+1. From another machine, run `curl http://DOCKER-HOST:8080/` against a deployed HTTP honeypot.
+2. Open **Alerts** in the dashboard, or call `GET /analytics/sources`, and read the source of the new events.
+3. The source is the address of the second machine when client addresses are preserved. It is the gateway of the Compose network, `172.18.0.1` or similar, when they are not. `docker network inspect` on the Compose network shows the gateway.
+
+**What the platform reports.** The platform cannot recover an address that the host replaced, but it notices the pattern. **Settings**, **Platform health** shows a **Client addresses** entry, and `GET /system/status` returns it as the `client_addresses` dependency. It is `degraded` when at least 10 events were stored in the past 24 hours and every one of them came from the default gateway of the API container. Traffic generated only from the Docker host itself produces the same report, because those connections do come from the gateway. The check needs persistent event storage and the Linux routing table, so it reports `healthy` without assessing anything when the API runs outside a container on another operating system.
+
+Behind a reverse proxy or load balancer that terminates HTTP, the platform takes the client address of an HTTP event from `Forwarded` or `X-Forwarded-For` only when the proxy is listed in `EVENT_TRUSTED_PROXY_CIDRS`.
+
 ## Kubernetes architecture
 
 The manifests in `kubernetes/` support two listener topologies. Both keep the management API on a ClusterIP Service behind the Ingress and never publish it with the honeypot listeners. The full deployment guide is [kubernetes/README.md](../kubernetes/README.md).

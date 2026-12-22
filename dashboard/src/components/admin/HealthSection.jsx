@@ -15,6 +15,7 @@ import DataState from '../ui/DataState';
 const DEPENDENCY_LABELS = {
   database: 'Database',
   event_store: 'Event store',
+  client_addresses: 'Client addresses',
   honeypots: 'Honeypot assets',
   integrations: 'Integrations',
   metrics: 'Metrics endpoint',

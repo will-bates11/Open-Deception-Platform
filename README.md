@@ -122,6 +122,8 @@ curl http://localhost:5000/health
 
 **Prerequisites:** Docker Engine or Docker Desktop with Docker Compose v2
 
+Docker Desktop is suitable for evaluating the platform, but it delivers every connection from the gateway of the Compose network, so events do not carry the addresses of the clients. To capture real traffic, run the stack on Docker Engine for Linux. See [Client addresses](docs/networking.md#client-addresses).
+
 ```bash
 # 1. Clone the repo
 git clone https://github.com/will-bates11/Open-Deception-Platform.git
@@ -369,7 +371,7 @@ curl http://localhost:5000/assets \
 | GET | `/analytics/sources` | Top source IPs by event count |
 | GET | `/analytics/assets` | Event count and latest event time for each asset |
 | GET | `/analytics/sessions` | Session summaries |
-| GET | `/system/status` | Version, uptime, state of each dependency, storage, session policy, and monitoring settings |
+| GET | `/system/status` | Version, uptime, state of each dependency (including whether events still carry client addresses), storage, session policy, and monitoring settings |
 | GET | `/plugins` | Loaded plugins with their status and delivery counters |
 | POST | `/plugins/{plugin_name}/test` | Ask a plugin to test the external system it delivers to (administrators) |
 | GET | `/metrics` | Prometheus metrics |

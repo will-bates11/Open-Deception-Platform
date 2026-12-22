@@ -42,7 +42,14 @@ def test_status_reports_version_policy_and_every_dependency(client):
     assert data["environment"] in {"development", "testing", "production"}
     assert data["uptime_seconds"] >= 0
     assert data["started_at"] <= data["generated_at"]
-    assert set(dependencies) == {"database", "event_store", "honeypots", "integrations", "metrics"}
+    assert set(dependencies) == {
+        "database",
+        "event_store",
+        "client_addresses",
+        "honeypots",
+        "integrations",
+        "metrics",
+    }
     for entry in dependencies.values():
         assert entry["status"] in {"healthy", "degraded", "unavailable"}
         assert entry["detail"]

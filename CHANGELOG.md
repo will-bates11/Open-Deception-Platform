@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `GET /system/status` and the platform health section report a `client_addresses` dependency. It is degraded when every event of the past 24 hours came from the default gateway of the API container, which is what a host that replaces client addresses, such as Docker Desktop, produces.
+- `docs/networking.md` states for each host platform whether client addresses reach the listeners, which of those results were verified, and how to check a deployment. The README and `SETUP.md` say that Docker Desktop is for evaluation.
 - `GET /capacity` reports the listener ports the deployment accepts in `published_ports`: for each of `tcp` and `udp`, the default service ports and the published range, or `null` when the transport is unrestricted.
 - Release images for `linux/amd64` are published to the GitHub Container Registry as `ghcr.io/will-bates11/open-deception-api` and `ghcr.io/will-bates11/open-deception-dashboard`. The example Kubernetes overlay references the 1.0.0 images by digest, so a cluster deployment no longer has to build them first.
 

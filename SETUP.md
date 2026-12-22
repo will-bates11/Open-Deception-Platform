@@ -6,7 +6,7 @@ This guide covers the supported development setup, Docker Compose stack, verific
 
 - Python 3.12 or 3.15. The container images use Python 3.15.
 - Node.js 26 and npm for dashboard development.
-- Docker Engine or Docker Desktop with Docker Compose v2 for the full stack.
+- Docker Engine or Docker Desktop with Docker Compose v2 for the full stack. Docker Desktop does not pass client addresses through to the listeners; see [Client addresses](docs/networking.md#client-addresses) before capturing real traffic.
 - Git and curl for the command examples.
 
 Python 3.11 and older are not supported because the package metadata requires Python 3.12 or newer. CI verifies Python 3.12 and 3.15 and Node.js 26.

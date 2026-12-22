@@ -48,6 +48,7 @@ from api.database import User, get_db, init_db
 from api.docs_pages import register_documentation_pages
 from api.redaction import event_for_role
 from api.session_store import is_token_revoked, purge_expired_revocations, revoke_token
+from core import client_addresses
 from core.capacity import CapacityError
 from core.event_schema import normalize_ip
 from core.logging_service import setup_logging
@@ -1270,6 +1271,21 @@ def _dependency(name: str, state: str, detail: str) -> Dict[str, str]:
     return {"name": name, "status": state, "detail": detail, "checked_at": datetime.now(UTC).isoformat()}
 
 
+def _client_address_dependency(bus: Any) -> Dict[str, str]:
+    """Report whether events still carry the addresses of the clients that connected."""
+    name = "client_addresses"
+    if not bus.has_persistent_storage:
+        return _dependency(name, "healthy", "Not assessed without persistent event storage")
+    since = (datetime.now(UTC) - timedelta(hours=client_addresses.WINDOW_HOURS)).isoformat()
+    try:
+        sources = bus.query_sources(limit=2, time_from=since)
+    except Exception as error:
+        logger.error("System status: client address check failed: %s", error)
+        return _dependency(name, "unavailable", "Recent source addresses could not be read")
+    state, detail = client_addresses.assess(sources, client_addresses.default_gateway())
+    return _dependency(name, state, detail)
+
+
 @app.get("/system/status", response_model=ApiResponse)
 @limiter.limit("120/minute")
 def system_status(request: Request, user: Dict = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -1311,6 +1327,7 @@ def system_status(request: Request, user: Dict = Depends(get_current_user), db: 
         except Exception as error:
             logger.error("System status: event store check failed: %s", error)
             dependencies.append(_dependency("event_store", "unavailable", "The event store did not answer"))
+    dependencies.append(_client_address_dependency(bus))
     storage["retention_days"] = orchestrator.event_retention_days
     storage["max_rows"] = orchestrator.event_max_rows
 

@@ -22,6 +22,16 @@ const ASSET_TYPES = [
 const initialForm = { type: 'http', port: '8080', host: '0.0.0.0', response_type: 'apache', advanced: false };
 const statusLabel = (status) => status === 'error' || status === 'unhealthy' ? 'Needs attention' : status || 'unknown';
 const assetType = (value) => ASSET_TYPES.find((item) => item.value === value) || ASSET_TYPES[0];
+const portRangeError = (port) => (Number.isInteger(port) && port >= 1 && port <= 65535 ? '' : 'Enter a port from 1 to 65535.');
+// A bounded deployment publishes only its default service ports and one
+// range per transport. The API reports them with the capacity status.
+const publishedPortError = (capacity, transport, port) => {
+  const published = capacity?.published_ports?.[transport.toLowerCase()];
+  if (!published || !Number.isInteger(port)) return '';
+  const [start, end] = published.range;
+  if (published.defaults.includes(port) || (port >= start && port <= end)) return '';
+  return `${transport} port ${port} is not published by this deployment. Use ${published.defaults.join(', ')} or a port from ${start} to ${end}.`;
+};
 const formatTimestamp = (value) => formatDateTime(value);
 
 const downloadJson = (name, payload) => {
@@ -61,6 +71,8 @@ export default function AssetManager({
   const [confirmation, setConfirmation] = useState(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState(null);
+  const [deployFailure, setDeployFailure] = useState(null);
+  const [editFailure, setEditFailure] = useState(null);
 
   const hasUsableData = ['ready', 'empty', 'partial'].includes(dataState.kind);
   const mutationsDisabled = loading || refreshing || dataState.stale || !hasUsableData;
@@ -110,12 +122,26 @@ export default function AssetManager({
     return Number(asset.config?.port) === port && existingType.transport === assetType(deployForm.type).transport;
   });
   const formErrors = {
-    port: Number.isInteger(port) && port >= 1 && port <= 65535 ? '' : 'Enter a port from 1 to 65535.',
+    port: portRangeError(port),
     host: deployForm.host.trim() ? '' : 'Enter a bind address.',
     conflict: portConflict ? `${assetType(deployForm.type).transport} port ${port} is already used by ${portConflict.id}. Choose another port.` : '',
+    published: publishedPortError(capacity, assetType(deployForm.type).transport, port),
     capacity: !capacity ? 'Capacity check is still running.' : !capacity.available ? capacity.reasons?.[0]?.message || 'Deployment capacity is unavailable.' : '',
   };
   const preflightReady = !Object.values(formErrors).some(Boolean) && !capacityError;
+  // A refusal applies to the configuration that was submitted, so it clears
+  // as soon as the form changes.
+  const deployKey = JSON.stringify(deployForm);
+  const deployRefusal = deployFailure?.key === deployKey ? deployFailure.text : '';
+
+  const editPort = editAsset ? Number(editAsset.config.port) : null;
+  const editTransport = editAsset ? assetType(editAsset.type).transport : '';
+  const editConflict = editAsset && assets.find((asset) => asset.id !== editAsset.id && Number(asset.config?.port) === editPort && assetType(asset.type).transport === editTransport);
+  const editPortError = !editAsset ? '' : portRangeError(editPort)
+    || (editConflict ? `${editTransport} port ${editPort} is already used by ${editConflict.id}. Choose another port.` : '')
+    || publishedPortError(capacity, editTransport, editPort);
+  const editKey = editAsset ? `${editAsset.id}|${editAsset.config.host}|${editAsset.config.port}` : '';
+  const editRefusal = editFailure?.key === editKey ? editFailure.text : '';
 
   const refreshAll = async () => {
     await Promise.all([onAssetUpdate(), onActivityUpdate(), canManage ? onCapacityUpdate() : Promise.resolve()]);
@@ -135,6 +161,7 @@ export default function AssetManager({
       await refreshAll();
     } catch (error) {
       setMessage({ tone: 'error', text: `Error deploying asset: ${getApiErrorMessage(error)}` });
+      setDeployFailure({ key: deployKey, text: getApiErrorMessage(error) });
     } finally {
       setLoading(false);
     }
@@ -143,7 +170,7 @@ export default function AssetManager({
   const updateAsset = async (event) => {
     event.preventDefault();
     const nextPort = Number(editAsset.config.port);
-    if (!Number.isInteger(nextPort) || nextPort < 1 || nextPort > 65535) return;
+    if (editPortError) return;
     setLoading(true);
     try {
       await apiFetch(`/assets/${encodeURIComponent(editAsset.id)}/config`, {
@@ -155,6 +182,7 @@ export default function AssetManager({
       await refreshAll();
     } catch (error) {
       setMessage({ tone: 'error', text: `Error updating asset: ${getApiErrorMessage(error)}` });
+      setEditFailure({ key: editKey, text: getApiErrorMessage(error) });
     } finally {
       setLoading(false);
     }
@@ -257,9 +285,9 @@ export default function AssetManager({
       <Modal isOpen={wizardOpen} onClose={() => !loading && setWizardOpen(false)} title="Deploy deception asset" className="asset-wizard">
         <ol className="wizard-steps" aria-label="Deployment progress"><li aria-current={wizardStep === 0 ? 'step' : undefined}>1 Protocol</li><li aria-current={wizardStep === 1 ? 'step' : undefined}>2 Network</li><li aria-current={wizardStep === 2 ? 'step' : undefined}>3 Review</li></ol>
         {wizardStep === 0 && <div className="protocol-picker" role="radiogroup" aria-label="Honeypot protocol">{ASSET_TYPES.map((type) => <label key={type.value} className={deployForm.type === type.value ? 'is-selected' : ''}><input type="radio" name="asset-type" value={type.value} checked={deployForm.type === type.value} onChange={() => handleTypeChange(type.value)} /><strong>{type.label}</strong><span>{type.summary}</span><small>{type.template}</small></label>)}</div>}
-        {wizardStep === 1 && <div className="wizard-fields"><Field label="Listener port" required error={formErrors.port || formErrors.conflict} hint={`${assetType(deployForm.type).transport} listener, recommended ${assetType(deployForm.type).port}.`}><Input type="number" min="1" max="65535" value={deployForm.port} onChange={(event) => setDeployForm((current) => ({ ...current, port: event.target.value }))} /></Field><Field label="Bind address" required error={formErrors.host} hint="Use 0.0.0.0 to accept traffic on published interfaces."><Input value={deployForm.host} onChange={(event) => setDeployForm((current) => ({ ...current, host: event.target.value }))} /></Field>{deployForm.type === 'http' && <Field label="Web response template" hint="Choose the page presented to visitors."><Select value={deployForm.response_type} onChange={(event) => setDeployForm((current) => ({ ...current, response_type: event.target.value }))}><option value="apache">Apache default page</option><option value="nginx">Nginx welcome page</option><option value="custom">Generic application</option></Select></Field>}<details><summary>Advanced configuration</summary><p>Runtime changes replace the listener safely. Network policy and port publishing remain controlled by the platform environment.</p></details></div>}
-        {wizardStep === 2 && <div className="preflight-review"><div className={`preflight-result ${preflightReady ? 'preflight-result--pass' : 'preflight-result--fail'}`}><strong>{preflightReady ? 'Preflight passed' : 'Correct the items below'}</strong><span>{preflightReady ? 'Capacity, listener, protocol, and configuration checks are ready.' : Object.values(formErrors).find(Boolean) || 'Capacity information could not be verified.'}</span></div><dl><div><dt>Protocol</dt><dd>{assetType(deployForm.type).label} / {assetType(deployForm.type).transport}</dd></div><div><dt>Listener</dt><dd>{deployForm.host}:{deployForm.port}</dd></div><div><dt>Template</dt><dd>{assetType(deployForm.type).template}</dd></div><div><dt>Capacity</dt><dd>{capacity ? `${capacity.usage.global_assets} of ${capacity.limits.global_assets} slots used` : 'Unavailable'}</dd></div></dl></div>}
-        <div className="wizard-actions"><Button variant="secondary" onClick={() => wizardStep === 0 ? setWizardOpen(false) : setWizardStep((step) => step - 1)} disabled={loading}>{wizardStep === 0 ? 'Cancel' : 'Back'}</Button>{wizardStep < 2 ? <Button onClick={() => setWizardStep((step) => step + 1)} disabled={wizardStep === 1 && Boolean(formErrors.port || formErrors.host || formErrors.conflict)}>Continue</Button> : <Button onClick={deployAsset} disabled={!preflightReady} loading={loading}>Deploy asset</Button>}</div>
+        {wizardStep === 1 && <div className="wizard-fields"><Field label="Listener port" required error={formErrors.port || formErrors.conflict || formErrors.published} hint={`${assetType(deployForm.type).transport} listener, recommended ${assetType(deployForm.type).port}.`}><Input type="number" min="1" max="65535" value={deployForm.port} onChange={(event) => setDeployForm((current) => ({ ...current, port: event.target.value }))} /></Field><Field label="Bind address" required error={formErrors.host} hint="Use 0.0.0.0 to accept traffic on published interfaces."><Input value={deployForm.host} onChange={(event) => setDeployForm((current) => ({ ...current, host: event.target.value }))} /></Field>{deployForm.type === 'http' && <Field label="Web response template" hint="Choose the page presented to visitors."><Select value={deployForm.response_type} onChange={(event) => setDeployForm((current) => ({ ...current, response_type: event.target.value }))}><option value="apache">Apache default page</option><option value="nginx">Nginx welcome page</option><option value="custom">Generic application</option></Select></Field>}<details><summary>Advanced configuration</summary><p>Runtime changes replace the listener safely. Network policy and port publishing remain controlled by the platform environment.</p></details></div>}
+        {wizardStep === 2 && <div className="preflight-review">{deployRefusal ? <div className="preflight-result preflight-result--fail" role="alert"><strong>Deployment refused</strong><span>{deployRefusal}</span></div> : <div className={`preflight-result ${preflightReady ? 'preflight-result--pass' : 'preflight-result--fail'}`}><strong>{preflightReady ? 'Preflight passed' : 'Correct the items below'}</strong><span>{preflightReady ? 'Capacity, listener, protocol, and configuration checks are ready.' : Object.values(formErrors).find(Boolean) || 'Capacity information could not be verified.'}</span></div>}<dl><div><dt>Protocol</dt><dd>{assetType(deployForm.type).label} / {assetType(deployForm.type).transport}</dd></div><div><dt>Listener</dt><dd>{deployForm.host}:{deployForm.port}</dd></div><div><dt>Template</dt><dd>{assetType(deployForm.type).template}</dd></div><div><dt>Capacity</dt><dd>{capacity ? `${capacity.usage.global_assets} of ${capacity.limits.global_assets} slots used` : 'Unavailable'}</dd></div></dl></div>}
+        <div className="wizard-actions"><Button variant="secondary" onClick={() => wizardStep === 0 ? setWizardOpen(false) : setWizardStep((step) => step - 1)} disabled={loading}>{wizardStep === 0 ? 'Cancel' : 'Back'}</Button>{wizardStep < 2 ? <Button onClick={() => setWizardStep((step) => step + 1)} disabled={wizardStep === 1 && Boolean(formErrors.port || formErrors.host || formErrors.conflict || formErrors.published)}>Continue</Button> : <Button onClick={deployAsset} disabled={!preflightReady} loading={loading}>Deploy asset</Button>}</div>
       </Modal>
 
       <Drawer isOpen={Boolean(activeDetails)} onClose={() => setDetailAsset(null)} title="Asset details">
@@ -267,7 +295,7 @@ export default function AssetManager({
       </Drawer>
 
       <Modal isOpen={Boolean(editAsset)} onClose={() => !loading && setEditAsset(null)} title="Edit asset configuration">
-        {editAsset && <form className="wizard-fields" onSubmit={updateAsset}><p className="form-impact">Saving performs a controlled listener replacement. If startup fails, the previous runtime and configuration are restored.</p><Field label="Bind address" required><Input value={editAsset.config.host || ''} onChange={(event) => setEditAsset((current) => ({ ...current, config: { ...current.config, host: event.target.value } }))} /></Field><Field label="Listener port" required><Input type="number" min="1" max="65535" value={editAsset.config.port || ''} onChange={(event) => setEditAsset((current) => ({ ...current, config: { ...current.config, port: event.target.value } }))} /></Field><div className="wizard-actions"><Button variant="secondary" onClick={() => setEditAsset(null)}>Cancel</Button><Button type="submit" loading={loading}>Save and restart</Button></div></form>}
+        {editAsset && <form className="wizard-fields" onSubmit={updateAsset}><p className="form-impact">Saving performs a controlled listener replacement. If startup fails, the previous runtime and configuration are restored.</p><Field label="Bind address" required><Input value={editAsset.config.host || ''} onChange={(event) => setEditAsset((current) => ({ ...current, config: { ...current.config, host: event.target.value } }))} /></Field><Field label="Listener port" required error={editPortError || editRefusal}><Input type="number" min="1" max="65535" value={editAsset.config.port || ''} onChange={(event) => setEditAsset((current) => ({ ...current, config: { ...current.config, port: event.target.value } }))} /></Field><div className="wizard-actions"><Button variant="secondary" onClick={() => setEditAsset(null)}>Cancel</Button><Button type="submit" loading={loading} disabled={Boolean(editPortError)}>Save and restart</Button></div></form>}
       </Modal>
 
       <Modal isOpen={Boolean(confirmation)} onClose={() => !loading && setConfirmation(null)} title={`Confirm ${confirmation?.action || 'action'}`}>

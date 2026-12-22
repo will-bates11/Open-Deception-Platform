@@ -6,6 +6,13 @@ function Modal({ isOpen, onClose, title, children, className = '', initialFocusR
   const dialogRef = useRef(null);
   const restoreFocusRef = useRef(null);
   const titleId = useId();
+  // The latest handler is read through a ref so that a parent re-render, which
+  // passes a new function, does not re-run the effect and move focus away from
+  // the field being typed in.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -17,12 +24,14 @@ function Modal({ isOpen, onClose, title, children, className = '', initialFocusR
 
     const focusableSelectors =
       'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-    const focusable = Array.from(dialog.querySelectorAll(focusableSelectors));
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    // Queried on each use: the content of a dialog changes while it is open.
+    const focusableElements = () => Array.from(dialog.querySelectorAll(focusableSelectors));
 
     function trapFocus(e) {
       if (e.key !== 'Tab') return;
+      const focusable = focusableElements();
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
       if (e.shiftKey) {
         if (document.activeElement === first) {
           e.preventDefault();
@@ -37,12 +46,12 @@ function Modal({ isOpen, onClose, title, children, className = '', initialFocusR
     }
 
     function handleEsc(e) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     }
 
     dialog.addEventListener('keydown', trapFocus);
     document.addEventListener('keydown', handleEsc);
-    (initialFocusRef?.current || first)?.focus();
+    (initialFocusRef?.current || focusableElements()[0])?.focus();
 
     return () => {
       dialog.removeEventListener('keydown', trapFocus);
@@ -50,7 +59,7 @@ function Modal({ isOpen, onClose, title, children, className = '', initialFocusR
       document.body.style.overflow = '';
       restoreFocusRef.current?.focus();
     };
-  }, [initialFocusRef, isOpen, onClose]);
+  }, [initialFocusRef, isOpen]);
 
   if (!isOpen) return null;
 

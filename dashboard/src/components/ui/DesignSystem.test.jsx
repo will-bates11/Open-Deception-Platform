@@ -92,4 +92,27 @@ describe('design system primitives', () => {
     expect(screen.queryByRole('dialog', { name: 'Details' })).not.toBeInTheDocument();
     expect(drawerTrigger).toHaveFocus();
   });
+
+  it.each([
+    ['dialog', Modal],
+    ['drawer', Drawer],
+  ])('keeps focus in a %s field while its parent re-renders on each keystroke', async (_name, Overlay) => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [value, setValue] = useState('');
+      return (
+        <Overlay isOpen onClose={() => {}} title="Edit">
+          <Field label="Port"><Input value={value} onChange={(event) => setValue(event.target.value)} /></Field>
+        </Overlay>
+      );
+    }
+    render(<Harness />);
+
+    const input = screen.getByLabelText('Port');
+    await user.click(input);
+    await user.keyboard('10001');
+
+    expect(input).toHaveValue('10001');
+    expect(input).toHaveFocus();
+  });
 });

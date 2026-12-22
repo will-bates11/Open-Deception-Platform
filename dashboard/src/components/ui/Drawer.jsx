@@ -8,18 +8,27 @@ export default function Drawer({ isOpen, onClose, title, children, side = 'right
   const titleId = useId();
   const drawerRef = useRef(null);
   const restoreFocusRef = useRef(null);
+  // The latest handler is read through a ref so that a parent re-render does
+  // not re-run the effect and move focus back to the first control.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!isOpen) return undefined;
     restoreFocusRef.current = document.activeElement;
     const drawer = drawerRef.current;
-    const focusable = Array.from(drawer?.querySelectorAll(FOCUSABLE) || []);
-    focusable[0]?.focus();
+    // Queried on each use: the content of a drawer changes while it is open.
+    const focusableElements = () => Array.from(drawer?.querySelectorAll(FOCUSABLE) || []);
+    focusableElements()[0]?.focus();
     document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') onClose();
-      if (event.key !== 'Tab' || focusable.length === 0) return;
+      if (event.key === 'Escape') onCloseRef.current();
+      if (event.key !== 'Tab') return;
+      const focusable = focusableElements();
+      if (focusable.length === 0) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -37,7 +46,7 @@ export default function Drawer({ isOpen, onClose, title, children, side = 'right
       document.body.style.overflow = '';
       restoreFocusRef.current?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

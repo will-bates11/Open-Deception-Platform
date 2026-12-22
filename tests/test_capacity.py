@@ -184,3 +184,29 @@ def test_concurrent_deployments_cannot_cross_global_limit(tmp_path, monkeypatch)
     errors = [result for result in results if isinstance(result, CapacityError)]
     assert len(errors) == 1
     assert errors[0].code == "global_limit"
+
+
+def _status_orchestrator(tmp_path, published_ranges):
+    orchestrator = Orchestrator.__new__(Orchestrator)
+    orchestrator.asset_manager = AssetManager(storage_path=str(tmp_path / "assets.json"))
+    orchestrator.capacity_evaluator = _evaluator(_limits())
+    orchestrator._published_port_ranges = published_ranges
+    return orchestrator
+
+
+def test_capacity_status_lists_the_ports_a_bounded_deployment_publishes(tmp_path):
+    orchestrator = _status_orchestrator(tmp_path, {"tcp": (10000, 10009), "udp": (10000, 10009)})
+
+    published = orchestrator.get_capacity_status()["published_ports"]
+
+    assert published["tcp"] == {"defaults": [2121, 2222, 2323, 2525, 3307, 8080], "range": [10000, 10009]}
+    assert published["udp"] == {"defaults": [5353], "range": [10000, 10009]}
+    for protocol, entry in published.items():
+        for port in (*entry["defaults"], *entry["range"]):
+            orchestrator._validate_published_port(port, protocol)
+
+
+def test_capacity_status_reports_unrestricted_ports_as_null(tmp_path):
+    orchestrator = _status_orchestrator(tmp_path, {"tcp": None, "udp": None})
+
+    assert orchestrator.get_capacity_status()["published_ports"] == {"tcp": None, "udp": None}

@@ -8,7 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `GET /capacity` reports the listener ports the deployment accepts in `published_ports`: for each of `tcp` and `udp`, the default service ports and the published range, or `null` when the transport is unrestricted.
 - Release images for `linux/amd64` are published to the GitHub Container Registry as `ghcr.io/will-bates11/open-deception-api` and `ghcr.io/will-bates11/open-deception-dashboard`. The example Kubernetes overlay references the 1.0.0 images by digest, so a cluster deployment no longer has to build them first.
+
+### Fixed
+- Typing in a field of a dialog or drawer no longer moves focus to the close button after the first keystroke. A port could only be entered by pasting it or using the arrow keys, because every keystroke re-ran the focus logic of the dialog.
+- The deployment dialog rejects a port the deployment does not publish in its network step, where it used to report that preflight passed and leave the refusal of the platform on the page behind the dialog. A refusal from the platform now replaces the preflight result inside the dialog.
+- The edit dialog flags a port that another asset uses or that the deployment does not publish before saving, and shows a refusal from the platform inside the dialog.
+- Keyboard focus stays inside a dialog or drawer whose content changed after it opened; the first and last controls were remembered from the moment it opened.
 
 ## [1.0.0] - 2026-12-21
 

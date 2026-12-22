@@ -406,7 +406,30 @@ class Orchestrator:
 
     def get_capacity_status(self, actor: Dict[str, Any] | None = None) -> Dict[str, Any]:
         """Return the same capacity evaluation used by deployment admission."""
-        return self.capacity_evaluator.status(self.asset_manager.assets, actor)
+        status = self.capacity_evaluator.status(self.asset_manager.assets, actor)
+        status["published_ports"] = self._published_ports()
+        return status
+
+    def _published_ports(self) -> Dict[str, Dict[str, Any] | None]:
+        """Describe the listener ports this deployment accepts, per transport.
+
+        ``None`` means the transport is unrestricted. Otherwise a port is
+        accepted when it is a default service port or falls within the range.
+        """
+        published: Dict[str, Dict[str, Any] | None] = {}
+        for protocol, published_range in self._published_port_ranges.items():
+            if published_range is None:
+                published[protocol] = None
+                continue
+            published[protocol] = {
+                "defaults": sorted(
+                    default_port
+                    for asset_type, default_port in self.DEFAULT_PORTS.items()
+                    if self._get_asset_protocol(asset_type) == protocol
+                ),
+                "range": [published_range[0], published_range[1]],
+            }
+        return published
 
     def control_asset(self, asset_id: str, action: str) -> Dict[str, Any]:
         """Apply a runtime lifecycle action and persist the resulting state."""

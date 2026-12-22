@@ -1,12 +1,15 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AssetManager from './AssetManager';
 
 const { apiFetchMock } = vi.hoisted(() => ({ apiFetchMock: vi.fn() }));
-vi.mock('../utils/api', () => ({ apiFetch: apiFetchMock }));
+vi.mock('../utils/api', () => ({
+  apiFetch: apiFetchMock,
+  getApiErrorMessage: (error) => error?.message || 'Unknown error',
+}));
 
 const asset = {
   id: 'asset-1',
@@ -54,6 +57,85 @@ describe('AssetManager interactions', () => {
     });
     expect(await screen.findByText(`Successfully deployed ${type} honeypot`)).toBeVisible();
     expect(onAssetUpdate).toHaveBeenCalledOnce();
+  });
+
+  const bounded = { ...capacity, published_ports: { tcp: { defaults: [2121, 2222, 2323, 2525, 3307, 8080], range: [10000, 10009] }, udp: { defaults: [5353], range: [10000, 10009] } } };
+
+  it('blocks a deployment on a port the deployment does not publish', async () => {
+    const user = userEvent.setup();
+    render(<AssetManager assets={[]} onAssetUpdate={vi.fn()} canManage capacity={bounded} />);
+
+    await user.click(screen.getByRole('button', { name: 'Deploy New Asset' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    const port = screen.getByLabelText(/Listener port/);
+    await user.clear(port);
+    await user.type(port, '1');
+
+    expect(screen.getByText('TCP port 1 is not published by this deployment. Use 2121, 2222, 2323, 2525, 3307, 8080 or a port from 10000 to 10009.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+
+    await user.clear(port);
+    await user.type(port, '10004');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it('replaces the passed preflight with the refusal when the platform rejects a deployment', async () => {
+    const user = userEvent.setup();
+    apiFetchMock.mockRejectedValue(new Error('TCP port 8080 is already in use by another process'));
+    render(<AssetManager assets={[]} onAssetUpdate={vi.fn()} canManage capacity={capacity} />);
+
+    await user.click(screen.getByRole('button', { name: 'Deploy New Asset' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Deploy asset' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(await within(dialog).findByText('Deployment refused')).toBeVisible();
+    expect(within(dialog).getByText('TCP port 8080 is already in use by another process')).toBeVisible();
+    expect(within(dialog).queryByText('Preflight passed')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    const port = screen.getByLabelText(/Listener port/);
+    await user.clear(port);
+    await user.type(port, '8081');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(within(dialog).getByText('Preflight passed')).toBeVisible();
+  });
+
+  it('flags a port conflict and an unpublished port while editing an asset', async () => {
+    const user = userEvent.setup();
+    const other = { id: 'asset-2', type: 'ssh', status: 'running', config: { host: '0.0.0.0', port: 2222 } };
+    render(<AssetManager assets={[asset, other]} onAssetUpdate={vi.fn()} canManage capacity={bounded} />);
+
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const port = screen.getByLabelText(/Listener port/);
+    const save = screen.getByRole('button', { name: 'Save and restart' });
+    expect(save).toBeEnabled();
+
+    await user.clear(port);
+    await user.type(port, '2222');
+    expect(screen.getByText('TCP port 2222 is already used by asset-2. Choose another port.')).toBeVisible();
+    expect(save).toBeDisabled();
+
+    await user.clear(port);
+    await user.type(port, '9000');
+    expect(screen.getByText(/TCP port 9000 is not published by this deployment/)).toBeVisible();
+    expect(save).toBeDisabled();
+    expect(apiFetchMock).not.toHaveBeenCalled();
+  });
+
+  it('shows a rejected configuration change inside the edit dialog', async () => {
+    const user = userEvent.setup();
+    apiFetchMock.mockRejectedValue(new Error('TCP port 8090 is already in use by another process'));
+    render(<AssetManager assets={[asset]} onAssetUpdate={vi.fn()} canManage capacity={capacity} />);
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const port = screen.getByLabelText(/Listener port/);
+    await user.clear(port);
+    await user.type(port, '8090');
+    await user.click(screen.getByRole('button', { name: 'Save and restart' }));
+
+    expect(await within(screen.getByRole('dialog')).findByText('TCP port 8090 is already in use by another process')).toBeVisible();
   });
 
   it('requires confirmation before removing an asset', async () => {

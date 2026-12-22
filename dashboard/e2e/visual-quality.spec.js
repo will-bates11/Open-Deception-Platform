@@ -16,6 +16,15 @@ const routeHeadings = {
   '/design-system': 'Design System',
 };
 
+// Chromium 161, shipped with Playwright 1.66, switches forced-colors emulation
+// off while it captures a full-page screenshot. The page is captured through a
+// viewport as tall as the document instead, which keeps the emulation active.
+const expectForcedColorsScreenshot = async (page, name) => {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width: page.viewportSize().width, height });
+  await expect(page).toHaveScreenshot(name);
+};
+
 const waitForPopulatedRoute = async (page, path) => {
   await expect(page.getByRole('heading', { name: routeHeadings[path], exact: true })).toBeVisible();
   if (path === '/') {
@@ -361,7 +370,7 @@ test.describe('accessibility media readiness', () => {
     await installQualityFixture(page);
     await page.goto('/assets');
     await expect(page.locator('.asset-card')).toHaveCount(7);
-    await expect(page).toHaveScreenshot('forced-colors-assets.png', { fullPage: true });
+    await expectForcedColorsScreenshot(page, 'forced-colors-assets.png');
   });
 
   test('forced colors preserve the design system hierarchy', async ({ page }) => {
@@ -369,7 +378,7 @@ test.describe('accessibility media readiness', () => {
     await installQualityFixture(page);
     await page.goto('/design-system');
     await expect(page.getByRole('heading', { name: 'Design System', exact: true })).toBeVisible();
-    await expect(page).toHaveScreenshot('forced-colors-design-system.png', { fullPage: true });
+    await expectForcedColorsScreenshot(page, 'forced-colors-design-system.png');
   });
 });
 

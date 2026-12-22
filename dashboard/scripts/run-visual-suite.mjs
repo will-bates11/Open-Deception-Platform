@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const PLAYWRIGHT_VERSION = '1.61.1';
+const PLAYWRIGHT_VERSION = '1.66.1';
 const IMAGE =
   `mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble` +
-  '@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48';
+  '@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 

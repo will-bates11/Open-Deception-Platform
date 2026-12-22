@@ -10,7 +10,8 @@ import Button from '../ui/Button';
 import DataState from '../ui/DataState';
 import { Switch } from '../ui/FormControls';
 
-const PLUGIN_LABELS = { siem_connector: 'SIEM webhook' };
+const PLUGIN_LABELS = { siem_connector: 'SIEM webhook', syslog_forwarder: 'Syslog' };
+const FORMAT_LABELS = { json: 'JSON', cef: 'CEF' };
 const label = (name) => PLUGIN_LABELS[name] || String(name).replaceAll('_', ' ');
 
 function PluginStatus({ status }) {
@@ -18,9 +19,12 @@ function PluginStatus({ status }) {
   return (
     <dl className="admin-facts">
       <div><dt>Destination</dt><dd>{status.configured ? <code>{status.target}</code> : 'Not configured'}</dd></div>
-      {status.configured && <div><dt>Shared secret</dt><dd>{status.secret_configured ? 'Configured, value not shown' : 'Not configured'}</dd></div>}
+      {status.configuration_error && <div><dt>Configuration</dt><dd>{status.configuration_error}</dd></div>}
+      {status.configured && status.format && <div><dt>Format</dt><dd>{FORMAT_LABELS[status.format] || status.format}</dd></div>}
+      {status.configured && 'secret_configured' in status && <div><dt>Shared secret</dt><dd>{status.secret_configured ? 'Configured, value not shown' : 'Not configured'}</dd></div>}
       {status.configured && <div><dt>Last delivery</dt><dd>{status.last_success_at ? formatDateTime(status.last_success_at) : 'None since the API started'}</dd></div>}
       {status.last_failure_at && <div><dt>Last failure</dt><dd>{formatDateTime(status.last_failure_at)}: {status.last_error}</dd></div>}
+      {status.undelivered > 0 && <div><dt>Not delivered</dt><dd>{status.undelivered} since the API started</dd></div>}
     </dl>
   );
 }
@@ -169,7 +173,7 @@ export default function IntegrationsSection({ role }) {
           })}
         </div>
       )}
-      <p className="admin-note">Destinations and secrets are set through the environment of the deployment (<code>SIEM_WEBHOOK_URL</code>, <code>SIEM_WEBHOOK_SECRET</code>) and cannot be changed here. Administrative actions are written to the application log; a history of them is not available in the dashboard.</p>
+      <p className="admin-note">Destinations and secrets are set through the environment of the deployment (<code>SIEM_WEBHOOK_URL</code>, <code>SIEM_WEBHOOK_SECRET</code>, <code>SIEM_SYSLOG_HOST</code>) and cannot be changed here. Administrative actions are written to the application log; a history of them is not available in the dashboard.</p>
     </div>
   );
 }

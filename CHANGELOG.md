@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- A syslog plugin forwards events as RFC 5424 messages over UDP, TCP, or TLS, with the event as JSON or as a CEF line. It is configured with `SIEM_SYSLOG_HOST`, `SIEM_SYSLOG_PORT`, `SIEM_SYSLOG_PROTOCOL`, `SIEM_SYSLOG_FORMAT`, and `SIEM_SYSLOG_CA_FILE`, reports its state and undelivered events in the Integrations section, and supports the connection test. `docs/event-schema.md` describes the message layout and the CEF fields.
 - Compose maps each built-in TCP listener from a configurable host port: `HONEYPOT_FTP_HOST_PORT`, `HONEYPOT_SSH_HOST_PORT`, `HONEYPOT_TELNET_HOST_PORT`, `HONEYPOT_SMTP_HOST_PORT`, `HONEYPOT_MYSQL_HOST_PORT`, and `HONEYPOT_HTTP_HOST_PORT`. The defaults are unchanged. Setting them to 21, 22, 23, 25, 3306, and 80 receives traffic on the standard ports, as `docs/networking.md` describes.
 - `GET /system/status` and the platform health section report a `client_addresses` dependency. It is degraded when every event of the past 24 hours came from the default gateway of the API container, which is what a host that replaces client addresses, such as Docker Desktop, produces.
 - `docs/networking.md` states for each host platform whether client addresses reach the listeners, which of those results were verified, and how to check a deployment. The README and `SETUP.md` say that Docker Desktop is for evaluation.

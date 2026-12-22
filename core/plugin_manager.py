@@ -120,6 +120,16 @@ class PluginManager:
                 f"SIEM_WEBHOOK_URL is set but the SIEM plugin is not loaded from {self.plugin_dir}; "
                 "events are not being forwarded"
             )
+        if os.getenv("SIEM_SYSLOG_HOST") and "syslog_forwarder" not in self.plugins:
+            warnings.append(
+                f"SIEM_SYSLOG_HOST is set but the syslog plugin is not loaded from {self.plugin_dir}; "
+                "events are not being forwarded"
+            )
+        for plugin in self.plugins.values():
+            # A plugin that loaded but cannot use its settings says so itself.
+            error = getattr(plugin, "configuration_error", None)
+            if error:
+                warnings.append(str(error))
         return warnings
 
     def _apply_saved_state(self) -> None:

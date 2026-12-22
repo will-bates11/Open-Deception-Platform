@@ -502,7 +502,7 @@ groups:
 
 Plugins live in the `plugins/` directory and are loaded automatically at startup. Each plugin extends `core.plugin_manager.Plugin`. Two optional methods feed the Integrations section of the dashboard: `describe()` returns the plugin's status (never a credential), and `test_connection()` checks the external system it delivers to and returns `target`, `ok`, `detail`, and `tested_at`.
 
-The bundled `siem_integration` plugin forwards events to a webhook endpoint (Splunk HEC, Elastic, or any HTTP receiver). Configure it via environment variables:
+The bundled `siem_integration` plugins forward events to a SIEM in two ways. The webhook plugin posts each event as JSON to any HTTP receiver that accepts a JSON body. It sends an optional shared secret in the `X-Webhook-Secret` header and no other credential, so a receiver that requires its own `Authorization` header needs a collector in between. Configure it via environment variables:
 
 ```bash
 SIEM_WEBHOOK_URL=https://your-siem/collector
@@ -510,6 +510,16 @@ SIEM_WEBHOOK_SECRET=your-shared-secret
 ```
 
 The plugin reports its destination as scheme, host, and port only, because webhook addresses often carry a token in the path or query string. `POST /plugins/siem_connector/test` sends one marked test event to the configured webhook and returns the outcome; the request cannot name a different destination.
+
+The syslog plugin sends each event as an RFC 5424 message over UDP, TCP, or TLS, with the event as JSON or as a CEF line:
+
+```bash
+SIEM_SYSLOG_HOST=logs.example.com
+SIEM_SYSLOG_PROTOCOL=tls
+SIEM_SYSLOG_FORMAT=cef
+```
+
+[Syslog forwarding](docs/event-schema.md#syslog-forwarding) describes the message layout, the CEF fields, and how delivery failures are handled. Both plugins can run at the same time.
 
 Enable or disable plugins via the API:
 

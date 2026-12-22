@@ -318,6 +318,42 @@ describe('SettingsPage administration workspace', () => {
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
 
+    it('shows the syslog receiver, its format, and what could not be delivered', async () => {
+      const syslog = {
+        name: 'syslog_forwarder',
+        version: '1.0.0',
+        enabled: true,
+        supports_test: true,
+        status: { configured: true, target: 'tls://logs.example.net:6514', format: 'cef', configuration_error: null, last_success_at: null, last_failure_at: '2026-07-03T09:00:00+00:00', last_error: 'The receiver did not answer in time', undelivered: 12 },
+      };
+      apiFetchMock.mockImplementation(() => Promise.resolve({ data: { ...plugins.data, plugins: [...plugins.data.plugins, syslog] } }));
+      renderPage({ entry: '/settings?section=integrations' });
+
+      const plugin = await screen.findByRole('region', { name: 'Syslog' });
+      expect(plugin).toHaveTextContent('Destinationtls://logs.example.net:6514');
+      expect(plugin).toHaveTextContent('FormatCEF');
+      expect(plugin).toHaveTextContent('The receiver did not answer in time');
+      expect(plugin).toHaveTextContent('Not delivered12 since the API started');
+      expect(plugin).not.toHaveTextContent('Shared secret');
+      expect(screen.getByRole('region', { name: 'SIEM webhook' })).toHaveTextContent('Shared secretConfigured, value not shown');
+    });
+
+    it('explains why syslog forwarding is off when its settings cannot be used', async () => {
+      const syslog = {
+        name: 'syslog_forwarder',
+        version: '1.0.0',
+        enabled: true,
+        supports_test: true,
+        status: { configured: false, target: null, format: null, configuration_error: 'Syslog forwarding is off: SIEM_SYSLOG_PROTOCOL must be udp, tcp, or tls', last_success_at: null, last_failure_at: null, last_error: null, undelivered: 0 },
+      };
+      apiFetchMock.mockImplementation(() => Promise.resolve({ data: { ...plugins.data, plugins: [syslog] } }));
+      renderPage({ entry: '/settings?section=integrations' });
+
+      const plugin = await screen.findByRole('region', { name: 'Syslog' });
+      expect(plugin).toHaveTextContent('DestinationNot configured');
+      expect(plugin).toHaveTextContent('SIEM_SYSLOG_PROTOCOL must be udp, tcp, or tls');
+    });
+
     it('enables and disables a plugin and reports the result', async () => {
       const user = userEvent.setup();
       renderPage({ entry: '/settings?section=integrations' });

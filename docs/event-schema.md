@@ -18,6 +18,56 @@ The normalizer accepts legacy payload shapes including `data.ip`, `data.source_i
 
 Proxy headers are ignored by default. Set `EVENT_TRUSTED_PROXY_CIDRS` to a comma-separated list of explicit proxy IP addresses or networks. Only events whose direct peer is trusted may derive `source_ip` from `Forwarded` or `X-Forwarded-For`. The proxy chain is evaluated from the nearest hop toward the original client, and untrusted supplied hops are never skipped.
 
+## Syslog forwarding
+
+Setting `SIEM_SYSLOG_HOST` makes the bundled syslog plugin send every event, and every asset deployment and removal, to a syslog receiver. Messages follow RFC 5424:
+
+```text
+<132>1 2026-12-21T21:30:00.123Z sensor-1 open-deception 17 ssh_auth_attempt - {id:42,timestamp:2026-12-21T21:30:00.123456+00:00,protocol:ssh,...}
+```
+
+| Part | Value |
+| --- | --- |
+| Priority | Facility `local0` (16) with a severity from the event: `low` is informational (6), `medium` is warning (4), `high` is error (3), and `critical` is critical (2) |
+| Timestamp | The event time in UTC with milliseconds |
+| Host name | The host name of the API process, which in a container is the container ID unless a host name is set |
+| Application | `open-deception` |
+| Message ID | The `event_type` |
+| Structured data | None (`-`) |
+| Message | The event as one line of JSON, or a CEF line |
+
+**Transports.** `SIEM_SYSLOG_PROTOCOL` selects the transport:
+
+- `tcp` (default, port 514): one message per line.
+- `tls` (port 6514): octet counting, as RFC 5425 requires. The certificate of the receiver is always verified, against the system trust store or the bundle in `SIEM_SYSLOG_CA_FILE`. Client certificates are not supported.
+- `udp` (port 514): one message per datagram. Nothing confirms that a datagram arrived, a host name that resolves to several addresses uses the first one, and an event larger than a datagram is not sent. Use TCP or TLS when every event matters.
+
+**JSON.** With `SIEM_SYSLOG_FORMAT=json`, the message is the canonical event above, including `data`. Asset deployments and removals are sent as `asset_deployed` and `asset_removed` with `asset_id` and `asset_type`.
+
+**CEF.** With `SIEM_SYSLOG_FORMAT=cef`, the message is an ArcSight Common Event Format line:
+
+```text
+CEF:0|Open Deception Platform|open-deception-platform|1.0.0|ssh_auth_attempt|ssh auth attempt|5|rt=1797888600123 src=203.0.113.7 spt=50123 app=ssh deviceExternalId=asset-1 externalId=42 suser=root cs1Label=sessionId cs1=session-9
+```
+
+| CEF field | Source |
+| --- | --- |
+| Signature ID and name | `event_type` |
+| Severity | `low` 3, `medium` 5, `high` 8, `critical` 10 |
+| `rt` | `timestamp` in milliseconds since the epoch |
+| `src`, `spt` | `source_ip`, `source_port` |
+| `app` | `protocol` |
+| `deviceExternalId` | The ID of the asset that produced the event |
+| `externalId` | The event ID |
+| `suser` | `data.username`, when the event has one |
+| `cs1` with `cs1Label=sessionId` | `session_id` |
+
+A field is left out when the event has no value for it. The CEF line carries only these fields: the rest of `data`, including captured passwords, is not sent. Use the JSON format when the receiver needs the whole event.
+
+**Delivery.** Events are sent in order from the plugin delivery queue over one connection that is reopened when the receiver closes it. When a message cannot be sent, the failure is logged and shown under **Settings**, **Integrations**, and events are discarded for 30 seconds before the next attempt, so that a receiver that is down does not stall the queue. Discarded events are counted as not delivered; they remain in the event store. `POST /plugins/syslog_forwarder/test` sends one `connection_test` message.
+
+Delivery was verified against syslog-ng over UDP, TCP, and TLS in both formats.
+
 ## Storage and query performance
 
 ### Write path

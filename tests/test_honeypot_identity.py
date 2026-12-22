@@ -1,5 +1,6 @@
 """Default honeypot responses must not identify the platform and must be self-consistent."""
 
+import os
 from unittest.mock import MagicMock
 
 import paramiko
@@ -174,6 +175,17 @@ def test_dns_answer_addresses_are_configurable_and_not_loopback():
     assert (invalid.answer_address, invalid.answer_address_v6) == ("10.20.30.40", "fd00:10:20:30::40")
 
 
+def _assert_private(key_file):
+    """Check that only the owner can read a key file.
+
+    Windows has no group and other permission bits: a file there is protected by
+    the access control list it inherits from its directory, which the mode does
+    not show, so the check applies to POSIX systems only.
+    """
+    if os.name == "posix":
+        assert key_file.stat().st_mode & 0o077 == 0, f"{key_file} must be private"
+
+
 def _fingerprints(honeypot):
     return [key.get_fingerprint() for key in honeypot._host_keys]
 
@@ -194,7 +206,7 @@ def test_ssh_host_keys_are_stable_across_restarts_of_the_same_asset(tmp_path):
         "ssh_host_rsa_asset-1.key",
     ]
     for key_file in tmp_path.iterdir():
-        assert key_file.stat().st_mode & 0o077 == 0, f"{key_file} must be private"
+        _assert_private(key_file)
 
 
 def test_ssh_without_state_directory_uses_ephemeral_keys():
@@ -224,7 +236,7 @@ def test_corrupt_ed25519_host_key_is_replaced_and_then_stable(tmp_path):
     assert len(replaced._host_keys) == 3
     assert _fingerprints(replaced) != original
     assert _fingerprints(SSHHoneypot(config)) == _fingerprints(replaced)
-    assert key_file.stat().st_mode & 0o077 == 0
+    _assert_private(key_file)
 
 
 def test_ssh_runs_without_an_ed25519_key_when_one_cannot_be_created(monkeypatch):

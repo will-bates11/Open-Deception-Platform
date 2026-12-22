@@ -229,7 +229,7 @@ const CredentialTable = ({ timeFrom, compact = false, onViewAll }) => {
                     <td className="credential-cell">{cred.username || '-'}</td>
                     <td className="credential-cell">{cred.password || '-'}</td>
                     <td>{cred.count || 0}</td>
-                    <td>{cred.protocols ? cred.protocols.join(', ') : '-'}</td>
+                    <td className="data-table__wrap">{cred.protocols ? cred.protocols.join(', ') : '-'}</td>
                   </tr>
                 ))}
               </tbody>

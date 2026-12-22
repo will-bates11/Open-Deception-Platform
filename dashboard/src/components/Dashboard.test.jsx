@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -88,5 +88,18 @@ describe('Dashboard data requests', () => {
 
     expect(requested('/analytics/sources')).toHaveLength(1);
     expect(requested('/analytics/sources')[0]).toMatch(/time_from=\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('links each high-priority event and the high-severity total to the matching alert view', async () => {
+    const event = { id: 42, event_type: 'brute_force_detected', source_ip: '203.0.113.7', protocol: 'ssh', timestamp: '2026-07-15T17:30:00Z' };
+    apiFetchMock.mockImplementation((path) => {
+      if (path.startsWith('/dashboard/activity')) return Promise.resolve({ ...activity, data: { ...activity.data, recent_high: [event] } });
+      return analytics(path) || pending();
+    });
+
+    render(<MemoryRouter><Dashboard role="admin" /></MemoryRouter>);
+
+    expect(await screen.findByRole('link', { name: /Brute Force Detected/ })).toHaveAttribute('href', '/alerts?event=42');
+    expect(screen.getByRole('link', { name: /High-severity activity/ })).toHaveAttribute('href', '/alerts?severity=high');
   });
 });

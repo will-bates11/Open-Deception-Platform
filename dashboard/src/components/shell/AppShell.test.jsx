@@ -63,6 +63,21 @@ describe('AppShell', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/assets');
   });
 
+  it('starts each search with an empty query', async () => {
+    const user = userEvent.setup();
+    renderShell('/');
+
+    await user.keyboard('{Control>}k{/Control}');
+    await user.type(screen.getByRole('textbox', { name: 'Search routes' }), 'zzzz');
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Search the platform' })).not.toBeInTheDocument();
+
+    await user.keyboard('{Control>}k{/Control}');
+    expect(screen.getByRole('textbox', { name: 'Search routes' })).toHaveValue('');
+    expect(screen.getAllByRole('option').length).toBeGreaterThan(1);
+  });
+
   it('closes mobile navigation with Escape and restores trigger focus', async () => {
     const user = userEvent.setup();
     renderShell();

@@ -224,9 +224,13 @@ function Shell({ children, onLogout, role, session }) {
     };
   }, [userOpen]);
 
-  const selectCommand = (path) => {
+  const closeCommand = () => {
     setCommandOpen(false);
     setQuery('');
+  };
+
+  const selectCommand = (path) => {
+    closeCommand();
     navigate(path);
   };
 
@@ -351,7 +355,7 @@ function Shell({ children, onLogout, role, session }) {
         <div className="shell-page-content">{children}</div>
       </main>
 
-      <Modal isOpen={commandOpen} onClose={() => setCommandOpen(false)} title="Search the platform" className="command-palette" initialFocusRef={commandInputRef}>
+      <Modal isOpen={commandOpen} onClose={closeCommand} title="Search the platform" className="command-palette" initialFocusRef={commandInputRef}>
         <label className="command-palette__search">
           <Search aria-hidden="true" />
           <span className="sr-only">Search routes</span>

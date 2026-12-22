@@ -238,7 +238,7 @@ const SourceIPTable = ({ timeFrom, compact = false, onViewAll }) => {
                     >
                       <td className="ip-cell">{source.ip || source.source_ip || '-'}</td>
                       <td className={isBruteForce ? 'count-warning' : ''}>{eventCount}</td>
-                      <td>{source.protocols ? source.protocols.join(', ') : '-'}</td>
+                      <td className="data-table__wrap">{source.protocols ? source.protocols.join(', ') : '-'}</td>
                       <td className="time-cell">
                         {formatDateTime(source.last_seen, '-')}
                       </td>

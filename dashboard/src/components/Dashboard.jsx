@@ -132,7 +132,7 @@ function RecentHighActivity({ events }) {
         <ol className="critical-list">
           {events.map((event, index) => (
             <li key={event.id || `${event.timestamp}-${index}`}>
-              <Link to="/alerts">
+              <Link to={event.id ? `/alerts?event=${event.id}` : '/alerts'}>
                 <span className="critical-list__marker" aria-hidden="true"><ShieldAlert /></span>
                 <span className="critical-list__content"><strong>{formatLabel(event.event_type)}</strong><small>{event.source_ip || 'Unknown source'} · {(event.protocol || event.honeypot_type || 'unknown').toUpperCase()}</small></span>
                 <time dateTime={event.timestamp}>{formatTime(event.timestamp)}</time>
@@ -256,7 +256,7 @@ export default function Dashboard({ role }) {
       <section className="overview-metrics" aria-label="Operational overview">
         <MetricCard icon={ServerCog} label="Active deception assets" value={summary ? `${summary.running_assets}/${summary.total_assets}` : 'Unavailable'} context={summary ? `${summary.unhealthy_assets} unhealthy, ${summary.stopped_assets} stopped` : 'Coverage summary unavailable'} to="/assets" tone={coverageTone} testId="running-assets" />
         <MetricCard icon={Activity} label={`Events, ${selectedRange.rangeLabel.toLowerCase()}`} value={formatNumber(activity?.total_events)} context="All captured activity in the exact selected range" to="/alerts" trend={eventTrend} testId="range-events" />
-        <MetricCard icon={ShieldAlert} label="High-severity activity" value={formatNumber(activity?.severity_counts?.high)} context="Events classified for immediate review" to="/alerts" trend={highTrend} tone={activity?.severity_counts?.high > 0 ? 'danger' : 'success'} testId="high-severity-events" />
+        <MetricCard icon={ShieldAlert} label="High-severity activity" value={formatNumber(activity?.severity_counts?.high)} context="Events classified for immediate review" to="/alerts?severity=high" trend={highTrend} tone={activity?.severity_counts?.high > 0 ? 'danger' : 'success'} testId="high-severity-events" />
         <MetricCard icon={UsersRound} label="Unique attacker sources" value={formatNumber(activity?.unique_sources)} context="Distinct source addresses observed" to="/alerts" testId="unique-sources" />
       </section>
 

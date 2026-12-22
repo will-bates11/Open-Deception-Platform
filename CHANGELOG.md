@@ -86,6 +86,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- The navigation menu button no longer appears on desktop widths, where it opened nothing. It is shown only on narrow screens, where it opens the navigation panel.
+- The protocol list in the top sources and top credentials tables wraps, so the last seen time is no longer pushed out of view on the overview.
+- The search dialog starts empty each time it opens. It used to keep the previous query, so reopening it after a search with no match showed no destinations.
+- On the overview, each high-priority event opens that event in the alert queue and the high-severity total opens the queue filtered to high severity. Both used to open the unfiltered queue.
 - `/docs` and `/redoc` no longer render blank in a browser without internet access. They show a notice that points to `/openapi.json`, and both pages carry a Content Security Policy that allows only the CDN their viewer loads from.
 - DNS queries of type ANY are answered with address, name server, and mail records and recorded as `dns_query` events. They used to get SERVFAIL and leave no event. Queries of unknown types are recorded as well.
 - DNS tunnel detection ignores service labels that begin with an underscore, so Active Directory lookups such as `_ldap._tcp.dc._msdcs.corp.example` are no longer flagged.

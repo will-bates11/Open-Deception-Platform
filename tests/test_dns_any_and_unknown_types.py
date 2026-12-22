@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from honeypots.base import HoneypotStartError
 from honeypots.dns_honeypot.app import DNSHoneypot, _detect_tunneling
 
 ANY = 255
@@ -75,10 +76,22 @@ def _of_type(events, event_type):
 @pytest.fixture
 def honeypot():
     events = []
-    port = _free_port()
-    instance = DNSHoneypot({"id": "dns-types", "type": "dns", "port": port, "tcp": True}, event_callback=events.append)
-    instance.start()
+    # A port can be taken between the probe and the listener binding it, so a
+    # failed start is retried on another port.
+    for attempt in range(5):
+        port = _free_port()
+        instance = DNSHoneypot(
+            {"id": "dns-types", "type": "dns", "port": port, "tcp": True}, event_callback=events.append
+        )
+        try:
+            instance.start()
+            break
+        except HoneypotStartError:
+            instance.stop()
+            if attempt == 4:
+                raise
     time.sleep(0.2)
+    events.clear()
     yield port, events
     instance.stop()
 

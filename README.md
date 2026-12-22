@@ -2,7 +2,7 @@
 
 A self-hosted framework for deploying, managing, and monitoring honeypots. Capture attacker behaviour across 7 protocol types, stream real-time alerts, and visualise attack patterns through a built-in dashboard.
 
-![Dashboard overview showing deception coverage, activity metrics, and high-priority events](docs/images/dashboard-overview.png)
+![Overview for the past hour: seven running assets, 47,863 events from 36 sources, and an activity trend with a steady trickle and one spike](docs/images/overview-1h.png)
 
 ---
 
@@ -426,53 +426,41 @@ The refresh interval in Settings (10, 30, or 60 seconds) applies to every view t
 
 ### Screenshots
 
-These were captured from a running Docker Compose stack with all seven honeypot types deployed. The events are real: scripted clients connected to each listener from the host and from several containers and behaved like common scanners and brute-force tools, so every address shown is a private Docker network address and every credential is a test value.
-
-#### Sign-in
+These were captured from a running Docker Compose stack with all seven honeypot types deployed. The events are real: for about thirty minutes, scripted clients in 36 containers connected to every listener and behaved like common scanners and brute-force tools, at a steady rate with one burst in the middle. Every address shown is a private Docker network address and every credential is a test value.
 
 ![Sign-in page with username and password fields](docs/images/sign-in.png)
 
-#### Overview
+![Overview for the past hour: seven running assets, 47,863 events from 36 sources, and an activity trend with a steady trickle and one spike](docs/images/overview-1h.png)
 
-![Dashboard overview with asset coverage, activity trend, severity and protocol breakdowns, and attacker intelligence](docs/images/dashboard-overview.png)
+![Overview in the dark theme](docs/images/overview-dark.png)
 
-![The same overview in the dark theme](docs/images/dashboard-overview-dark.png)
+![Asset list with seven running honeypots, their listeners, and event counts](docs/images/assets.png)
 
-#### Asset operations
+![Topology view of the platform and its seven listeners](docs/images/assets-topology.png)
 
-![Asset management workspace showing deployment readiness, per-asset event counts, and lifecycle controls](docs/images/asset-operations.png)
+![Deployment dialog, step one: choosing one of seven protocols](docs/images/deploy-protocol.png)
 
-![Topology view showing the platform and its seven running listeners with their ports](docs/images/asset-topology.png)
+![Asset details with runtime configuration and recent traffic](docs/images/asset-inspect.png)
 
-![Deployment dialog on its first step, choosing one of the seven protocols](docs/images/asset-deploy.png)
+![Alert queue with totals, search, and filters for severity, protocol, time range, and sort](docs/images/alerts.png)
 
-#### Alert investigation
+![Alert queue in the dark theme](docs/images/alerts-dark.png)
 
-![Alert queue with event totals, search, and severity, protocol, time range, and sort filters](docs/images/alert-queue.png)
+![Investigation detail for an FTP sign-in attempt: normalized evidence, correlation pivots, and the masked captured password](docs/images/detail-summary.png)
 
-![Dark theme alert queue](docs/images/alert-investigation.png)
+![Timeline tab listing the events of the same session in order](docs/images/detail-timeline.png)
 
-#### Investigation detail
+![Preferences: theme, density, time zone, refresh interval, and changing your own password](docs/images/settings-preferences.png)
 
-![Investigation detail for a MySQL attack showing normalized evidence, correlation pivots, and the masked captured password](docs/images/investigation-detail.png)
+![Platform health: API connection, dependencies, event storage, monitoring, and deployment capacity](docs/images/settings-health.png)
 
-#### Settings and administration
+![Integrations: delivery counters and the SIEM webhook](docs/images/settings-integrations.png)
 
-![Preferences section with theme, density, and refresh interval](docs/images/settings-preferences.png)
+![Accounts: the account list, the form for a new account, and the session policy](docs/images/settings-accounts.png)
 
-![Platform health section showing the API connection, dependencies, event storage, monitoring, and deployment capacity](docs/images/settings-platform-health.png)
+![Search dialog listing every destination](docs/images/search.png)
 
-![Integrations section showing delivery counters and the SIEM webhook](docs/images/administration-integrations.png)
-
-![Accounts section listing accounts with role and state, the form for a new account, and the session policy](docs/images/administration-accounts.png)
-
-#### Search
-
-![Search dialog opened over the overview, listing the pages it can jump to](docs/images/command-palette.png)
-
-The dashboard uses an HTTP-only session cookie and never receives its JWT in browser JavaScript. The CLI uses the explicit `/auth/token` API-client flow. Logout stores only the token identifier in the shared database until its natural expiry, so revocation survives API restarts and is enforced by every replica using that database.
-
----
+<img src="docs/images/mobile-overview.png" alt="Overview at 390 pixels wide" width="390">
 
 ## Monitoring and Alerting
 

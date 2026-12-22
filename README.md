@@ -426,29 +426,49 @@ The refresh interval in Settings (10, 30, or 60 seconds) applies to every view t
 
 ### Screenshots
 
-The images below are the reviewed visual baselines of the dashboard, rendered from fixed test data.
+These were captured from a running Docker Compose stack with all seven honeypot types deployed. The events are real: scripted clients connected to each listener from the host and from several containers and behaved like common scanners and brute-force tools, so every address shown is a private Docker network address and every credential is a test value.
+
+#### Sign-in
+
+![Sign-in page with username and password fields](docs/images/sign-in.png)
 
 #### Overview
 
 ![Dashboard overview with asset coverage, activity trend, severity and protocol breakdowns, and attacker intelligence](docs/images/dashboard-overview.png)
 
+![The same overview in the dark theme](docs/images/dashboard-overview-dark.png)
+
 #### Asset operations
 
 ![Asset management workspace showing deployment readiness, per-asset event counts, and lifecycle controls](docs/images/asset-operations.png)
 
+![Topology view showing the platform and its seven running listeners with their ports](docs/images/asset-topology.png)
+
+![Deployment dialog on its first step, choosing one of the seven protocols](docs/images/asset-deploy.png)
+
 #### Alert investigation
 
-![Dark theme alert investigation queue with search, severity, protocol, time range, and sort filters and the live stream state](docs/images/alert-investigation.png)
+![Alert queue with event totals, search, and severity, protocol, time range, and sort filters](docs/images/alert-queue.png)
+
+![Dark theme alert queue](docs/images/alert-investigation.png)
 
 #### Investigation detail
 
-![Investigation detail showing normalized evidence, correlation pivots, and role-based credential protection](docs/images/investigation-detail.png)
+![Investigation detail for a MySQL attack showing normalized evidence, correlation pivots, and the masked captured password](docs/images/investigation-detail.png)
 
-#### Administration
+#### Settings and administration
 
-![Integrations section showing delivery counters and the SIEM webhook with its masked destination and test action](docs/images/administration-integrations.png)
+![Preferences section with theme, density, and refresh interval](docs/images/settings-preferences.png)
+
+![Platform health section showing the API connection, dependencies, event storage, monitoring, and deployment capacity](docs/images/settings-platform-health.png)
+
+![Integrations section showing delivery counters and the SIEM webhook](docs/images/administration-integrations.png)
 
 ![Accounts section listing accounts with role and state, the form for a new account, and the session policy](docs/images/administration-accounts.png)
+
+#### Search
+
+![Search dialog opened over the overview, listing the pages it can jump to](docs/images/command-palette.png)
 
 The dashboard uses an HTTP-only session cookie and never receives its JWT in browser JavaScript. The CLI uses the explicit `/auth/token` API-client flow. Logout stores only the token identifier in the shared database until its natural expiry, so revocation survives API restarts and is enforced by every replica using that database.
 

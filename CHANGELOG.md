@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-21
+
 ### Removed
 - Python 3.11 support. The lockfiles are compiled for Python 3.15 and the supported versions are Python 3.12 and 3.15.
 - The `mysql_connection`, `smtp_connection`, and `telnet_connection` events and their `_connection_lost` counterparts. They duplicated `connection_started` and `connection_closed`, which every protocol emits once per connection. The SMTP envelope that `smtp_connection_lost` carried is now part of `connection_closed`. Integrations that matched the removed names should match `connection_started` or `connection_closed` together with the `protocol` field
@@ -14,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
+- SQLite-backed event persistence in the EventBus with time-range and source IP filtering
+- Per-connection session ID generation and session tracking across all honeypot types
+- Brute force detection module: cross-protocol auth failure tracking with configurable thresholds and alerting
+- Analytics API endpoints: `/analytics/credentials`, `/analytics/sources`, `/analytics/sessions`
+- `time_from` query parameter on all analytics endpoints for time-range filtering
+- Full-stack dashboard analytics panel with time-range selector (1 h, 6 h, 24 h, 7 d, 30 d)
+- Source IP and credential attempt tables on the dashboard
+- Comprehensive project documentation: README, SETUP, architecture reference, CHANGELOG, and design notes
 - The Telnet, SMTP, MySQL, and DNS honeypots record `honeypot_started` and `honeypot_stopped`, as HTTP, SSH, and FTP already did, so the event history shows when every listener came up and went down.
 - Accessibility is checked against WCAG 2.2 A and AA on every route, state, role, and dialog in both themes, together with page structure, reflow from 320 pixels, 200 percent zoom, text spacing, keyboard operation, and focus visibility. The checks run in CI and block a failing build. `dashboard/ACCESSIBILITY.md` documents the coverage, the manual keyboard and screen reader test scripts, and their execution record
 - Settings is now an administration workspace with four sections. Preferences holds personal settings stored in the browser (theme, density, time zone, refresh interval) and changing your own password. Platform health tests the API connection and shows each dependency as healthy, degraded, stale, or unavailable, with version, storage, monitoring, and, for administrators, deployment capacity. Integrations lists plugins with delivery counters, the masked destination, and a test that reports target, result, and time. Accounts, for administrators only, lists, creates, activates, and deactivates accounts, sets passwords, and shows the session policy
@@ -34,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- Analytics queries optimised to eliminate N+1 database round trips
 - `SECURITY.md` names GitHub private vulnerability reporting as the reporting channel and states the expected acknowledgement time.
 - A DNS query raises at most one `dns_tunnel_suspected` event. Its `indicators` field lists every matched rule and `reason` joins them, where each rule used to raise its own high severity event.
 - The DNS honeypot returns no records for query types it does not know, where it used to return an A record that did not answer the question.
@@ -126,21 +137,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Closing the event store no longer races with in-flight event writes during shutdown
 - Honeypot events are stored as JSON-native values, so protocol library objects in SMTP events can no longer break `/alerts`, the event stream, or persistence
 - Asset routes return structured `asset_not_found` (404) and `asset_runtime_unavailable` (409) errors instead of 500
-
-## [1.0.0] - 2026-04-05
-
-### Added
-- SQLite-backed event persistence in the EventBus with time-range and source IP filtering
-- Per-connection session ID generation and session tracking across all honeypot types
-- Brute force detection module: cross-protocol auth failure tracking with configurable thresholds and alerting
-- Analytics API endpoints: `/analytics/credentials`, `/analytics/sources`, `/analytics/sessions`
-- `time_from` query parameter on all analytics endpoints for time-range filtering
-- Full-stack dashboard analytics panel with time-range selector (1 h, 6 h, 24 h, 7 d, 30 d)
-- Source IP and credential attempt tables on the dashboard
-- Comprehensive project documentation: README, SETUP, architecture reference, CHANGELOG, and design notes
-
-### Changed
-- Analytics queries optimised to eliminate N+1 database round trips
 
 ## [0.9.0] - 2026-03-01
 

@@ -361,6 +361,7 @@ class SMTPHoneypot(BaseHoneypot):
             self.status = "running"
             self.start_time = self._get_current_timestamp()
             self.logger.info(f"SMTP honeypot started on port {self.port}")
+            self.log_event("honeypot_started", {"host": "0.0.0.0", "port": self.port})
 
         except Exception as e:
             self.logger.error(f"Failed to start SMTP honeypot: {e}")
@@ -369,11 +370,14 @@ class SMTPHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the SMTP honeypot."""
         try:
+            was_running = self.status == "running"
             if self._listening_port is not None:
                 reactor.callFromThread(self._listening_port.stopListening)
                 self._listening_port = None
             self.status = "stopped"
             self.logger.info("SMTP honeypot stopped")
+            if was_running:
+                self.log_event("honeypot_stopped", {})
 
         except Exception as e:
             self.logger.error(f"Failed to stop SMTP honeypot: {e}")

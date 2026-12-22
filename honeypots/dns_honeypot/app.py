@@ -60,17 +60,23 @@ def _detect_tunneling(domain: str) -> list:
             )
             break  # One detection per category is sufficient
 
-    # Check domain depth > 5 levels (more than 5 dots)
-    if len(labels) > 5:
+    # Underscore labels name a service or protocol (RFC 2782, for example
+    # _ldap._tcp.dc._msdcs.corp.example). They are fixed, well-known tokens that
+    # carry no encoded data, so the depth and entropy rules leave them out.
+    data_labels = [label for label in labels if not label.startswith("_")]
+
+    # Check domain depth > 5 levels
+    depth = len(data_labels)
+    if depth > 5:
         detections.append(
             {
-                "reason": f"Domain depth exceeds 5 levels: {len(labels)} labels",
+                "reason": f"Domain depth exceeds 5 levels: {depth} labels",
             }
         )
 
     # Check high entropy in subdomain portion (everything except the last two labels)
-    if len(labels) > 2:
-        subdomain = ".".join(labels[:-2])
+    if len(data_labels) > 2:
+        subdomain = ".".join(data_labels[:-2])
         entropy = _calculate_entropy(subdomain)
         if entropy > 3.5:
             detections.append(
@@ -106,10 +112,20 @@ def _build_response(
 ):
     """Build a DNS response based on the query type.
 
-    Returns a list containing one RRHeader for the given query type. Names in
-    MX and NS answers are derived from the queried zone, so answers look like
-    they come from that zone's own servers.
+    Returns the RRHeaders that answer the given query type. Names in MX and NS
+    answers are derived from the queried zone, so answers look like they come
+    from that zone's own servers. An ANY query gets the address, name server,
+    and mail records together. A type the honeypot does not know gets no
+    records, which a client reads as the name existing without data of that type.
     """
+    if query_type_id == dns.ALL_RECORDS:
+        return [
+            header
+            for record_type in (dns.A, dns.NS, dns.MX)
+            for header in _build_response(query_name, record_type, answer_address, answer_address_v6, version_string)
+        ]
+    if query_type_id not in QUERY_TYPE_MAP:
+        return []
     zone = _zone(query_name)
     if query_type_id == dns.AAAA:
         payload: Any = dns.Record_AAAA(address=answer_address_v6)
@@ -127,7 +143,7 @@ def _build_response(
         payload = dns.Record_NS(name=b"ns1." + zone)
         record_type = dns.NS
     else:
-        # Default: A record (covers A, CNAME, SOA, PTR, SRV, ANY, and unknown)
+        # Default: A record (covers A, CNAME, SOA, PTR, and SRV)
         payload = dns.Record_A(address=answer_address)
         record_type = dns.A
     return [dns.RRHeader(name=query_name, type=record_type, cls=dns.IN, ttl=60, payload=payload)]
@@ -176,17 +192,21 @@ class CustomDNSResolver(common.ResolverBase):
         # Log the connection and dns_query event
         self.honeypot.handle_connection(event_data)
 
-        # Check for DNS tunneling indicators
+        # One alert per query, however many indicators it matched, so a single
+        # query is not counted several times among the high severity events.
         tunneling_indicators = _detect_tunneling(domain)
-        for indicator in tunneling_indicators:
+        if tunneling_indicators:
+            reasons = [indicator["reason"] for indicator in tunneling_indicators]
             tunnel_data = {
                 "domain": domain,
-                "reason": indicator["reason"],
+                "reason": "; ".join(reasons),
+                "indicators": reasons,
                 "source_ip": source_ip,
                 "source_port": source_port,
             }
-            if "entropy_score" in indicator:
-                tunnel_data["entropy_score"] = indicator["entropy_score"]
+            for indicator in tunneling_indicators:
+                if "entropy_score" in indicator:
+                    tunnel_data["entropy_score"] = indicator["entropy_score"]
             self.honeypot.log_event("dns_tunnel_suspected", tunnel_data)
 
         # Return a type-appropriate fake response wrapped in a Deferred
@@ -206,6 +226,10 @@ class CustomDNSServerFactory(server.DNSServerFactory):
     def __init__(self, honeypot: "DNSHoneypot"):
         self.honeypot_resolver = CustomDNSResolver(honeypot)
         super().__init__(clients=[self.honeypot_resolver])
+        # The resolver chain the base class builds dispatches by record type and
+        # fails for ANY and for types it has no lookup method for, before the
+        # honeypot sees the query. Every query goes to the honeypot directly.
+        self.resolver = self.honeypot_resolver
         self.honeypot = honeypot
 
     def handleQuery(self, message, protocol, address):
@@ -304,6 +328,7 @@ class DNSHoneypot(BaseHoneypot):
             self.status = "running"
             self.start_time = self._get_current_timestamp()
             self.logger.info(f"DNS honeypot started on port {self.port}")
+            self.log_event("honeypot_started", {"host": "0.0.0.0", "port": self.port, "tcp": self.tcp_enabled})
 
         except Exception as e:
             self.logger.error(f"Failed to start DNS honeypot: {e}")
@@ -312,6 +337,7 @@ class DNSHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the DNS honeypot."""
         try:
+            was_running = self.status == "running"
             if self._udp_port is not None:
                 try:
                     reactor.callFromThread(self._udp_port.stopListening)
@@ -326,6 +352,8 @@ class DNSHoneypot(BaseHoneypot):
                 self._tcp_port = None
             self.status = "stopped"
             self.logger.info("DNS honeypot stopped")
+            if was_running:
+                self.log_event("honeypot_stopped", {})
 
         except Exception as e:
             self.logger.error(f"Failed to stop DNS honeypot: {e}")

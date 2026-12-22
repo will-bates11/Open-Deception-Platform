@@ -10,7 +10,15 @@ from core.event_schema import CANONICAL_EVENT_FIELDS, normalize_event
 from honeypots.base import BaseHoneypot
 
 PROTOCOL_EVENTS = {
-    "dns": {"connection_started", "connection_closed", "config_updated", "dns_query", "dns_tunnel_suspected"},
+    "dns": {
+        "connection_started",
+        "connection_closed",
+        "config_updated",
+        "dns_query",
+        "dns_tunnel_suspected",
+        "honeypot_started",
+        "honeypot_stopped",
+    },
     "ftp": {
         "connection_started",
         "connection_closed",
@@ -40,6 +48,8 @@ PROTOCOL_EVENTS = {
         "connection_closed",
         "config_updated",
         "mysql_attack_detected",
+        "honeypot_started",
+        "honeypot_stopped",
         "mysql_auth_success",
         "mysql_login_attempt",
         "mysql_query",
@@ -48,6 +58,8 @@ PROTOCOL_EVENTS = {
         "connection_started",
         "connection_closed",
         "config_updated",
+        "honeypot_started",
+        "honeypot_stopped",
         "smtp_auth_attempt",
         "smtp_message_received",
     },
@@ -63,6 +75,8 @@ PROTOCOL_EVENTS = {
         "connection_started",
         "connection_closed",
         "config_updated",
+        "honeypot_started",
+        "honeypot_stopped",
         "telnet_auth_success",
         "telnet_command",
         "telnet_login_attempt",

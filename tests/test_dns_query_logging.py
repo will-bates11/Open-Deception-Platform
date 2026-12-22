@@ -279,13 +279,15 @@ class TestBuildResponse:
         assert len(answers) == 1
         assert answers[0].type == tdns.NS
 
-    def test_unknown_type_returns_a_record(self):
-        """An unrecognized query type should fall back to an A record."""
+    def test_unknown_type_returns_no_records(self):
+        """An unrecognized query type has no data: an A record would not answer it."""
+        assert _build_response(b"example.com", 999) == []
+
+    def test_any_returns_address_name_server_and_mail_records(self):
         from twisted.names import dns as tdns
 
-        answers = _build_response(b"example.com", 999)
-        assert len(answers) == 1
-        assert answers[0].type == tdns.A
+        answers = _build_response(b"www.example.com", tdns.ALL_RECORDS)
+        assert [answer.type for answer in answers] == [tdns.A, tdns.NS, tdns.MX]
 
     def test_cname_falls_back_to_a(self):
         """CNAME queries should fall back to A record."""

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
 
 ### Added
+- The Telnet, SMTP, MySQL, and DNS honeypots record `honeypot_started` and `honeypot_stopped`, as HTTP, SSH, and FTP already did, so the event history shows when every listener came up and went down.
 - Accessibility is checked against WCAG 2.2 A and AA on every route, state, role, and dialog in both themes, together with page structure, reflow from 320 pixels, 200 percent zoom, text spacing, keyboard operation, and focus visibility. The checks run in CI and block a failing build. `dashboard/ACCESSIBILITY.md` documents the coverage, the manual keyboard and screen reader test scripts, and their execution record
 - Settings is now an administration workspace with four sections. Preferences holds personal settings stored in the browser (theme, density, time zone, refresh interval) and changing your own password. Platform health tests the API connection and shows each dependency as healthy, degraded, stale, or unavailable, with version, storage, monitoring, and, for administrators, deployment capacity. Integrations lists plugins with delivery counters, the masked destination, and a test that reports target, result, and time. Accounts, for administrators only, lists, creates, activates, and deactivates accounts, sets passwords, and shows the session policy
 - `GET /system/status` reports version, uptime, the state of each dependency, storage, session policy, and monitoring settings; `GET /plugins` includes each plugin's status; `POST /plugins/{name}/test` runs a plugin's connection test
@@ -33,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- A DNS query raises at most one `dns_tunnel_suspected` event. Its `indicators` field lists every matched rule and `reason` joins them, where each rule used to raise its own high severity event.
+- The DNS honeypot returns no records for query types it does not know, where it used to return an A record that did not answer the question.
 - Runtime and toolchain versions: Python 3.15 and Node.js 26 in the container images and CI, with Python 3.12 still tested. All Python lockfiles are recompiled under Python 3.15, which moves SQLAlchemy to 2.1 and FastAPI, Pydantic, and the development tools to their current releases. Dashboard dependencies move to current releases, including lucide-react 1, vitest 5, jsdom 31, recharts 3.11, and Playwright 1.66 with its pinned container image.
 - The HTTP honeypot answers by path instead of returning the same page with status 200 for every request: unknown paths get the imitated server's 404 page, sensitive files return 403, and each profile serves the decoy paths its software would have. Responses carry a `Date` header, a malformed request line gets 400, `HEAD` omits the body, and `http_request` events record the returned `status`. The asset setting `paths` adds or replaces responses for specific paths
 - Events are written to the event store in batches by one writer thread. `publish` returns the final event ID without waiting for the database, queries wait for pending writes so they stay consistent, and a clean shutdown writes everything that is queued. Sustained throughput rose from about 2,460 to about 21,000 events per second in `scripts/benchmark_event_queries.py`
@@ -82,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- DNS queries of type ANY are answered with address, name server, and mail records and recorded as `dns_query` events. They used to get SERVFAIL and leave no event. Queries of unknown types are recorded as well.
+- DNS tunnel detection ignores service labels that begin with an underscore, so Active Directory lookups such as `_ldap._tcp.dc._msdcs.corp.example` are no longer flagged.
 - The command search button, the session menu button, alert rows, and the account "Set password" button have accessible names that contain their visible text (WCAG 2.5.3), so speech input users can activate them by the words on screen. The shell buttons keep their names at narrow widths where the visible label is hidden.
 - DNS responses echo the recursion-desired flag of the query instead of always clearing it
 - The dashboard finishes reading API responses it only checks for a status, such as the anonymous session check on the login page, so those requests no longer stay open in the browser

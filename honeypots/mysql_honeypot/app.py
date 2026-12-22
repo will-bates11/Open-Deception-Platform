@@ -359,6 +359,7 @@ class MySQLHoneypot(BaseHoneypot):
             self.status = "running"
             self.start_time = self._get_current_timestamp()
             self.logger.info(f"MySQL honeypot started on port {self.port}")
+            self.log_event("honeypot_started", {"host": "0.0.0.0", "port": self.port})
 
         except Exception as e:
             self.logger.error(f"Failed to start MySQL honeypot: {e}")
@@ -367,6 +368,7 @@ class MySQLHoneypot(BaseHoneypot):
     def stop(self) -> None:
         """Stop the MySQL honeypot."""
         try:
+            was_running = self.status == "running"
             if self._listening_port is not None:
                 try:
                     reactor.callFromThread(self._listening_port.stopListening)
@@ -375,6 +377,8 @@ class MySQLHoneypot(BaseHoneypot):
                 self._listening_port = None
             self.status = "stopped"
             self.logger.info("MySQL honeypot stopped")
+            if was_running:
+                self.log_event("honeypot_stopped", {})
 
         except Exception as e:
             self.logger.error(f"Failed to stop MySQL honeypot: {e}")

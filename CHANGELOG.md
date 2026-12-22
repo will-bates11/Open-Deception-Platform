@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Release images for `linux/amd64` are published to the GitHub Container Registry as `ghcr.io/will-bates11/open-deception-api` and `ghcr.io/will-bates11/open-deception-dashboard`. The example Kubernetes overlay references the 1.0.0 images by digest, so a cluster deployment no longer has to build them first.
+
 ## [1.0.0] - 2026-12-21
 
 ### Removed

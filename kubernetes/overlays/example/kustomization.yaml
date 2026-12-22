@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 # Template for a production deployment. Copy this directory, then set the
-# image digests, host names, and storage class for your environment.
+# host names and storage class for your environment.
 namespace: open-deception
 
 resources:
@@ -10,15 +10,15 @@ resources:
   - ../../monitoring
 
 # Images are referenced by digest so that a deployment is reproducible and a
-# tag cannot be moved underneath it. Replace the registry and both digests
-# with the ones your build pipeline published.
+# tag cannot be moved underneath it. These are the published 1.0.0 images.
+# To run your own build, replace the registry and both digests.
 images:
   - name: open-deception-api
-    newName: registry.example.com/open-deception/api
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    newName: ghcr.io/will-bates11/open-deception-api
+    digest: sha256:d7166b88a47a22944d4832a96075cf0a13b4b9f5c71a9ce98dc8d20e102e5385
   - name: open-deception-dashboard
-    newName: registry.example.com/open-deception/dashboard
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    newName: ghcr.io/will-bates11/open-deception-dashboard
+    digest: sha256:53cdc7c60569ddcfa6f7e8e0706b0ffbc271c2109980da4adefb9b7666b5fd0d
 
 patches:
   # Public addresses of the dashboard and the API.

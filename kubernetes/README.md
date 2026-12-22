@@ -44,7 +44,14 @@ With host networking the management port 5000 is bound on that node and network 
 
 ## Deploying
 
-1. **Build and publish the images**, and note their digests:
+1. **Choose the images.** Each release is published to the GitHub Container Registry for `linux/amd64`:
+
+   | Image | Release 1.0.0 digest |
+   | --- | --- |
+   | `ghcr.io/will-bates11/open-deception-api` | `sha256:d7166b88a47a22944d4832a96075cf0a13b4b9f5c71a9ce98dc8d20e102e5385` |
+   | `ghcr.io/will-bates11/open-deception-dashboard` | `sha256:53cdc7c60569ddcfa6f7e8e0706b0ffbc271c2109980da4adefb9b7666b5fd0d` |
+
+   `overlays/example` already references these. To run your own build, or to run on another architecture, build and publish the images to your registry and note their digests:
 
    ```text
    docker build -f api/Dockerfile -t registry.example.com/open-deception/api:1.0.0 .
@@ -53,7 +60,7 @@ With host networking the management port 5000 is bound on that node and network 
    docker push registry.example.com/open-deception/dashboard:1.0.0
    ```
 
-2. **Copy `overlays/example`** and edit its `kustomization.yaml`: the registry and digest of both images, the dashboard and API host names (in the ConfigMap patch and the Ingress patch), and the storage class and size. Images are referenced by digest so that a deployment is reproducible and a tag cannot be moved underneath it.
+2. **Copy `overlays/example`** and edit its `kustomization.yaml`: the dashboard and API host names (in the ConfigMap patch and the Ingress patch), and the storage class and size, plus the registry and digest of both images if you built your own. Images are referenced by digest so that a deployment is reproducible and a tag cannot be moved underneath it.
 
 3. **Create the namespace and the credentials.** The manifests contain no credentials. They reference a Secret named `open-deception-secrets` with the keys `JWT_SECRET_KEY`, `ADMIN_PASSWORD`, `VIEWER_PASSWORD`, `METRICS_TOKEN`, and `GF_ADMIN_PASSWORD`:
 

@@ -15,8 +15,8 @@ components:
 
 images:
   - name: open-deception-api
-    newName: registry.example.com/open-deception/api
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    newName: ghcr.io/will-bates11/open-deception-api
+    digest: sha256:d7166b88a47a22944d4832a96075cf0a13b4b9f5c71a9ce98dc8d20e102e5385
   - name: open-deception-dashboard
-    newName: registry.example.com/open-deception/dashboard
-    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+    newName: ghcr.io/will-bates11/open-deception-dashboard
+    digest: sha256:53cdc7c60569ddcfa6f7e8e0706b0ffbc271c2109980da4adefb9b7666b5fd0d

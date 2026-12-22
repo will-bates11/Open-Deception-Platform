@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- `SECURITY.md` names GitHub private vulnerability reporting as the reporting channel and states the expected acknowledgement time.
 - A DNS query raises at most one `dns_tunnel_suspected` event. Its `indicators` field lists every matched rule and `reason` joins them, where each rule used to raise its own high severity event.
 - The DNS honeypot returns no records for query types it does not know, where it used to return an A record that did not answer the question.
 - Runtime and toolchain versions: Python 3.15 and Node.js 26 in the container images and CI, with Python 3.12 still tested. All Python lockfiles are recompiled under Python 3.15, which moves SQLAlchemy to 2.1 and FastAPI, Pydantic, and the development tools to their current releases. Dashboard dependencies move to current releases, including lucide-react 1, vitest 5, jsdom 31, recharts 3.11, and Playwright 1.66 with its pinned container image.
@@ -85,6 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- `/docs` and `/redoc` no longer render blank in a browser without internet access. They show a notice that points to `/openapi.json`, and both pages carry a Content Security Policy that allows only the CDN their viewer loads from.
 - DNS queries of type ANY are answered with address, name server, and mail records and recorded as `dns_query` events. They used to get SERVFAIL and leave no event. Queries of unknown types are recorded as well.
 - DNS tunnel detection ignores service labels that begin with an underscore, so Active Directory lookups such as `_ldap._tcp.dc._msdcs.corp.example` are no longer flagged.
 - The command search button, the session menu button, alert rows, and the account "Set password" button have accessible names that contain their visible text (WCAG 2.5.3), so speech input users can activate them by the words on screen. The shell buttons keep their names at narrow widths where the visible label is hidden.

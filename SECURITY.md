@@ -11,7 +11,9 @@ We actively maintain security updates for the following versions:
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability within the Open Deception Platform, please send an email to the repository maintainers. All security vulnerabilities will be promptly addressed.
+Report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**, or go straight to the [private report form](https://github.com/will-bates11/Open-Deception-Platform/security/advisories/new). The report is visible only to you and the maintainers.
+
+Include the affected version or commit, the component (API, dashboard, or a specific honeypot), steps to reproduce, and the impact you expect. You can expect an acknowledgement within 7 days, and you will be kept informed while a fix is prepared and credited in the advisory unless you prefer otherwise.
 
 Please do **NOT** create public GitHub issues for security vulnerabilities.
 
@@ -148,4 +150,4 @@ Organizations using this platform should consider:
 
 ## Contact
 
-For security concerns, please contact the repository maintainers directly.
+For security concerns, use the [private report form](https://github.com/will-bates11/Open-Deception-Platform/security/advisories/new) described under [Reporting a Vulnerability](#reporting-a-vulnerability).

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Iterable, Mapping, Sequence
 
 CANONICAL_EVENT_FIELDS = (
@@ -63,7 +63,7 @@ def parse_trusted_proxies(values: Iterable[str]) -> tuple[ipaddress.IPv4Network 
 
 def _normalize_timestamp(value: Any) -> str:
     if value in (None, ""):
-        parsed = datetime.now(timezone.utc)
+        parsed = datetime.now(UTC)
     elif isinstance(value, datetime):
         parsed = value
     elif isinstance(value, str):
@@ -71,8 +71,8 @@ def _normalize_timestamp(value: Any) -> str:
     else:
         raise ValueError("event timestamp must be an ISO8601 string or datetime")
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).isoformat()
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC).isoformat()
 
 
 def _normalize_port(value: Any) -> int | None:

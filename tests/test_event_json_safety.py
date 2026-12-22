@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi.testclient import TestClient
 from twisted.mail import smtp
@@ -24,7 +24,7 @@ def test_json_safe_converts_unsupported_values():
         "bytes": b"\xffabc",
         "set": {"a"},
         "tuple": (1, 2),
-        "when": datetime(2026, 1, 2, tzinfo=timezone.utc),
+        "when": datetime(2026, 1, 2, tzinfo=UTC),
         "nan": float("nan"),
         "nested": {"deep": [Opaque()]},
     }

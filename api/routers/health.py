@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import psutil
 from fastapi import APIRouter, Depends
@@ -29,7 +29,7 @@ async def health_check(db: Session = Depends(get_db)):
 
     return {
         "status": "healthy" if db_status == "healthy" else "unhealthy",
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "version": "1.0.0",
         "database": {"status": db_status},
         "system": {
@@ -45,4 +45,4 @@ async def readiness_check():
     """
     Perform a readiness check to determine if the API is ready to handle requests.
     """
-    return {"status": "ready", "timestamp": datetime.now(timezone.utc).isoformat()}
+    return {"status": "ready", "timestamp": datetime.now(UTC).isoformat()}

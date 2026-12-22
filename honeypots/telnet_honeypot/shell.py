@@ -13,8 +13,8 @@ output a successful transfer would have produced.
 import ipaddress
 import posixpath
 import re
-from datetime import datetime, timedelta, timezone
-from typing import Callable, Dict, List, Optional, Tuple
+from datetime import UTC, datetime, timedelta
+from typing import Callable, Dict, List, Tuple
 from urllib.parse import urlsplit
 
 # Size reported for a file that an emulated download or copy created.
@@ -173,7 +173,7 @@ _SEPARATORS = re.compile(r"(\|\||&&|;|\||\n)")
 class ShellSession:
     """State and command handling for one emulated login session."""
 
-    def __init__(self, hostname: str, username: str, on_download: Optional[Callable[[Dict[str, str]], None]] = None):
+    def __init__(self, hostname: str, username: str, on_download: Callable[[Dict[str, str]], None] | None = None):
         self.hostname = hostname
         self.username = username
         self.is_root = username == "root"
@@ -182,7 +182,7 @@ class ShellSession:
         self._on_download = on_download
         # Files the session created, by absolute path, with their size.
         self._created: Dict[str, int] = {}
-        self._started = datetime.now(timezone.utc)
+        self._started = datetime.now(UTC)
 
     # -- prompt and paths ---------------------------------------------------
 
@@ -199,7 +199,7 @@ class ShellSession:
             path = self.home + path[1:]
         return posixpath.normpath(posixpath.join(self.cwd, path))
 
-    def _directory(self, path: str) -> Optional[List[Tuple[str, bool, int]]]:
+    def _directory(self, path: str) -> List[Tuple[str, bool, int]] | None:
         """Return the entries of a directory, or None when it does not exist."""
         if path == self.home:
             entries = list(_HOME_ENTRIES)
@@ -454,9 +454,7 @@ class ShellSession:
             blocks.append(f"{target}:\n{text}" if len(targets) > 1 else text)
         return "\n".join(blocks) if len(targets) > 1 else "".join(blocks), status
 
-    def _ls_line(
-        self, name: str, is_dir: bool, size: int, shown: Optional[str] = None, owner: Optional[str] = None
-    ) -> str:
+    def _ls_line(self, name: str, is_dir: bool, size: int, shown: str | None = None, owner: str | None = None) -> str:
         owner = owner or (
             self.username if self._inside(self.cwd, self.home) or name in self._names_created() else "root"
         )
@@ -645,7 +643,7 @@ class ShellSession:
         if tool == "wget":
             if "-q" in arguments:
                 return "", 0
-            now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
             port = parts.port or (443 if parts.scheme == "https" else 80)
             return (
                 f"--{now}--  {url}\n"

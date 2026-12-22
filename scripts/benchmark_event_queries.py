@@ -20,7 +20,7 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -40,7 +40,7 @@ def seed(db_path: str, count: int, days: int, sources: int) -> None:
     """Insert synthetic events directly, in the canonical stored format."""
     bus = EventBus(db_path=db_path)
     bus.close()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     generator = random.Random(1)
     rows = []
     for index in range(count):
@@ -109,7 +109,7 @@ def main() -> int:
         print(f"Seeding {arguments.events} events from {arguments.sources} sources over {arguments.days} days ...")
         seed(db_path, arguments.events, arguments.days, arguments.sources)
         bus = EventBus(db_path=db_path)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         def activity(duration: timedelta, interval: int):
             return lambda: bus.query_dashboard_activity((now - duration).isoformat(), now.isoformat(), interval)

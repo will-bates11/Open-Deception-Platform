@@ -1,7 +1,8 @@
 import base64
 import binascii
 import uuid
-from typing import Any, Dict, List, Optional
+from datetime import UTC
+from typing import Any, Dict, List
 
 from twisted.internet import endpoints, protocol, reactor
 from twisted.protocols import basic, policies
@@ -46,15 +47,15 @@ class SMTPSession(basic.LineOnlyReceiver, policies.TimeoutMixin):
     def __init__(self, honeypot: "SMTPHoneypot"):
         self.honeypot = honeypot
         self.client_info: Dict[str, Any] = {}
-        self.helo: Optional[str] = None
-        self.sender: Optional[str] = None
+        self.helo: str | None = None
+        self.sender: str | None = None
         self.recipients: List[str] = []
         self.errors = 0
         self._in_data = False
         self._data_lines: List[bytes] = []
         self._data_size = 0
         self._data_truncated = False
-        self._auth_stage: Optional[str] = None
+        self._auth_stage: str | None = None
         self._auth_username = ""
 
     # -- connection lifecycle -------------------------------------------
@@ -384,9 +385,9 @@ class SMTPHoneypot(BaseHoneypot):
 
     def _get_current_timestamp(self):
         """Get current timestamp."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
     def validate_config(self) -> bool:
         """Validate the honeypot configuration."""

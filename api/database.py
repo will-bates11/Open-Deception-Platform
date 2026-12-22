@@ -1,5 +1,4 @@
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, create_engine
 from sqlalchemy.ext.declarative import declarative_base
@@ -55,7 +54,7 @@ def _resolve_db_url(url: str) -> str:
         return url
 
 
-def get_engine(url: Optional[str] = None):
+def get_engine(url: str | None = None):
     """Create or return a cached SQLAlchemy engine.
 
     Args:
@@ -141,7 +140,7 @@ class RevokedToken(Base):
     expires_at = Column(DateTime, nullable=False, index=True)
     revoked_at = Column(
         DateTime,
-        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        default=lambda: datetime.now(UTC).replace(tzinfo=None),
         nullable=False,
     )
 

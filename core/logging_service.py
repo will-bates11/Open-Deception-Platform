@@ -2,9 +2,9 @@ import json
 import logging
 import os
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 
 class JSONFormatter(logging.Formatter):
@@ -12,7 +12,7 @@ class JSONFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         log_entry = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
@@ -90,28 +90,28 @@ class LoggingService:
         handler.setFormatter(formatter)
         access_logger.addHandler(handler)
 
-    def log_system_event(self, event_type: str, message: str, extra: Optional[Dict[str, Any]] = None):
+    def log_system_event(self, event_type: str, message: str, extra: Dict[str, Any] | None = None):
         """Log system events."""
         logger = logging.getLogger("system")
-        log_data = {"event_type": event_type, "message": message, "timestamp": datetime.now(timezone.utc).isoformat()}
+        log_data = {"event_type": event_type, "message": message, "timestamp": datetime.now(UTC).isoformat()}
         if extra:
             log_data.update(extra)
         logger.info(json.dumps(log_data))
 
-    def log_security_event(self, severity: str, event_type: str, message: str, extra: Optional[Dict[str, Any]] = None):
+    def log_security_event(self, severity: str, event_type: str, message: str, extra: Dict[str, Any] | None = None):
         """Log security events."""
         logger = logging.getLogger("security")
         log_data = {
             "severity": severity,
             "event_type": event_type,
             "message": message,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         if extra:
             log_data.update(extra)
         logger.info(json.dumps(log_data))
 
-    def log_access(self, request_id: str, method: str, path: str, status_code: int, user_id: Optional[str] = None):
+    def log_access(self, request_id: str, method: str, path: str, status_code: int, user_id: str | None = None):
         """Log API access."""
         logger = logging.getLogger("access")
         log_data = {
@@ -120,11 +120,11 @@ class LoggingService:
             "path": path,
             "status_code": status_code,
             "user_id": user_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         logger.info(json.dumps(log_data))
 
-    def log_exception(self, exc: Exception, context: Optional[Dict[str, Any]] = None):
+    def log_exception(self, exc: Exception, context: Dict[str, Any] | None = None):
         """Log exceptions with stack trace and context."""
         logger = logging.getLogger("system")
         log_data = {
@@ -132,7 +132,7 @@ class LoggingService:
             "error_type": exc.__class__.__name__,
             "error_message": str(exc),
             "stack_trace": traceback.format_exc(),
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
         }
         if context:
             log_data["context"] = context  # type: ignore[assignment]

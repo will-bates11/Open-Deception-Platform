@@ -1,6 +1,6 @@
 """Durable, shared token revocation storage tests."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import sessionmaker
 
@@ -19,7 +19,7 @@ def test_revocation_survives_engine_restart_and_is_shared(tmp_path):
             first_instance,
             token_id="shared-revocation",
             username="admin",
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+            expires_at=datetime.now(UTC) + timedelta(minutes=30),
         )
     first_engine.dispose()
 
@@ -37,7 +37,7 @@ def test_repeated_revocation_is_idempotent(tmp_path):
     engine = get_engine(database_url)
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine)
-    expiry = datetime.now(timezone.utc) + timedelta(minutes=30)
+    expiry = datetime.now(UTC) + timedelta(minutes=30)
     try:
         with factory() as first_instance:
             revoke_token(first_instance, "same-token", "admin", expiry)

@@ -4,14 +4,14 @@ Handles forwarding of alerts and events to SIEM systems
 """
 
 import logging
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime
+from typing import Any, Dict
 
 
 class SIEMIntegration:
     """SIEM Integration Plugin."""
 
-    def __init__(self, config: Optional[Dict[str, Any]] = None):
+    def __init__(self, config: Dict[str, Any] | None = None):
         self.logger = logging.getLogger(__name__)
         self.config = config or {}
         self.enabled = self.config.get("enabled", True)
@@ -43,7 +43,7 @@ class SIEMIntegration:
     def _format_event(self, event_data: Dict[str, Any]) -> Dict[str, Any]:
         """Format event data for SIEM consumption."""
         return {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "source": "open-deception-platform",
             "event_type": event_data.get("type", "unknown"),
             "severity": event_data.get("severity", "low"),
@@ -68,6 +68,6 @@ class SIEMIntegration:
 
 
 # Plugin entry point
-def initialize_plugin(config: Optional[Dict[str, Any]] = None) -> SIEMIntegration:
+def initialize_plugin(config: Dict[str, Any] | None = None) -> SIEMIntegration:
     """Initialize and return the SIEM integration plugin."""
     return SIEMIntegration(config)

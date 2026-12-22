@@ -1,6 +1,7 @@
 import os
 import re
 import struct
+from datetime import UTC
 from typing import Any, Dict, List, Tuple
 
 from twisted.internet import reactor
@@ -385,9 +386,9 @@ class MySQLHoneypot(BaseHoneypot):
 
     def _get_current_timestamp(self):
         """Get current timestamp."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
     def validate_config(self) -> bool:
         """Validate the honeypot configuration."""

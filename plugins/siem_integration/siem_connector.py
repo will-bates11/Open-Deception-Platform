@@ -3,8 +3,8 @@
 import logging
 import os
 import time
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime
+from typing import Any, Dict
 from urllib.parse import urlsplit
 
 import requests
@@ -28,15 +28,15 @@ class SIEMConnector(Plugin):
 
     def __init__(self):
         super().__init__(name="siem_connector", version="2.0.0")
-        self._webhook_url: Optional[str] = os.environ.get("SIEM_WEBHOOK_URL")
-        self._webhook_secret: Optional[str] = os.environ.get("SIEM_WEBHOOK_SECRET")
+        self._webhook_url: str | None = os.environ.get("SIEM_WEBHOOK_URL")
+        self._webhook_secret: str | None = os.environ.get("SIEM_WEBHOOK_SECRET")
 
         # One pooled session: every delivery reuses the connection to the SIEM.
         self._session = requests.Session()
         # Outcome of the most recent deliveries, for the status shown to operators.
-        self._last_success_at: Optional[str] = None
-        self._last_failure_at: Optional[str] = None
-        self._last_error: Optional[str] = None
+        self._last_success_at: str | None = None
+        self._last_failure_at: str | None = None
+        self._last_error: str | None = None
         if not self._webhook_url:
             logger.warning(
                 "SIEM_WEBHOOK_URL not configured. SIEM plugin will log events locally but will not forward them."
@@ -45,7 +45,7 @@ class SIEMConnector(Plugin):
     def on_deploy(self, asset: Dict[str, Any]) -> None:
         """Called when an asset is deployed. Forwards event to webhook."""
         payload = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "event_type": "asset_deployed",
             "severity": "info",
             "source_ip": asset.get("ip", "unknown"),
@@ -66,7 +66,7 @@ class SIEMConnector(Plugin):
     def on_remove(self, asset: Dict[str, Any]) -> None:
         """Called when an asset is removed. Forwards event to webhook."""
         payload = {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "event_type": "asset_removed",
             "severity": "info",
             "source_ip": asset.get("ip", "unknown"),
@@ -83,7 +83,7 @@ class SIEMConnector(Plugin):
     def on_event(self, event: Dict[str, Any]) -> None:
         """Called for live honeypot events. Forwards event to webhook."""
         payload = {
-            "timestamp": event.get("timestamp", datetime.now(timezone.utc).isoformat()),
+            "timestamp": event.get("timestamp", datetime.now(UTC).isoformat()),
             "event_type": event.get("event_type", "honeypot_event"),
             "severity": event.get("severity", "medium"),
             "source_ip": event.get("source_ip", "unknown"),
@@ -127,7 +127,7 @@ class SIEMConnector(Plugin):
                     attempt,
                     payload.get("event_type", "unknown"),
                 )
-                self._last_success_at = datetime.now(timezone.utc).isoformat()
+                self._last_success_at = datetime.now(UTC).isoformat()
                 return
             except requests.RequestException as exc:
                 if attempt <= self.MAX_RETRIES:
@@ -145,10 +145,10 @@ class SIEMConnector(Plugin):
                         attempt,
                         exc,
                     )
-                    self._last_failure_at = datetime.now(timezone.utc).isoformat()
+                    self._last_failure_at = datetime.now(UTC).isoformat()
                     self._last_error = self._failure_summary(exc)
 
-    def _target(self) -> Optional[str]:
+    def _target(self) -> str | None:
         """Return the webhook destination without anything that could be a credential.
 
         Webhook addresses often carry a token in the path, the query string, or
@@ -188,7 +188,7 @@ class SIEMConnector(Plugin):
 
     def test_connection(self) -> Dict[str, Any]:
         """Send one marked test event to the webhook and report what happened."""
-        tested_at = datetime.now(timezone.utc).isoformat()
+        tested_at = datetime.now(UTC).isoformat()
         if not self._webhook_url:
             return {
                 "target": None,
@@ -203,7 +203,7 @@ class SIEMConnector(Plugin):
             headers["X-Webhook-Secret"] = self._webhook_secret
         payload = {"source": "open-deception-platform", "event_type": "connection_test", "timestamp": tested_at}
         started = time.perf_counter()
-        status_code: Optional[int] = None
+        status_code: int | None = None
         try:
             response = self._session.post(
                 self._webhook_url, json=payload, headers=headers, timeout=self.REQUEST_TIMEOUT_SECONDS

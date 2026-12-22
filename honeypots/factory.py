@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Callable, Dict, Optional, Type
+from typing import Any, Callable, Dict, Type
 
 from honeypots.base import BaseHoneypot
 from honeypots.dns_honeypot import DNSHoneypot
@@ -31,8 +31,8 @@ class HoneypotFactory:
     def create_honeypot(
         self,
         config: Dict[str, Any],
-        event_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
-    ) -> Optional[BaseHoneypot]:
+        event_callback: Callable[[Dict[str, Any]], None] | None = None,
+    ) -> BaseHoneypot | None:
         """Create a new honeypot instance based on the configuration.
 
         Args:
@@ -55,8 +55,8 @@ class HoneypotFactory:
     def build_honeypot(
         self,
         config: Dict[str, Any],
-        event_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
-    ) -> Optional[BaseHoneypot]:
+        event_callback: Callable[[Dict[str, Any]], None] | None = None,
+    ) -> BaseHoneypot | None:
         """Build an unregistered honeypot for atomic runtime replacement."""
         try:
             honeypot_type = config.get("type", "").lower()
@@ -84,7 +84,7 @@ class HoneypotFactory:
         """Replace the registered runtime after its listener starts successfully."""
         self._instances[honeypot_id] = honeypot
 
-    def get_honeypot(self, honeypot_id: str) -> Optional[BaseHoneypot]:
+    def get_honeypot(self, honeypot_id: str) -> BaseHoneypot | None:
         """Get a honeypot instance by ID."""
         return self._instances.get(honeypot_id)
 
@@ -107,7 +107,7 @@ class HoneypotFactory:
         """Get all honeypot instances."""
         return self._instances.copy()
 
-    def get_honeypot_status(self, honeypot_id: str) -> Optional[Dict[str, Any]]:
+    def get_honeypot_status(self, honeypot_id: str) -> Dict[str, Any] | None:
         """Get the status of a honeypot by ID."""
         honeypot = self._instances.get(honeypot_id)
         if honeypot:

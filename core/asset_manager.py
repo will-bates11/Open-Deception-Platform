@@ -1,7 +1,8 @@
 import json
 import logging
+from datetime import UTC
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 
 class AssetManagerError(Exception):
@@ -17,7 +18,7 @@ class AssetNotFoundError(AssetManagerError):
 
 
 class AssetManager:
-    def __init__(self, storage_path: Optional[str] = None, db_url: Optional[str] = None):
+    def __init__(self, storage_path: str | None = None, db_url: str | None = None):
         self.logger = logging.getLogger(__name__)
         self.assets: Dict[str, Dict[str, Any]] = {}
 
@@ -210,7 +211,7 @@ class AssetManager:
             self.logger.error(f"Error adding asset: {e}")
             raise AssetManagerError(f"Failed to add asset: {e}")
 
-    def remove_asset(self, asset_id: str) -> Optional[Dict[str, Any]]:
+    def remove_asset(self, asset_id: str) -> Dict[str, Any] | None:
         """
         Remove an asset from the manager.
 
@@ -233,7 +234,7 @@ class AssetManager:
             self.logger.error(f"Error removing asset: {e}")
             raise AssetManagerError(f"Failed to remove asset: {e}")
 
-    def get_asset(self, asset_id: str) -> Optional[Dict[str, Any]]:
+    def get_asset(self, asset_id: str) -> Dict[str, Any] | None:
         """
         Get an asset by ID.
 
@@ -348,18 +349,17 @@ class AssetManager:
             raise AssetManagerError(f"Failed to update asset status: {e}")  # nosec B608
 
     @staticmethod
-    def _utc_isoformat(value: Any) -> Optional[str]:
+    def _utc_isoformat(value: Any) -> str | None:
         """Serialize a stored naive UTC datetime with an explicit offset."""
         if value is None:
             return None
-        from datetime import timezone
 
         if value.tzinfo is None:
-            value = value.replace(tzinfo=timezone.utc)
+            value = value.replace(tzinfo=UTC)
         return value.isoformat()
 
     def _get_current_timestamp(self) -> str:
         """Get current timestamp in ISO format."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(UTC).isoformat()

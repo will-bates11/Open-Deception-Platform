@@ -2,9 +2,9 @@ import re
 import socket
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 from urllib.parse import unquote, urlsplit
 
 # Add parent directories to path for imports
@@ -21,8 +21,8 @@ class HTTPHoneypot(BaseHoneypot):
         self.port = config.get("port", 8080)
         self.host = config.get("host", "0.0.0.0")
         self.max_connections = config.get("max_connections", 100)
-        self.server_socket: Optional[socket.socket] = None
-        self.server_thread: Optional[threading.Thread] = None
+        self.server_socket: socket.socket | None = None
+        self.server_thread: threading.Thread | None = None
         self.running = False
 
         # HTTP response templates
@@ -278,7 +278,7 @@ class HTTPHoneypot(BaseHoneypot):
         recognised as a trap by scanners, which then stop probing.
         """
         path = unquote(urlsplit(target).path) or "/"
-        headers = f"Date: {datetime.now(timezone.utc).strftime('%a, %d %b %Y %H:%M:%S GMT')}\r\n"
+        headers = f"Date: {datetime.now(UTC).strftime('%a, %d %b %Y %H:%M:%S GMT')}\r\n"
         if self.response_type == "wordpress":
             headers += "X-Powered-By: PHP/7.4.3\r\n"
         entry = self.paths.get(path)
@@ -392,7 +392,7 @@ class HTTPHoneypot(BaseHoneypot):
 
             self.running = True
             self.status = "running"
-            self.start_time = datetime.now(timezone.utc)
+            self.start_time = datetime.now(UTC)
 
             self.server_thread = threading.Thread(target=self._server_loop, daemon=True)
             self.server_thread.start()
@@ -445,7 +445,7 @@ class HTTPHoneypot(BaseHoneypot):
                 )
                 client_thread.start()
 
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except Exception as e:
                 if self.running:
@@ -468,7 +468,7 @@ class HTTPHoneypot(BaseHoneypot):
             client_info = {
                 "ip": client_address[0],
                 "port": client_address[1],
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
             }
 
             connection_id = self.add_connection(client_info)
@@ -577,7 +577,7 @@ class HTTPHoneypot(BaseHoneypot):
                         client_socket.sendall(response.encode("utf-8"))
                     else:
                         # A request line that is not "METHOD target VERSION".
-                        date = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
+                        date = datetime.now(UTC).strftime("%a, %d %b %Y %H:%M:%S GMT")
                         response = self._build_http_response(
                             "400 Bad Request",
                             "text/html" if self.response_type == "nginx" else "text/html; charset=iso-8859-1",
@@ -619,7 +619,7 @@ class HTTPHoneypot(BaseHoneypot):
                 buf += chunk
                 if len(buf) > 65536:
                     break
-        except socket.timeout:
+        except TimeoutError:
             pass
 
         sep = b"\r\n\r\n"
@@ -647,7 +647,7 @@ class HTTPHoneypot(BaseHoneypot):
                 if not chunk:
                     break
                 body_bytes += chunk
-        except socket.timeout:
+        except TimeoutError:
             pass
 
         return (headers_raw + body_bytes).decode("utf-8", errors="ignore")

@@ -3,8 +3,8 @@ import socket
 import threading
 import uuid
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any, Callable, Dict, List
 
 from core.event_schema import normalize_event
 
@@ -71,13 +71,13 @@ class HoneypotStopError(HoneypotError):
 class BaseHoneypot(ABC):
     """Base class for all honeypot implementations."""
 
-    def __init__(self, config: Dict[str, Any], event_callback: Optional[Callable[[Dict[str, Any]], None]] = None):
+    def __init__(self, config: Dict[str, Any], event_callback: Callable[[Dict[str, Any]], None] | None = None):
         self.logger = logging.getLogger(__name__)
         self.config = config
         self.id = config.get("id", "")
         self.type = config.get("type", "")
         self.status = "stopped"
-        self.start_time: Optional[datetime] = None
+        self.start_time: datetime | None = None
         # Live connections only. Entries are removed when a connection ends, so
         # the length is the current concurrency, not a lifetime total.
         self.connections: List[Dict[str, Any]] = []
@@ -144,7 +144,7 @@ class BaseHoneypot(ABC):
         """
         event = normalize_event(
             {
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "honeypot_id": self.id,
                 "honeypot_type": self.type,
                 "event_type": event_type,
@@ -190,7 +190,7 @@ class BaseHoneypot(ABC):
             connection_id = self._connection_sequence
             connection = {
                 "id": connection_id,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "client_info": client_info,
                 "session_id": session_id,
                 "status": "active",
@@ -199,9 +199,9 @@ class BaseHoneypot(ABC):
         self.log_event("connection_started", connection)
         return connection_id
 
-    def _release(self, connection: Dict[str, Any], details: Optional[Dict[str, Any]] = None) -> None:
+    def _release(self, connection: Dict[str, Any], details: Dict[str, Any] | None = None) -> None:
         connection["status"] = "closed"
-        connection["end_time"] = datetime.now(timezone.utc).isoformat()
+        connection["end_time"] = datetime.now(UTC).isoformat()
         # One event marks the end of a connection. Anything a protocol learned
         # during the session travels with it instead of in a second event.
         self.log_event("connection_closed", {**(details or {}), **connection})
@@ -217,7 +217,7 @@ class BaseHoneypot(ABC):
                 return
         self._release(connection)
 
-    def close_connection(self, client_info: Optional[Dict[str, Any]], details: Optional[Dict[str, Any]] = None) -> None:
+    def close_connection(self, client_info: Dict[str, Any] | None, details: Dict[str, Any] | None = None) -> None:
         """Release the connection that ``add_connection`` registered for *client_info*.
 
         *details* are protocol-specific facts about the finished session, added

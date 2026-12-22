@@ -3,9 +3,9 @@ import os
 import socket
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 import paramiko
 from cryptography.hazmat.primitives import serialization
@@ -67,8 +67,8 @@ class SSHHoneypot(BaseHoneypot):
         self.port = config.get("port", 2222)
         self.host = config.get("host", "0.0.0.0")
         self.max_connections = config.get("max_connections", 50)
-        self.server_socket: Optional[socket.socket] = None
-        self.server_thread: Optional[threading.Thread] = None
+        self.server_socket: socket.socket | None = None
+        self.server_thread: threading.Thread | None = None
         self.running = False
 
         self.banner = config.get("banner", "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0.6")
@@ -88,7 +88,7 @@ class SSHHoneypot(BaseHoneypot):
             self._host_keys.append(ed25519_key)
         self._host_key = self._host_keys[0]
 
-    def _load_or_create_key(self, state_dir: Optional[str], kind: str, key_class: Any, generate: Any) -> Any:
+    def _load_or_create_key(self, state_dir: str | None, kind: str, key_class: Any, generate: Any) -> Any:
         """Load a persisted host key for this asset, or create and persist one."""
         if not state_dir:
             return generate()
@@ -109,7 +109,7 @@ class SSHHoneypot(BaseHoneypot):
             self.logger.warning(f"Could not persist SSH host key {key_path}: {error}")
         return key
 
-    def _load_or_create_ed25519_key(self, state_dir: Optional[str]) -> Optional[Any]:
+    def _load_or_create_ed25519_key(self, state_dir: str | None) -> Any | None:
         """Load the persisted Ed25519 host key of this asset, or create and persist one.
 
         paramiko reads Ed25519 keys but does not create or write them, so the
@@ -165,7 +165,7 @@ class SSHHoneypot(BaseHoneypot):
 
             self.running = True
             self.status = "running"
-            self.start_time = datetime.now(timezone.utc)
+            self.start_time = datetime.now(UTC)
 
             self.server_thread = threading.Thread(target=self._server_loop, daemon=True)
             self.server_thread.start()
@@ -215,7 +215,7 @@ class SSHHoneypot(BaseHoneypot):
                 )
                 client_thread.start()
 
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except Exception as e:
                 if self.running:
@@ -235,7 +235,7 @@ class SSHHoneypot(BaseHoneypot):
                 {
                     "ip": client_address[0],
                     "port": client_address[1],
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                 }
             )
 

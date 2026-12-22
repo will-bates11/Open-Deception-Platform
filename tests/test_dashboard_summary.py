@@ -2,7 +2,7 @@
 
 import os
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -55,7 +55,7 @@ class TestDashboardSummary:
         )
 
     def test_seeded_summary_reconciles_with_filtered_alerts(self):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         self._publish(now - timedelta(hours=25), "connection_started")
         self._publish(now - timedelta(minutes=10), "connection_started")
         self._publish(now - timedelta(minutes=5), "auth_attempt")
@@ -95,7 +95,7 @@ class TestDashboardSummary:
         assert datetime.fromisoformat(summary["generated_at"]).tzinfo is not None
 
     def test_activity_aggregation_is_complete_and_range_aware(self):
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         self._publish(now - timedelta(hours=26), "connection_started", severity="high")
         self._publish(now - timedelta(minutes=40), "ssh_login_attempt", severity="high", source_ip="192.0.2.20")
         self._publish(now - timedelta(minutes=20), "http_request", severity="medium", protocol="http")

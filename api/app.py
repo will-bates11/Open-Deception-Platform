@@ -6,10 +6,10 @@ import secrets
 import sys
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from queue import Empty, Queue
-from typing import Any, Awaitable, Callable, Dict, Literal, Optional
+from typing import Any, Awaitable, Callable, Dict, Literal
 
 import jwt
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response, status
@@ -75,13 +75,13 @@ DASHBOARD_ACTIVITY_RANGES = {
 # Pydantic models for request/response validation
 class AssetDeployRequest(BaseModel):
     type: str = Field(..., description="Type of asset to deploy", pattern="^[a-z_]+$", min_length=2, max_length=50)
-    config: Optional[Dict[str, Any]] = Field(default=None, description="Optional configuration for the asset")
+    config: Dict[str, Any] | None = Field(default=None, description="Optional configuration for the asset")
 
 
 class ApiResponse(BaseModel):
     success: bool
     message: str
-    data: Optional[Dict[str, Any]] = None
+    data: Dict[str, Any] | None = None
 
 
 class LoginRequest(BaseModel):
@@ -132,7 +132,7 @@ except Exception as e:
     orchestrator = Orchestrator()  # Use default config
 
 
-def _initial_password(configured: Optional[str], username: str, generated: Dict[str, str]) -> str:
+def _initial_password(configured: str | None, username: str, generated: Dict[str, str]) -> str:
     """Return the configured password, or generate one for a first start."""
     if configured:
         return configured
@@ -336,7 +336,7 @@ security = HTTPBearer(auto_error=False)
 def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    access_token: Optional[str] = Cookie(default=None, alias=settings.AUTH_COOKIE_NAME),
+    access_token: str | None = Cookie(default=None, alias=settings.AUTH_COOKIE_NAME),
     db: Session = Depends(get_db),
 ) -> Dict:
     """Authenticate the current user via Bearer token or httpOnly session cookie.
@@ -398,7 +398,7 @@ def get_current_user(
                 detail="Session ended by a credential change",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        expires_at = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+        expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
         return {
             "username": username,
             "role": payload.get("role"),
@@ -627,7 +627,7 @@ def _user_summary(user: User) -> Dict[str, Any]:
         "username": user.username,
         "role": _user_role(user),
         "is_active": bool(user.is_active),
-        "created_at": user.created_at.replace(tzinfo=timezone.utc).isoformat() if user.created_at else None,
+        "created_at": user.created_at.replace(tzinfo=UTC).isoformat() if user.created_at else None,
     }
 
 
@@ -825,7 +825,7 @@ def list_assets(request: Request, user: Dict = Depends(require_assets_read)):
 def dashboard_summary(request: Request, user: Dict = Depends(require_analytics_read)):
     """Return authoritative overview counts for the operator dashboard."""
     try:
-        generated_at = datetime.now(timezone.utc)
+        generated_at = datetime.now(UTC)
         recent_from = generated_at - timedelta(hours=DASHBOARD_RECENT_ALERT_WINDOW_HOURS)
         assets_by_id = orchestrator.list_assets() or {}
         assets = list(assets_by_id.values()) if isinstance(assets_by_id, dict) else []
@@ -867,7 +867,7 @@ def dashboard_activity(
         raise HTTPException(status_code=422, detail="Unsupported dashboard range")
     try:
         duration, interval_seconds = DASHBOARD_ACTIVITY_RANGES[range_key]
-        generated_at = datetime.now(timezone.utc)
+        generated_at = datetime.now(UTC)
         current_from = generated_at - duration
         previous_from = current_from - duration
         previous_to = current_from - timedelta(microseconds=1)
@@ -1086,17 +1086,17 @@ def _invalid_query(parameter: str, message: str) -> HTTPException:
 
 
 def _as_utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 def event_time_range(
-    time_from: Optional[datetime] = Query(
+    time_from: datetime | None = Query(
         default=None, description="Include events from this ISO 8601 timestamp. Values without an offset are UTC."
     ),
-    time_to: Optional[datetime] = Query(
+    time_to: datetime | None = Query(
         default=None, description="Include events up to this ISO 8601 timestamp. Values without an offset are UTC."
     ),
-) -> tuple[Optional[str], Optional[str]]:
+) -> tuple[str | None, str | None]:
     """Validate an optional event time range and return canonical UTC bounds."""
     lower = _as_utc(time_from) if time_from else None
     upper = _as_utc(time_to) if time_to else None
@@ -1111,20 +1111,20 @@ def get_alerts(
     request: Request,
     limit: int = Query(default=50, ge=1, le=500, description="Maximum number of alerts to return"),
     offset: int = Query(default=0, ge=0, description="Number of alerts to skip"),
-    honeypot_id: Optional[str] = Query(default=None, max_length=100, description="Filter by exact honeypot identifier"),
-    event_type: Optional[str] = Query(
+    honeypot_id: str | None = Query(default=None, max_length=100, description="Filter by exact honeypot identifier"),
+    event_type: str | None = Query(
         default=None, max_length=64, pattern="^[A-Za-z0-9_]+$", description="Filter by event type"
     ),
-    honeypot_type: Optional[str] = Query(default=None, max_length=50, description="Filter by honeypot type"),
-    protocol: Optional[str] = Query(default=None, max_length=50, description="Filter by canonical protocol"),
-    severity: Optional[Literal["low", "medium", "high", "critical"]] = Query(
+    honeypot_type: str | None = Query(default=None, max_length=50, description="Filter by honeypot type"),
+    protocol: str | None = Query(default=None, max_length=50, description="Filter by canonical protocol"),
+    severity: Literal["low", "medium", "high", "critical"] | None = Query(
         default=None, description="Filter by severity level"
     ),
-    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
-    source_ip: Optional[str] = Query(default=None, max_length=45, description="Filter by source IP address"),
-    source_port: Optional[int] = Query(default=None, ge=1, le=65535, description="Filter by source port"),
-    session_id: Optional[str] = Query(default=None, max_length=100, description="Filter by session ID"),
-    q: Optional[str] = Query(
+    time_range: tuple[str | None, str | None] = Depends(event_time_range),
+    source_ip: str | None = Query(default=None, max_length=45, description="Filter by source IP address"),
+    source_port: int | None = Query(default=None, ge=1, le=65535, description="Filter by source port"),
+    session_id: str | None = Query(default=None, max_length=100, description="Filter by session ID"),
+    q: str | None = Query(
         default=None,
         max_length=200,
         description="Text matched against event type, source address, session ID, and asset ID",
@@ -1258,11 +1258,11 @@ def test_plugin_connection(request: Request, plugin_name: str, user: Dict = Depe
 
 
 # When this process started serving, for the uptime shown to operators.
-API_STARTED_AT = datetime.now(timezone.utc)
+API_STARTED_AT = datetime.now(UTC)
 
 
 def _dependency(name: str, state: str, detail: str) -> Dict[str, str]:
-    return {"name": name, "status": state, "detail": detail, "checked_at": datetime.now(timezone.utc).isoformat()}
+    return {"name": name, "status": state, "detail": detail, "checked_at": datetime.now(UTC).isoformat()}
 
 
 @app.get("/system/status", response_model=ApiResponse)
@@ -1338,7 +1338,7 @@ def system_status(request: Request, user: Dict = Depends(get_current_user), db: 
     else:
         dependencies.append(_dependency("metrics", "unavailable", "The metrics endpoint is disabled"))
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     data = {
         "version": settings.API_VERSION,
         "environment": settings.API_ENVIRONMENT.value,
@@ -1390,7 +1390,7 @@ def get_alert(
 @limiter.limit("120/minute")
 def analytics_assets(
     request: Request,
-    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
+    time_range: tuple[str | None, str | None] = Depends(event_time_range),
     user: Dict = Depends(require_analytics_read),
 ):
     """Get the number of events and the latest event time for each asset."""
@@ -1407,7 +1407,7 @@ def analytics_assets(
 def analytics_credentials(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of credential combos to return"),
-    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
+    time_range: tuple[str | None, str | None] = Depends(event_time_range),
     user: Dict = Depends(require_credentials_read),
 ):
     """Get top username/password combinations from auth events."""
@@ -1434,7 +1434,7 @@ def analytics_credentials(
 def analytics_sources(
     request: Request,
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of source IPs to return"),
-    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
+    time_range: tuple[str | None, str | None] = Depends(event_time_range),
     user: Dict = Depends(require_analytics_read),
 ):
     """Get top source IPs by event count."""
@@ -1460,7 +1460,7 @@ def analytics_sources(
 def analytics_sessions(
     request: Request,
     limit: int = Query(default=50, ge=1, le=200, description="Maximum number of sessions to return"),
-    time_range: tuple[Optional[str], Optional[str]] = Depends(event_time_range),
+    time_range: tuple[str | None, str | None] = Depends(event_time_range),
     user: Dict = Depends(require_analytics_read),
 ):
     """Get recent session summaries grouped by session_id."""

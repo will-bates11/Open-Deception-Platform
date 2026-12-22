@@ -6,9 +6,9 @@ import sys
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Set
 
 import yaml
 
@@ -74,7 +74,7 @@ class Orchestrator:
     # Honeypot types whose health is checked via .status == "running" (Twisted-based)
     REACTOR_BASED_TYPES = {"dns", "smtp", "mysql", "telnet"}
 
-    def __init__(self, config_path: Optional[str] = None, capacity_evaluator: Optional[CapacityEvaluator] = None):
+    def __init__(self, config_path: str | None = None, capacity_evaluator: CapacityEvaluator | None = None):
         self.logger = logging.getLogger(__name__)
         self.config = self._load_config(config_path)
         self._published_port_ranges = self._load_published_port_ranges()
@@ -118,7 +118,7 @@ class Orchestrator:
             self._health_check_thread = threading.Thread(target=self._run_health_checks, daemon=True)
             self._health_check_thread.start()
 
-    def _load_config(self, config_path: Optional[str]) -> Dict[str, Any]:
+    def _load_config(self, config_path: str | None) -> Dict[str, Any]:
         """Load configuration from file or use defaults."""
         default_config = {
             "host": "localhost",
@@ -167,7 +167,7 @@ class Orchestrator:
         return settings.DATABASE_URL
 
     @staticmethod
-    def _data_directory(db_url: Optional[str]) -> Path:
+    def _data_directory(db_url: str | None) -> Path:
         """Return the directory holding persistent state for this deployment."""
         if db_url and db_url.startswith("sqlite:///"):
             db_path = db_url[len("sqlite:///") :]
@@ -176,7 +176,7 @@ class Orchestrator:
         return Path("data")
 
     @classmethod
-    def _resolve_events_db_path(cls, db_url: Optional[str]) -> Optional[str]:
+    def _resolve_events_db_path(cls, db_url: str | None) -> str | None:
         """Return the events database path.
 
         ``EVENTS_DB_PATH`` selects the file explicitly. Otherwise events are
@@ -195,8 +195,8 @@ class Orchestrator:
     def deploy_asset(
         self,
         asset_type: str,
-        config: Optional[Dict[str, Any]] = None,
-        actor: Optional[Dict[str, Any]] = None,
+        config: Dict[str, Any] | None = None,
+        actor: Dict[str, Any] | None = None,
     ) -> Dict[str, Any]:
         """
         Deploy a new asset with the specified type and configuration.
@@ -217,8 +217,8 @@ class Orchestrator:
     def _deploy_asset_locked(
         self,
         asset_type: str,
-        config: Optional[Dict[str, Any]] = None,
-        actor: Optional[Dict[str, Any]] = None,
+        config: Dict[str, Any] | None = None,
+        actor: Dict[str, Any] | None = None,
     ) -> Dict[str, Any]:
         """Internal deploy implementation. Must be called with _asset_lock held."""
         started_at = time.perf_counter()
@@ -260,7 +260,7 @@ class Orchestrator:
                 "config": cfg,
                 "owner": (actor or {}).get("username"),
                 "owner_role": (actor or {}).get("role"),
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
             }
 
             # Deploy asset
@@ -349,14 +349,14 @@ class Orchestrator:
         self.honeypot_factory.replace_honeypot(asset_id, runtime)
         return runtime
 
-    def _set_asset_state(self, asset_id: str, status: str, reason: Optional[str] = None) -> None:
+    def _set_asset_state(self, asset_id: str, status: str, reason: str | None = None) -> None:
         """Persist an observed asset status together with its explanation."""
         asset = self.asset_manager.get_asset(asset_id)
         if not asset:
             return
         updated = copy.deepcopy(asset)
         updated["status"] = status
-        updated["last_updated"] = datetime.now(timezone.utc).isoformat()
+        updated["last_updated"] = datetime.now(UTC).isoformat()
         if reason:
             updated["status_reason"] = reason
         else:
@@ -404,7 +404,7 @@ class Orchestrator:
                         self.logger.error(f"Failed to record restore failure for {asset_id}: {persistence_error}")
         return results
 
-    def get_capacity_status(self, actor: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def get_capacity_status(self, actor: Dict[str, Any] | None = None) -> Dict[str, Any]:
         """Return the same capacity evaluation used by deployment admission."""
         return self.capacity_evaluator.status(self.asset_manager.assets, actor)
 
@@ -434,7 +434,7 @@ class Orchestrator:
             except Exception as error:
                 failed = copy.deepcopy(previous)
                 failed["status"] = str(getattr(runtime, "status", "error"))
-                failed["last_updated"] = datetime.now(timezone.utc).isoformat()
+                failed["last_updated"] = datetime.now(UTC).isoformat()
                 failed["last_action"] = f"{action}_failed"
                 try:
                     self.asset_manager.update_asset(asset_id, failed)
@@ -446,7 +446,7 @@ class Orchestrator:
 
             updated = copy.deepcopy(asset)
             updated["status"] = str(getattr(runtime, "status", "running" if action != "stop" else "stopped"))
-            updated["last_updated"] = datetime.now(timezone.utc).isoformat()
+            updated["last_updated"] = datetime.now(UTC).isoformat()
             updated["last_action"] = action
             updated.pop("status_reason", None)
             try:
@@ -513,7 +513,7 @@ class Orchestrator:
             self.logger.error(f"Error in remove_asset: {e}")
             raise
 
-    def _state_dir(self) -> Optional[str]:
+    def _state_dir(self) -> str | None:
         """Return the runtime state directory handed to honeypots, if one is configured."""
         directory = getattr(self, "_runtime_state_dir", None)
         return str(directory) if directory else None
@@ -569,9 +569,9 @@ class Orchestrator:
             raise ConfigurationError(f"{variable_name} must be between 1 and 65535 with START <= END")
         return start, end
 
-    def _load_published_port_ranges(self) -> Dict[str, Optional[tuple[int, int]]]:
+    def _load_published_port_ranges(self) -> Dict[str, tuple[int, int] | None]:
         """Load optional container-published TCP and UDP port ranges."""
-        ranges: Dict[str, Optional[tuple[int, int]]] = {"tcp": None, "udp": None}
+        ranges: Dict[str, tuple[int, int] | None] = {"tcp": None, "udp": None}
         for protocol in ranges:
             variable_name = f"HONEYPOT_{protocol.upper()}_PORT_RANGE"
             value = os.getenv(variable_name)

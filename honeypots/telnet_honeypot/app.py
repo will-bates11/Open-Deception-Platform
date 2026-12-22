@@ -1,6 +1,6 @@
 import re
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from datetime import UTC, datetime
+from typing import Any, Dict, List, Tuple
 
 from twisted.conch.telnet import TelnetProtocol, TelnetTransport
 from twisted.internet import reactor
@@ -70,8 +70,8 @@ class CustomTelnetProtocol(TelnetProtocol):
         self.command_count = 0
         self.prompt = b"login: "
         self._session_id = ""
-        self._connection_info: Optional[Dict[str, Any]] = None
-        self._shell: Optional[ShellSession] = None
+        self._connection_info: Dict[str, Any] | None = None
+        self._shell: ShellSession | None = None
 
     def connectionMade(self):
         """Handle new connection."""
@@ -127,7 +127,7 @@ class CustomTelnetProtocol(TelnetProtocol):
             )
 
             # Enter shell mode: send welcome banner and prompt
-            now = datetime.now(timezone.utc).strftime("%a %b %d %H:%M:%S %Y")
+            now = datetime.now(UTC).strftime("%a %b %d %H:%M:%S %Y")
             welcome = f"\nLast login: {now}\n{self._prompt(username_str)}"
             self.transport.write(welcome.encode("utf-8"))
             self.shell_mode = True
@@ -341,7 +341,7 @@ class TelnetHoneypot(BaseHoneypot):
 
     def _get_current_timestamp(self):
         """Get current timestamp."""
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
     def validate_config(self) -> bool:
         """Validate the honeypot configuration."""

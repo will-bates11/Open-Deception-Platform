@@ -6,9 +6,9 @@ import sqlite3
 import threading
 import time
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Set
 
 from core.brute_force_detector import BruteForceDetector
 from core.event_schema import normalize_event, normalize_ip, parse_trusted_proxies
@@ -44,9 +44,9 @@ class EventBus:
 
     def __init__(
         self,
-        plugin_manager: Optional[Any] = None,
-        db_path: Optional[str] = None,
-        trusted_proxy_cidrs: Optional[List[str]] = None,
+        plugin_manager: Any | None = None,
+        db_path: str | None = None,
+        trusted_proxy_cidrs: List[str] | None = None,
     ):
         self.logger = logging.getLogger(__name__)
         self._events: deque = deque(maxlen=self.MAX_EVENTS)
@@ -56,11 +56,11 @@ class EventBus:
         self._subscribers_lock = threading.Lock()
         self._plugin_manager = plugin_manager
         self._db_path = db_path
-        self._conn: Optional[sqlite3.Connection] = None
+        self._conn: sqlite3.Connection | None = None
         self._db_lock = threading.Lock()
         # Reads use their own connection. In WAL mode a reader does not block
         # the writer, so slow analytics queries cannot delay event capture.
-        self._read_conn: Optional[sqlite3.Connection] = None
+        self._read_conn: sqlite3.Connection | None = None
         self._read_lock = threading.Lock()
         # Persistence is batched. ``publish`` reserves the event ID and queues
         # the row; one writer thread commits queued rows together, so a burst
@@ -68,12 +68,12 @@ class EventBus:
         self._id_lock = threading.Lock()
         self._next_id = 1
         self._id_ceiling = 0
-        self._pending: queue.Queue[Optional[tuple]] = queue.Queue(maxsize=self.WRITE_QUEUE_SIZE)
+        self._pending: queue.Queue[tuple | None] = queue.Queue(maxsize=self.WRITE_QUEUE_SIZE)
         self._write_state = threading.Condition()
         self._queued_count = 0
         self._written_count = 0
         self._flush_now = threading.Event()
-        self._writer: Optional[threading.Thread] = None
+        self._writer: threading.Thread | None = None
         self._last_overflow_log = 0.0
         proxy_values = trusted_proxy_cidrs
         if proxy_values is None:
@@ -299,7 +299,7 @@ class EventBus:
             self._flush_now.set()
             return self._write_state.wait_for(lambda: self._written_count >= target, timeout=timeout)
 
-    def _queue_row(self, enriched: Dict[str, Any]) -> Optional[int]:
+    def _queue_row(self, enriched: Dict[str, Any]) -> int | None:
         """Reserve the event ID and queue the row. Returns None when the store is closed."""
         with self._id_lock:
             if self._conn is None or self._writer is None:
@@ -430,10 +430,10 @@ class EventBus:
     @classmethod
     def _timestamp_from_micros(cls, micros: int) -> str:
         """Return integer microseconds since the Unix epoch as canonical UTC text."""
-        return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=micros)).isoformat()
+        return (datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=micros)).isoformat()
 
     @staticmethod
-    def _canonical_timestamp(value: Any) -> Optional[str]:
+    def _canonical_timestamp(value: Any) -> str | None:
         """Return an ISO 8601 value as canonical UTC text, or None when invalid."""
         if isinstance(value, datetime):
             parsed = value
@@ -445,8 +445,8 @@ class EventBus:
         else:
             return None
         if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc).isoformat()
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC).isoformat()
 
     @classmethod
     def _micros(cls, value: Any) -> int:
@@ -454,12 +454,10 @@ class EventBus:
         canonical = cls._canonical_timestamp(value)
         if canonical is None:
             raise ValueError("Invalid timestamp")
-        delta = datetime.fromisoformat(canonical) - datetime(1970, 1, 1, tzinfo=timezone.utc)
+        delta = datetime.fromisoformat(canonical) - datetime(1970, 1, 1, tzinfo=UTC)
         return delta // timedelta(microseconds=1)
 
-    def _time_conditions(
-        self, time_from: Optional[str], time_to: Optional[str], conditions: list, params: list
-    ) -> bool:
+    def _time_conditions(self, time_from: str | None, time_to: str | None, conditions: list, params: list) -> bool:
         """Append index-friendly time range conditions.
 
         Returns False when a supplied bound is not a valid timestamp, in which
@@ -544,7 +542,7 @@ class EventBus:
         # With persistence the database row ID is the event ID, so an event has
         # one stable identifier through every endpoint and across restarts. The
         # process-local counter is used only in memory-only mode.
-        event_id: Optional[int] = None
+        event_id: int | None = None
         if self._conn is not None:
             try:
                 event_id = self._queue_row(enriched)
@@ -639,14 +637,14 @@ class EventBus:
         self._brute_force_emitted -= stale
 
     @staticmethod
-    def _timestamp_value(value: Any) -> Optional[float]:
+    def _timestamp_value(value: Any) -> float | None:
         """Normalize an ISO8601 value to a UTC timestamp for comparisons."""
         if not isinstance(value, str):
             return None
         try:
             parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
             if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
+                parsed = parsed.replace(tzinfo=UTC)
             return parsed.timestamp()
         except ValueError:
             return None
@@ -655,16 +653,16 @@ class EventBus:
         self,
         limit: int = 50,
         offset: int = 0,
-        honeypot_id: Optional[str] = None,
-        event_type: Optional[str] = None,
-        honeypot_type: Optional[str] = None,
-        protocol: Optional[str] = None,
-        severity: Optional[str] = None,
-        time_from: Optional[str] = None,
-        time_to: Optional[str] = None,
-        source_ip: Optional[str] = None,
-        source_port: Optional[int] = None,
-        session_id: Optional[str] = None,
+        honeypot_id: str | None = None,
+        event_type: str | None = None,
+        honeypot_type: str | None = None,
+        protocol: str | None = None,
+        severity: str | None = None,
+        time_from: str | None = None,
+        time_to: str | None = None,
+        source_ip: str | None = None,
+        source_port: int | None = None,
+        session_id: str | None = None,
     ) -> List[Dict[str, Any]]:
         """Retrieve events with optional filtering.
 
@@ -760,16 +758,16 @@ class EventBus:
         self,
         limit: int = 50,
         offset: int = 0,
-        honeypot_id: Optional[str] = None,
-        event_type: Optional[str] = None,
-        honeypot_type: Optional[str] = None,
-        protocol: Optional[str] = None,
-        severity: Optional[str] = None,
-        time_from: Optional[str] = None,
-        time_to: Optional[str] = None,
-        source_ip: Optional[str] = None,
-        source_port: Optional[int] = None,
-        session_id: Optional[str] = None,
+        honeypot_id: str | None = None,
+        event_type: str | None = None,
+        honeypot_type: str | None = None,
+        protocol: str | None = None,
+        severity: str | None = None,
+        time_from: str | None = None,
+        time_to: str | None = None,
+        source_ip: str | None = None,
+        source_port: int | None = None,
+        session_id: str | None = None,
     ) -> List[Dict[str, Any]]:
         """Query SQLite for events with dynamic WHERE clause.
 
@@ -856,7 +854,7 @@ class EventBus:
         self,
         limit: int = 50,
         offset: int = 0,
-        search: Optional[str] = None,
+        search: str | None = None,
         order: str = "newest",
         **filters: Any,
     ) -> Dict[str, Any]:
@@ -963,7 +961,7 @@ class EventBus:
                     bounds,
                 )[0][0]
                 long_range = not filters.get("time_from") or (
-                    self._micros(filters.get("time_to") or datetime.now(timezone.utc).isoformat())
+                    self._micros(filters.get("time_to") or datetime.now(UTC).isoformat())
                     - self._micros(filters["time_from"])
                     > self._ROLLUP_MIN_RANGE_SECONDS * 1_000_000
                 )
@@ -987,7 +985,7 @@ class EventBus:
             "unique_sources": unique_sources,
         }
 
-    def get_event(self, event_id: int) -> Optional[Dict[str, Any]]:
+    def get_event(self, event_id: int) -> Dict[str, Any] | None:
         """Return one event by its identifier, or ``None`` when it does not exist."""
         if self._conn is None:
             for event in self.get_events(limit=self.MAX_EVENTS):
@@ -1008,7 +1006,7 @@ class EventBus:
             event["data"] = {}
         return normalize_event(event, trusted_proxies=self._trusted_proxies)
 
-    def query_asset_activity(self, time_from: Optional[str] = None, time_to: Optional[str] = None) -> Dict[str, Any]:
+    def query_asset_activity(self, time_from: str | None = None, time_to: str | None = None) -> Dict[str, Any]:
         """Count events per asset in a time range.
 
         Returns:
@@ -1109,16 +1107,16 @@ class EventBus:
 
     def count_events(
         self,
-        honeypot_id: Optional[str] = None,
-        event_type: Optional[str] = None,
-        honeypot_type: Optional[str] = None,
-        protocol: Optional[str] = None,
-        severity: Optional[str] = None,
-        time_from: Optional[str] = None,
-        time_to: Optional[str] = None,
-        source_ip: Optional[str] = None,
-        source_port: Optional[int] = None,
-        session_id: Optional[str] = None,
+        honeypot_id: str | None = None,
+        event_type: str | None = None,
+        honeypot_type: str | None = None,
+        protocol: str | None = None,
+        severity: str | None = None,
+        time_from: str | None = None,
+        time_to: str | None = None,
+        source_ip: str | None = None,
+        source_port: int | None = None,
+        session_id: str | None = None,
     ) -> int:
         """Count events using the same filters accepted by ``get_events``.
 
@@ -1268,7 +1266,7 @@ class EventBus:
         bucket_count = max(1, int((end - start + interval_seconds - 1) // interval_seconds))
         buckets: List[Dict[str, Any]] = [
             {
-                "start": datetime.fromtimestamp(start + (index * interval_seconds), tz=timezone.utc).isoformat(),
+                "start": datetime.fromtimestamp(start + (index * interval_seconds), tz=UTC).isoformat(),
                 "total": 0,
                 "protocols": {},
             }
@@ -1357,7 +1355,7 @@ class EventBus:
         + " AND json_valid(data)"
     )
 
-    def _credential_rows(self, lower: Optional[str], upper: Optional[str], limit: int) -> list:
+    def _credential_rows(self, lower: str | None, upper: str | None, limit: int) -> list:
         """Return the most frequent credential pairs between two canonical bounds.
 
         Whole days come from the daily rollup. The part of a day that a bound
@@ -1365,7 +1363,7 @@ class EventBus:
         the events alone.
         """
         parts: List[tuple] = []
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         short = lower is not None and (
             self._micros(upper or now) - self._micros(lower) <= self._ROLLUP_MIN_RANGE_SECONDS * 1_000_000
         )
@@ -1418,9 +1416,7 @@ class EventBus:
         )
         return rows
 
-    def query_credentials(
-        self, limit: int = 20, time_from: Optional[str] = None, time_to: Optional[str] = None
-    ) -> list:
+    def query_credentials(self, limit: int = 20, time_from: str | None = None, time_to: str | None = None) -> list:
         """Query auth/login events and return top username/password combos by frequency.
 
         Extracts username and password from the JSON ``data`` column and groups by
@@ -1460,7 +1456,7 @@ class EventBus:
             for username, password, count, first_seen, last_seen, protocols in rows
         ]
 
-    def query_sources(self, limit: int = 20, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
+    def query_sources(self, limit: int = 20, time_from: str | None = None, time_to: str | None = None) -> list:
         """Query events grouped by source IP and return top IPs by event count.
 
         Args:
@@ -1507,7 +1503,7 @@ class EventBus:
             self.logger.error(f"Failed to query sources from SQLite: {e}")
             return []
 
-    def query_sessions(self, limit: int = 50, time_from: Optional[str] = None, time_to: Optional[str] = None) -> list:
+    def query_sessions(self, limit: int = 50, time_from: str | None = None, time_to: str | None = None) -> list:
         """Query events grouped by session_id and return recent sessions.
 
         Skips events with empty session_id. Returns session summaries ordered
@@ -1618,7 +1614,7 @@ class EventBus:
                 # their rollup rows are recomputed afterwards.
                 affected: Set[str] = set()
                 if retention_days > 0:
-                    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat()
+                    cutoff = (datetime.now(UTC) - timedelta(days=retention_days)).isoformat()
                     affected.update(
                         row[0]
                         for row in conn.execute(

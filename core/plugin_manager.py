@@ -7,7 +7,7 @@ import queue
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from core.monitoring import monitoring
 
@@ -87,7 +87,7 @@ class PluginNotFoundError(PluginError):
 
 
 class PluginManager:
-    def __init__(self, plugin_dir: Optional[str] = None, state_path: Optional[Path] = None):
+    def __init__(self, plugin_dir: str | None = None, state_path: Path | None = None):
         self.logger = logging.getLogger(__name__)
         # An explicit argument wins, then PLUGIN_DIR, then the bundled plugins
         # next to this package. The default is absolute so it does not depend
@@ -102,7 +102,7 @@ class PluginManager:
         # They run on a dedicated worker fed by a bounded queue, so the threads
         # that capture honeypot traffic or serve the API never wait on them.
         self._queue: queue.Queue = queue.Queue(maxsize=self._queue_size())
-        self._worker: Optional[threading.Thread] = None
+        self._worker: threading.Thread | None = None
         self._worker_lock = threading.Lock()
         self.delivered = 0
         self.failed = 0
@@ -304,7 +304,7 @@ class PluginManager:
         """Notify all plugins of a honeypot event."""
         self._dispatch("on_event", event)
 
-    def get_plugin(self, name: str) -> Optional[Plugin]:
+    def get_plugin(self, name: str) -> Plugin | None:
         """Get a plugin by name."""
         return self.plugins.get(name)
 

@@ -1,6 +1,6 @@
 """Database-backed session revocation shared across API processes."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import literal
 from sqlalchemy.exc import IntegrityError
@@ -11,13 +11,13 @@ from api.database import RevokedToken
 
 def _utc_now() -> datetime:
     """Return naive UTC for consistent SQLAlchemy comparisons across databases."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def _as_utc_naive(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value
-    return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value.astimezone(UTC).replace(tzinfo=None)
 
 
 def purge_expired_revocations(db: Session, now: datetime | None = None) -> int:

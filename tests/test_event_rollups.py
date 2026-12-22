@@ -3,13 +3,13 @@
 import random
 import sqlite3
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from core.event_bus import EventBus
 
-BASE = datetime(2026, 3, 1, 0, 0, 0, tzinfo=timezone.utc)
+BASE = datetime(2026, 3, 1, 0, 0, 0, tzinfo=UTC)
 SHAPES = [
     ("ssh", "ssh_auth_attempt", "medium"),
     ("http", "http_request", "low"),
@@ -191,7 +191,7 @@ def test_rollups_stay_exact_after_pruning(tmp_path):
 def test_retention_prune_refreshes_rollups(tmp_path):
     bus = EventBus(db_path=str(tmp_path / "events.db"))
     try:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for age_hours in (1, 2, 30, 31, 80):
             bus.publish(
                 {

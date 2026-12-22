@@ -5,7 +5,7 @@ description = "A platform for deploying and managing deception technologies and 
 requires-python = ">=3.12"
 
 [tool.ruff]
-target-version = "py39"
+target-version = "py312"
 line-length = 120
 
 [tool.ruff.lint]
@@ -20,7 +20,8 @@ select = [
 ignore = [
     "E501",   # line too long (handled by formatter)
     "B008",   # do not perform function calls in argument defaults (FastAPI Depends)
-    "B905",   # zip without strict (Python 3.9 compat)
+    "B905",   # zip without strict, keep existing style
+    "UP042",  # StrEnum changes what str() returns for a member, keep (str, Enum)
     "UP006",  # use dict/list instead of Dict/List, keep existing style
     "UP035",  # typing.Dict deprecated, keep existing style
     "B904",   # raise from err, too noisy for existing codebase

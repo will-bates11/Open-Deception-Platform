@@ -5,9 +5,9 @@ import re
 import socket
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Tuple
 
 # Add parent directories to path for imports
 sys.path.append(str(Path(__file__).parent.parent.parent))
@@ -28,7 +28,7 @@ HARD_MAX_UPLOAD_BYTES = 16 * 1024 * 1024
 MAX_SESSION_UPLOADS = 20
 
 
-def parse_passive_ports(value: Any) -> Optional[Tuple[int, int]]:
+def parse_passive_ports(value: Any) -> Tuple[int, int] | None:
     """Return the inclusive passive port range of an asset configuration.
 
     Accepts ``"START-END"`` or a two-item list. ``None`` and an empty string
@@ -66,8 +66,8 @@ class FTPHoneypot(BaseHoneypot):
         self.port = config.get("port", 2121)
         self.host = config.get("host", "0.0.0.0")
         self.max_connections = config.get("max_connections", 50)
-        self.server_socket: Optional[socket.socket] = None
-        self.server_thread: Optional[threading.Thread] = None
+        self.server_socket: socket.socket | None = None
+        self.server_thread: threading.Thread | None = None
         self.running = False
 
         # FTP banner
@@ -137,7 +137,7 @@ class FTPHoneypot(BaseHoneypot):
 
             self.running = True
             self.status = "running"
-            self.start_time = datetime.now(timezone.utc)
+            self.start_time = datetime.now(UTC)
 
             self.server_thread = threading.Thread(target=self._server_loop, daemon=True)
             self.server_thread.start()
@@ -188,7 +188,7 @@ class FTPHoneypot(BaseHoneypot):
                 )
                 client_thread.start()
 
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except Exception as e:
                 if self.running:
@@ -212,7 +212,7 @@ class FTPHoneypot(BaseHoneypot):
                 {
                     "ip": client_address[0],
                     "port": client_address[1],
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "timestamp": datetime.now(UTC).isoformat(),
                 }
             )
 
@@ -242,7 +242,7 @@ class FTPHoneypot(BaseHoneypot):
             for data in self._read_commands(client_socket):
                 if not session.handle(data):
                     break
-        except socket.timeout:
+        except TimeoutError:
             self.logger.debug(f"FTP session timeout for {client_info['ip']}")
         except Exception as e:
             self.logger.debug(f"Error in FTP session: {e}")
@@ -251,7 +251,7 @@ class FTPHoneypot(BaseHoneypot):
 
     # -- passive data listeners ---------------------------------------------
 
-    def open_data_listener(self) -> Optional[socket.socket]:
+    def open_data_listener(self) -> socket.socket | None:
         """Bind a listener for one data connection, or return None when none is available."""
         if not self.passive_enabled:
             return None
@@ -341,10 +341,10 @@ class _FTPSession:
         self.authenticated = False
         self.username = ""
         self.current_dir = "/"
-        self.listener: Optional[socket.socket] = None
+        self.listener: socket.socket | None = None
         # Files this session uploaded: path to size.
         self.uploaded: Dict[str, int] = {}
-        self._listed_at = datetime.now(timezone.utc)
+        self._listed_at = datetime.now(UTC)
 
     # -- helpers ------------------------------------------------------------
 
@@ -373,7 +373,7 @@ class _FTPSession:
                 entries.append((posixpath.basename(path), False, size))
         return entries
 
-    def _file_size(self, path: str) -> Optional[int]:
+    def _file_size(self, path: str) -> int | None:
         if path in self.uploaded:
             return self.uploaded[path]
         for name, is_directory, size in self._entries(posixpath.dirname(path)):
@@ -386,7 +386,7 @@ class _FTPSession:
             self.honeypot.release_data_listener(self.listener)
             self.listener = None
 
-    def _accept_data(self) -> Optional[socket.socket]:
+    def _accept_data(self) -> socket.socket | None:
         """Accept the data connection that the client opens after PASV or EPSV."""
         listener = self.listener
         if listener is None:

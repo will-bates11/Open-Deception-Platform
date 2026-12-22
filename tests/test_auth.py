@@ -2,6 +2,7 @@
 
 import sys
 import unittest
+from datetime import UTC
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,13 +20,13 @@ except ImportError:
 
 
 async def _mock_admin_user():
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     return {
         "username": "admin",
         "role": "admin",
         "_token": "mock-token",
-        "_expires_at": datetime.now(timezone.utc) + timedelta(minutes=30),
+        "_expires_at": datetime.now(UTC) + timedelta(minutes=30),
     }
 
 
@@ -155,7 +156,7 @@ class TestJWTAuth(unittest.TestCase):
 
     def test_expired_token_rejected(self):
         """Test that an expired token is rejected."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         import jwt
 
@@ -163,7 +164,7 @@ class TestJWTAuth(unittest.TestCase):
 
         expired_payload = {
             "sub": "admin",
-            "exp": datetime.now(timezone.utc) - timedelta(hours=1),
+            "exp": datetime.now(UTC) - timedelta(hours=1),
         }
         expired_token = jwt.encode(expired_payload, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -175,14 +176,14 @@ class TestJWTAuth(unittest.TestCase):
 
     def test_token_without_subject_rejected(self):
         """Test that a token without 'sub' claim is rejected."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         import jwt
 
         from api.auth import ALGORITHM, SECRET_KEY
 
         no_sub_payload = {
-            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+            "exp": datetime.now(UTC) + timedelta(hours=1),
         }
         no_sub_token = jwt.encode(no_sub_payload, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -199,7 +200,7 @@ class TestJWTAuth(unittest.TestCase):
 
     def test_valid_jwt_accepted(self):
         """Test that a valid JWT (not expired, correct secret) is accepted."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         import jwt
 
@@ -209,7 +210,7 @@ class TestJWTAuth(unittest.TestCase):
             "sub": "admin",
             "role": "admin",
             "jti": "valid-jwt-test",
-            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+            "exp": datetime.now(UTC) + timedelta(hours=1),
         }
         token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -238,7 +239,7 @@ class TestTokenRevocation(unittest.TestCase):
 
     def test_logout_revokes_token(self):
         """Test that a token is unusable after logout."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         import jwt
 
@@ -248,7 +249,7 @@ class TestTokenRevocation(unittest.TestCase):
             "sub": "admin",
             "role": "admin",
             "jti": "logout-replay-test",
-            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+            "exp": datetime.now(UTC) + timedelta(hours=1),
         }
         token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
         auth_headers = {"Authorization": f"Bearer {token}"}
@@ -267,7 +268,7 @@ class TestTokenRevocation(unittest.TestCase):
 
     def test_revocation_is_visible_to_new_clients(self):
         """A new API client observes logout state from the shared database."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         import jwt
 
@@ -277,7 +278,7 @@ class TestTokenRevocation(unittest.TestCase):
             "sub": "admin",
             "role": "admin",
             "jti": "shared-instance-test",
-            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+            "exp": datetime.now(UTC) + timedelta(hours=1),
         }
         token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
         headers = {"Authorization": f"Bearer {token}"}
@@ -288,7 +289,7 @@ class TestTokenRevocation(unittest.TestCase):
 
     def test_expired_revocations_are_removed(self):
         """Expired records are purged so revocation storage remains bounded."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         from api.database import RevokedToken, get_session_factory
         from api.session_store import purge_expired_revocations
@@ -299,7 +300,7 @@ class TestTokenRevocation(unittest.TestCase):
                 RevokedToken(
                     token_id="expired-revocation",
                     username="admin",
-                    expires_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1),
+                    expires_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=1),
                 )
             )
             db.commit()
@@ -312,7 +313,7 @@ class TestTokenRevocation(unittest.TestCase):
     def test_parallel_authenticated_requests_remain_read_only(self):
         """Concurrent dashboard reads do not compete for a revocation-store write lock."""
         from concurrent.futures import ThreadPoolExecutor
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         import jwt
 
@@ -322,7 +323,7 @@ class TestTokenRevocation(unittest.TestCase):
             "sub": "admin",
             "role": "admin",
             "jti": "parallel-read-test",
-            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+            "exp": datetime.now(UTC) + timedelta(hours=1),
         }
         token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
         headers = {"Authorization": f"Bearer {token}"}

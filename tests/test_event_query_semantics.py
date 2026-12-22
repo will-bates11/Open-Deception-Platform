@@ -3,13 +3,13 @@
 import sqlite3
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from core.event_bus import EventBus
 
-BASE = datetime(2026, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
+BASE = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture

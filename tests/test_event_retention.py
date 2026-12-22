@@ -2,7 +2,7 @@
 
 import logging
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -19,7 +19,7 @@ def bus(tmp_path):
 
 
 def _publish(bus, age_days=0.0, **fields):
-    timestamp = datetime.now(timezone.utc) - timedelta(days=age_days)
+    timestamp = datetime.now(UTC) - timedelta(days=age_days)
     return bus.publish(
         {"timestamp": timestamp.isoformat(), "honeypot_type": "http", "event_type": "http_request", **fields}
     )

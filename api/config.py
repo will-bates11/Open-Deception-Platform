@@ -3,7 +3,7 @@ import os
 import secrets
 from enum import Enum
 from pathlib import Path
-from typing import List, Literal, Optional
+from typing import List, Literal
 
 from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -36,11 +36,11 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str = "your-secret-key-here"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-    ADMIN_PASSWORD: Optional[str] = None
-    VIEWER_PASSWORD: Optional[str] = None
+    ADMIN_PASSWORD: str | None = None
+    VIEWER_PASSWORD: str | None = None
     AUTH_COOKIE_NAME: str = "access_token"
     AUTH_COOKIE_PATH: str = "/"
-    AUTH_COOKIE_DOMAIN: Optional[str] = None
+    AUTH_COOKIE_DOMAIN: str | None = None
     AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
     # CORS settings
@@ -56,10 +56,10 @@ class Settings(BaseSettings):
     # Monitoring settings
     ENABLE_METRICS: bool = True
     # When set, /metrics requires "Authorization: Bearer <METRICS_TOKEN>".
-    METRICS_TOKEN: Optional[str] = None
+    METRICS_TOKEN: str | None = None
     # Interactive API documentation and the OpenAPI document. Unset means
     # enabled outside production and disabled in production.
-    API_DOCS_ENABLED: Optional[bool] = None
+    API_DOCS_ENABLED: bool | None = None
     METRICS_PORT: int = 9090
 
     # Asset settings

@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 
+from sqlalchemy import literal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +23,9 @@ def _as_utc_naive(value: datetime) -> datetime:
 def purge_expired_revocations(db: Session, now: datetime | None = None) -> int:
     """Delete revocations whose tokens can no longer be accepted."""
     cutoff = _as_utc_naive(now) if now else _utc_now()
-    deleted = db.query(RevokedToken).filter(RevokedToken.expires_at <= cutoff).delete(synchronize_session=False)
+    deleted = (
+        db.query(RevokedToken).filter(RevokedToken.expires_at <= literal(cutoff)).delete(synchronize_session=False)
+    )
     db.commit()
     return deleted
 

@@ -1,10 +1,10 @@
-FROM python:3.11.18-slim-trixie@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS builder
+FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
 
 WORKDIR /build
 COPY requirements.lock .
 RUN python -m pip install --no-cache-dir --require-hashes --prefix=/install -r requirements.lock
 
-FROM python:3.11.18-slim-trixie@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 # Base images are pinned by digest, so Debian security fixes published after
 # that digest are applied here instead of waiting for the next base refresh.

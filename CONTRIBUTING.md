@@ -17,8 +17,8 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
 
 ### Prerequisites
 
-- Python 3.11 or 3.12
-- Node.js 22
+- Python 3.12 or 3.15
+- Node.js 26
 - Docker (optional, but recommended)
 
 ### Installation
@@ -137,15 +137,15 @@ Example:
 def test_deploy_valid_asset(self):
     """Test deploying a valid HTTP honeypot."""
     # Arrange
-    config = {'port': 8080, 'host': '127.0.0.1'}
-    
+    config = {"port": 8080, "host": "127.0.0.1"}
+
     # Act
-    result = self.orchestrator.deploy_asset('http', config)
-    
+    result = self.orchestrator.deploy_asset("http", config)
+
     # Assert
     self.assertIsNotNone(result)
-    self.assertEqual(result['type'], 'http')
-    self.assertEqual(result['status'], 'running')
+    self.assertEqual(result["type"], "http")
+    self.assertEqual(result["status"], "running")
 ```
 
 ### Test Coverage

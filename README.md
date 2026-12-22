@@ -90,7 +90,7 @@ Open-Deception-Platform/
 
 ### Local (Python)
 
-**Prerequisites:** Python 3.11 or 3.12 and pip. CI verifies both versions.
+**Prerequisites:** Python 3.12 or 3.15 and pip. CI verifies both versions.
 
 ```bash
 # 1. Clone the repo

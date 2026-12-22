@@ -4,12 +4,12 @@ This guide covers the supported development setup, Docker Compose stack, verific
 
 ## Supported toolchain
 
-- Python 3.11 or 3.12. The container image uses Python 3.11.
-- Node.js 22 and npm for dashboard development.
+- Python 3.12 or 3.15. The container images use Python 3.15.
+- Node.js 26 and npm for dashboard development.
 - Docker Engine or Docker Desktop with Docker Compose v2 for the full stack.
 - Git and curl for the command examples.
 
-Python 3.10 and older are not supported because the package metadata requires Python 3.11 or newer. CI verifies Python 3.11 and 3.12 and Node.js 22.
+Python 3.11 and older are not supported because the package metadata requires Python 3.12 or newer. CI verifies Python 3.12 and 3.15 and Node.js 26.
 
 ## Local Python setup on Linux or macOS
 
@@ -31,14 +31,14 @@ The environment generator creates `.env` with a random JWT signing secret. It pr
 ```powershell
 git clone https://github.com/will-bates11/Open-Deception-Platform.git
 Set-Location Open-Deception-Platform
-py -3.12 -m venv .venv
+py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements.lock
 .\.venv\Scripts\python.exe scripts\configure_env.py
 .\.venv\Scripts\python.exe -m uvicorn api.app:app --host 127.0.0.1 --port 5000
 ```
 
-Use `py -3.11` or an explicit Python executable if Python 3.12 is not installed. Activating the environment is optional when commands use `.\.venv\Scripts\python.exe` directly.
+Use `py -3.12` or an explicit Python executable if Python 3.15 is not installed. Activating the environment is optional when commands use `.\.venv\Scripts\python.exe` directly.
 
 ## Dashboard development
 
@@ -64,7 +64,7 @@ docker compose up -d --build --wait --wait-timeout 180
 docker compose ps
 ```
 
-PowerShell uses the same commands. If `python` is not registered, run `py -3.12 scripts\configure_env.py`.
+PowerShell uses the same commands. If `python` is not registered, run `py -3.15 scripts\configure_env.py`.
 
 | Service | Host URL | Exposure |
 | --- | --- | --- |
@@ -209,5 +209,5 @@ The Kubernetes manifests demonstrate the current single-node, host-networked API
 - **A deployed Compose listener is unreachable**: confirm the requested port is built in or inside the configured published range, then recreate the stack after range changes.
 - **Login returns 401 after changing `.env` passwords**: credentials seed only into an empty user database. Existing users are not overwritten at restart. Change the password with `python cli/cli.py passwd`, or reset it offline with `python scripts/reset_password.py USERNAME`.
 - **Dashboard returns 401**: sign in through the dashboard. Browser sessions use an HTTP-only cookie and should not depend on a manually copied token.
-- **Python command is missing on Windows**: use the Python launcher, such as `py -3.12`, or the virtual environment executable directly.
+- **Python command is missing on Windows**: use the Python launcher, such as `py -3.15`, or the virtual environment executable directly.
 - **Docker reports an unhealthy service**: run `docker compose ps` and `docker compose logs SERVICE`.

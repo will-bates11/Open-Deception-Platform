@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Removed
+- Python 3.11 support. The lockfiles are compiled for Python 3.15 and the supported versions are Python 3.12 and 3.15.
 - The `mysql_connection`, `smtp_connection`, and `telnet_connection` events and their `_connection_lost` counterparts. They duplicated `connection_started` and `connection_closed`, which every protocol emits once per connection. The SMTP envelope that `smtp_connection_lost` carried is now part of `connection_closed`. Integrations that matched the removed names should match `connection_started` or `connection_closed` together with the `protocol` field
 - Python 3.10 support. It reached end of life in October 2026, and security fixes for development tooling (`filelock` 4.2 and newer) require Python 3.11. The supported versions are Python 3.11 and 3.12, and both lockfiles are compiled on Python 3.11
 - `POST /assets/deploy` and `POST /assets/remove`, deprecated with a sunset date of October 15, 2026; use `POST /assets` and `DELETE /assets/{asset_id}`
@@ -32,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands `logout`, `show`, `start`, `stop`, `restart`, `config`, `capacity`, `plugins`, `credentials`, `sources`, and `sessions`, alert filters, a `--json` output flag, and the `ODP_TOKEN` environment variable
 
 ### Changed
+- Runtime and toolchain versions: Python 3.15 and Node.js 26 in the container images and CI, with Python 3.12 still tested. All Python lockfiles are recompiled under Python 3.15, which moves SQLAlchemy to 2.1 and FastAPI, Pydantic, and the development tools to their current releases. Dashboard dependencies move to current releases, including lucide-react 1, vitest 5, jsdom 31, recharts 3.11, and Playwright 1.66 with its pinned container image.
 - The HTTP honeypot answers by path instead of returning the same page with status 200 for every request: unknown paths get the imitated server's 404 page, sensitive files return 403, and each profile serves the decoy paths its software would have. Responses carry a `Date` header, a malformed request line gets 400, `HEAD` omits the body, and `http_request` events record the returned `status`. The asset setting `paths` adds or replaces responses for specific paths
 - Events are written to the event store in batches by one writer thread. `publish` returns the final event ID without waiting for the database, queries wait for pending writes so they stay consistent, and a clean shutdown writes everything that is queued. Sustained throughput rose from about 2,460 to about 21,000 events per second in `scripts/benchmark_event_queries.py`
 - The platform status indicator in the dashboard header uses the refresh interval from Settings, like every other polling view
@@ -60,7 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Development dependencies no longer carry known advisories: `virtualenv`, `filelock`, `msgpack`, `pytest`, and `mkdocs-material` in the Python development lock, and `vite`, `vitest`, `undici`, `zod`, `postcss`, `nanoid`, `browserslist`, `minimatch`, `brace-expansion`, and `cross-spawn` in the dashboard lockfile. CI now audits the development sets as well as the runtime sets
-- Container images build on Python 3.11.18, nginx 1.31.10, and Node 22.23.5 base images and apply pending Debian security updates during the build, so operating system fixes published after a base image digest was pinned are included
+- Container images build on Python 3.15.2, nginx 1.31.10, and Node 26.15.0 base images and apply pending Debian security updates during the build, so operating system fixes published after a base image digest was pinned are included
 - Dashboard CSV exports quote every field and neutralize values that start with a spreadsheet formula trigger (`=`, `+`, `-`, `@`, tab, carriage return), since exported usernames, passwords, and similar values are attacker-controlled
 - A password change, administrative reset, or deactivation ends every existing session of the account; new passwords must be at least 12 characters and not a known default
 - Production refuses to start while an active account still has a well-known default password
@@ -80,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The FTP honeypot no longer repeats the submitted password in `ftp_command` events
 
 ### Fixed
+- The command search button, the session menu button, alert rows, and the account "Set password" button have accessible names that contain their visible text (WCAG 2.5.3), so speech input users can activate them by the words on screen. The shell buttons keep their names at narrow widths where the visible label is hidden.
 - DNS responses echo the recursion-desired flag of the query instead of always clearing it
 - The dashboard finishes reading API responses it only checks for a status, such as the anonymous session check on the login page, so those requests no longer stay open in the browser
 - The dashboard bundles the Inter typeface it is designed around instead of naming it without loading it, so text no longer falls back to a different system font on each machine

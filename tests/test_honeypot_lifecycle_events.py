@@ -1,26 +1,11 @@
 """Start and stop events for every registered honeypot type."""
 
-import socket
 import time
 
 import pytest
 
 from honeypots.factory import HoneypotFactory
-
-
-def _free_port():
-    """Return a port number that is free for both UDP and TCP."""
-    for _ in range(50):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-            udp.bind(("127.0.0.1", 0))
-            port = udp.getsockname()[1]
-            with socket.socket() as tcp:
-                try:
-                    tcp.bind(("127.0.0.1", port))
-                except OSError:
-                    continue
-                return port
-    raise RuntimeError("no port free for both transports")
+from tests.ports import free_port_for_both_transports as _free_port
 
 
 def _wait_for(predicate, timeout=3.0):

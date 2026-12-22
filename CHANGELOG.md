@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release images for `linux/amd64` are published to the GitHub Container Registry as `ghcr.io/will-bates11/open-deception-api` and `ghcr.io/will-bates11/open-deception-dashboard`. The example Kubernetes overlay references the 1.0.0 images by digest, so a cluster deployment no longer has to build them first.
 
 ### Fixed
+- Tests that need a port free for both TCP and UDP no longer fail intermittently on Windows. They asked the operating system for a UDP port and tried the same number for TCP, which fails for every try while the UDP port counter is inside a block of TCP ports that Windows reserves for Hyper-V and WSL.
 - The container reachability test signs in with the generated `ADMIN_PASSWORD`. It still used a default password that no longer exists, so the documented command failed with 401.
 - Typing in a field of a dialog or drawer no longer moves focus to the close button after the first keystroke. A port could only be entered by pasting it or using the arrow keys, because every keystroke re-ran the focus logic of the dialog.
 - The deployment dialog rejects a port the deployment does not publish in its network step, where it used to report that preflight passed and leave the refusal of the platform on the page behind the dialog. A refusal from the platform now replaces the preflight result inside the dialog.

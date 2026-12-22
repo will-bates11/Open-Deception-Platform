@@ -10,21 +10,7 @@ import pytest
 from core.orchestrator import DeploymentError, Orchestrator
 from honeypots.dns_honeypot import app as dns_app
 from honeypots.dns_honeypot.app import DNSHoneypot
-
-
-def _free_port():
-    """Return a port number that is free for both UDP and TCP."""
-    for _ in range(50):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-            udp.bind(("127.0.0.1", 0))
-            port = udp.getsockname()[1]
-            with socket.socket() as tcp:
-                try:
-                    tcp.bind(("127.0.0.1", port))
-                except OSError:
-                    continue
-                return port
-    raise RuntimeError("no port free for both transports")
+from tests.ports import free_port_for_both_transports as _free_port
 
 
 def _query(flags=0x0100, name="example.com", query_type=1, identifier=0x1234):

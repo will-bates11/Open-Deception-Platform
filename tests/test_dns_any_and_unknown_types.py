@@ -8,24 +8,10 @@ import pytest
 
 from honeypots.base import HoneypotStartError
 from honeypots.dns_honeypot.app import DNSHoneypot, _detect_tunneling
+from tests.ports import free_port_for_both_transports as _free_port
 
 ANY = 255
 UNASSIGNED_TYPE = 65280
-
-
-def _free_port():
-    """Return a port number that is free for both UDP and TCP."""
-    for _ in range(50):
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-            udp.bind(("127.0.0.1", 0))
-            port = udp.getsockname()[1]
-            with socket.socket() as tcp:
-                try:
-                    tcp.bind(("127.0.0.1", port))
-                except OSError:
-                    continue
-                return port
-    raise RuntimeError("no port free for both transports")
 
 
 def _query(name, query_type):

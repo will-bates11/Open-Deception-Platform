@@ -327,6 +327,9 @@ Interactive API documentation is available at runtime:
 
 - Swagger UI: http://localhost:5000/docs
 - ReDoc: http://localhost:5000/redoc
+- OpenAPI schema: http://localhost:5000/openapi.json
+
+The two viewers load their scripts from cdn.jsdelivr.net. In a browser without internet access they show a notice that points to the schema, which the API serves itself.
 
 ### Authentication
 

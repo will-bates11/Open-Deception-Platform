@@ -1,6 +1,9 @@
 """Exposure of metrics, API documentation, and baseline response headers."""
 
+import base64
+import hashlib
 import importlib
+import re
 
 import pytest
 from fastapi import FastAPI
@@ -9,6 +12,7 @@ from fastapi.testclient import TestClient
 from api import app as app_module
 from api.app import app
 from api.config import Environment, Settings
+from api.docs_pages import register_documentation_pages
 
 
 @pytest.fixture
@@ -99,10 +103,12 @@ def test_application_without_documentation_serves_no_schema(monkeypatch):
     """Build the application the way production does and check the routes are absent."""
     monkeypatch.setattr(app_module.settings, "API_DOCS_ENABLED", False)
     hardened = FastAPI(
-        docs_url="/docs" if app_module.settings.docs_enabled else None,
-        redoc_url="/redoc" if app_module.settings.docs_enabled else None,
         openapi_url="/openapi.json" if app_module.settings.docs_enabled else None,
+        docs_url=None,
+        redoc_url=None,
     )
+    if app_module.settings.docs_enabled:
+        register_documentation_pages(hardened)
 
     with TestClient(hardened) as test_client:
         for path in ("/docs", "/redoc", "/openapi.json"):
@@ -112,6 +118,49 @@ def test_application_without_documentation_serves_no_schema(monkeypatch):
 def test_application_wires_documentation_routes_to_the_setting():
     source = importlib.util.find_spec("api.app").loader.get_source("api.app")
 
-    for route in ("docs_url", "redoc_url", "openapi_url"):
-        assert f"{route}=" in source
-    assert source.count("if settings.docs_enabled else None") == 3
+    assert 'openapi_url="/openapi.json" if settings.docs_enabled else None' in source
+    assert "docs_url=None" in source
+    assert "redoc_url=None" in source
+    assert "if settings.docs_enabled:\n    register_documentation_pages(app)" in source
+
+
+@pytest.mark.parametrize("path,viewer", [("/docs", "swagger-ui-bundle.js"), ("/redoc", "redoc.standalone.js")])
+def test_documentation_pages_point_to_the_schema_when_the_viewer_cannot_load(client, path, viewer):
+    response = client.get(path)
+
+    assert response.status_code == 200
+    assert viewer in response.text
+    assert 'id="docs-unavailable"' in response.text
+    assert 'href="/openapi.json"' in response.text
+    assert "fastapi.tiangolo.com" not in response.text
+    assert "fonts.googleapis.com" not in response.text
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc"])
+def test_documentation_pages_allow_only_the_origins_they_load_from(client, path):
+    response = client.get(path)
+    policy = dict(
+        directive.strip().split(" ", 1) for directive in response.headers["content-security-policy"].split(";")
+    )
+
+    assert policy["default-src"] == "'none'"
+    assert policy["connect-src"] == "'self'"
+    assert policy["frame-ancestors"] == "'none'"
+    script_sources = policy["script-src"].split()
+    assert script_sources[0] == "https://cdn.jsdelivr.net"
+    assert all(source.startswith("'sha256-") for source in script_sources[1:])
+    assert "'unsafe-inline'" not in script_sources
+    assert "'unsafe-eval'" not in script_sources
+    origins = {word for value in policy.values() for word in value.split() if word.startswith("http")}
+    assert origins == {"https://cdn.jsdelivr.net"}
+
+
+def test_inline_script_hashes_match_the_served_scripts(client):
+    for path in ("/docs", "/redoc"):
+        response = client.get(path)
+        allowed = set(re.findall(r"'sha256-[^']+'", response.headers["content-security-policy"]))
+        inline = re.findall(r"<script>(.*?)</script>", response.text, flags=re.S)
+        assert inline, path
+        for script in inline:
+            digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+            assert f"'sha256-{digest}'" in allowed, path

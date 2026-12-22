@@ -45,6 +45,7 @@ from api.config import (
     write_private_file,
 )
 from api.database import User, get_db, init_db
+from api.docs_pages import register_documentation_pages
 from api.redaction import event_for_role
 from api.session_store import is_token_revoked, purge_expired_revocations, revoke_token
 from core.capacity import CapacityError
@@ -263,11 +264,15 @@ app = FastAPI(
     version="1.0.0",
     # The schema describes every management operation, so it is not published
     # by a production deployment unless explicitly enabled.
-    docs_url="/docs" if settings.docs_enabled else None,
-    redoc_url="/redoc" if settings.docs_enabled else None,
     openapi_url="/openapi.json" if settings.docs_enabled else None,
+    # The built-in pages render blank without access to a public CDN, so the
+    # application serves its own.
+    docs_url=None,
+    redoc_url=None,
     lifespan=lifespan,
 )
+if settings.docs_enabled:
+    register_documentation_pages(app)
 
 # Attach rate limiter to app
 app.state.limiter = limiter

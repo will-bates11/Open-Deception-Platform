@@ -5,7 +5,7 @@
   "type": "module",
   "dependencies": {
     "lucide-react": "^1.94.0",
-    "react": "^18.0.0",
+    "react": "^19.3.1",
     "react-dom": "^18.0.0",
     "react-router-dom": "^7.18.8",
     "recharts": "^3.11.3",
